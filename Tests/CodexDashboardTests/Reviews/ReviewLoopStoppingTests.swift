@@ -17,6 +17,28 @@ final class ReviewLoopStoppingTests: ReviewLoopTestCase {
         XCTAssertNil(coordinator.loops.last?.rounds.last?.result)
     }
 
+    func testStopDuringRemoteReconciliationPreventsPublication() async throws {
+        let (_, store, driver) = try make()
+        store.loops[0].pushToRemote = true
+        let publishing = ReviewLoopCoordinator(store: store)
+        try publishing.apply(action(.resume, for: publishing), projects: [project])
+        await publishing.advance(using: driver, threads: [])
+        driver.review(priorities: [.p2])
+        await publishing.advance(using: driver, threads: [])
+        await publishing.advance(using: driver, threads: [])
+        driver.finish(findings: 1, commit: "fixed")
+        var reachedPublication = false
+        driver.onPublish = {
+            reachedPublication = true
+            self.stop(publishing)
+        }
+        await publishing.advance(using: driver, threads: [])
+        XCTAssertTrue(reachedPublication)
+        XCTAssertTrue(driver.pushedCommits.isEmpty)
+        XCTAssertEqual(publishing.loops.last?.phase, .stopped)
+        XCTAssertNil(publishing.loops.last?.rounds.last?.result)
+    }
+
     func testStopInterruptsRunningReviewAndFixTasks() async throws {
         for fixing in [false, true] {
             let (coordinator, store, driver) = try make()

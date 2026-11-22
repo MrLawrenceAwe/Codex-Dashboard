@@ -21,11 +21,12 @@ final class ReviewLoopBridge {
     init(
         devTools: any DevToolsServing,
         store: any ReviewLoopStoring,
+        stateDatabaseURL: URL,
         makeDriver: ((DevToolsTarget) -> any ReviewLoopDriving)? = nil
     ) {
         self.devTools = devTools
-        self.makeDriver = makeDriver ?? { ReviewLoopDriver(devTools: devTools, target: $0) }
-        coordinator = ReviewLoopCoordinator(store: store)
+        self.makeDriver = makeDriver ?? { ReviewLoopDriver(devTools: devTools, target: $0, stateDatabaseURL: stateDatabaseURL) }
+        coordinator = ReviewLoopCoordinator(store: store, workspaceReservations: .shared)
     }
 
     deinit {

@@ -12,12 +12,14 @@ const todoStore = (() => {
     return String(value || '').trim();
   }
 
+  const tagKey = tag => tag.toLocaleLowerCase();
+
   function normalizeTags(tags) {
     if (!Array.isArray(tags)) return [];
     const seen = new Set();
     return tags.reduce((normalized, tag) => {
       const name = cleanText(tag);
-      const key = name.toLocaleLowerCase();
+      const key = tagKey(name);
       if (!name || seen.has(key) || normalized.length === maximumTags) return normalized;
       seen.add(key);
       normalized.push(name);
@@ -200,9 +202,18 @@ const todoStore = (() => {
   }
 
   function mergeTags(baseTags, desiredTags, currentTags) {
+    if (baseTags.length === desiredTags.length && baseTags.every((tag, index) => tag === desiredTags[index])) {
+      return currentTags;
+    }
+    const base = new Map(baseTags.map(tag => [tagKey(tag), tag]));
+    const current = new Map(currentTags.map(tag => [tagKey(tag), tag]));
     return normalizeTags([
-      ...desiredTags,
-      ...currentTags.filter((tag) => !baseTags.includes(tag)),
+      ...desiredTags.flatMap(tag => {
+        const key = tagKey(tag);
+        if (base.get(key) !== tag) return [tag];
+        return current.has(key) ? [current.get(key)] : [];
+      }),
+      ...currentTags.filter(tag => !base.has(tagKey(tag))),
     ]);
   }
 

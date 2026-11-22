@@ -114,4 +114,34 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         XCTAssertEqual(driver.createCalls, 1)
         XCTAssertEqual(coordinator.loops[1].phase, .blocked)
     }
+
+    func testSeparateAccountsShareCheckoutReservationsAcrossCoordinatorReplacement() async throws {
+        let reservations = ReviewWorkspaceReservations()
+        let firstStore = ReviewTestStore()
+        let first = ReviewLoopCoordinator(store: firstStore, workspaceReservations: reservations)
+        let second = ReviewLoopCoordinator(store: ReviewTestStore(), workspaceReservations: reservations)
+        let alias = ReviewProject(id: "other-account-project", name: "Alias", path: project.path + "/nested")
+        let firstDriver = ReviewTestDriver()
+        let secondDriver = ReviewTestDriver()
+        secondDriver.workspaceRoot = project.path
+        try first.apply(startAction(id: "first", kind: .start, projectID: project.id,
+                                    promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+        try second.apply(startAction(id: "second", kind: .start, projectID: alias.id,
+                                     promptContext: nil, maxRounds: 2, loopID: nil), projects: [alias])
+
+        await first.advance(using: firstDriver, threads: [])
+        let restored = ReviewLoopCoordinator(store: firstStore, workspaceReservations: reservations)
+        XCTAssertEqual(restored.loops.last?.phase, .paused)
+        await second.advance(using: secondDriver, threads: [])
+        XCTAssertEqual(second.loops.last?.phase, .blocked)
+        XCTAssertEqual(secondDriver.createCalls, 0)
+
+        try cancel(restored, at: 0)
+        await restored.advance(using: firstDriver, threads: [])
+        XCTAssertEqual(restored.loops.last?.phase, .stopped)
+        try second.apply(action(.resume, for: second), projects: [])
+        await second.advance(using: secondDriver, threads: [])
+        XCTAssertEqual(secondDriver.createCalls, 1)
+        XCTAssertEqual(second.loops.last?.phase, .running)
+    }
 }

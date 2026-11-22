@@ -19,6 +19,7 @@ struct ReviewWorkspaceCheckpoint: ReviewWorkspaceChecking {
         guard String(decoding: probe.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "true" else {
             throw ReviewLoopError("Choose a working folder, rather than a bare Git repository.")
         }
+        try await ReviewGitCommand.requireNoOperation(at: path)
         let root = try await ReviewGitCommand.output(["rev-parse", "--show-toplevel"], at: path)
         let branch = try await ReviewGitCommand.output(["symbolic-ref", "--quiet", "--short", "HEAD"], at: path)
         let head = try await ReviewGitCommand.output(["rev-parse", "HEAD"], at: path)

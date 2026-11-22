@@ -45,7 +45,8 @@ protocol ReviewLoopDriving: Sendable {
     func projects() async throws -> [ReviewProject]
     func models() async throws -> [ReviewModel]
     func workspace(at path: String) async throws -> ReviewWorkspaceState
-    func reconcileAndPublishFix(_ commit: String, at path: String, expectedWorkspace: ReviewWorkspaceState) async throws -> ReviewPublicationOutcome
+    func reconcileAndPublishFix(_ commit: String, at path: String, expectedWorkspace: ReviewWorkspaceState,
+                                checkActive: @escaping @MainActor @Sendable () throws -> Void) async throws -> ReviewPublicationOutcome
     func resolveCommit(_ commit: String, at path: String) async throws -> String
     func isAncestor(_ commit: String, of head: String, at path: String) async throws -> Bool
     func createThread(project: ReviewProject, title: String, speed: ReviewSpeed) async throws -> String

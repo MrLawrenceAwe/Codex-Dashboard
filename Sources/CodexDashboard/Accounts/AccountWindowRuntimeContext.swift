@@ -45,7 +45,8 @@ final class AccountWindowRuntimeContext {
         let renderer = try DashboardRenderer(
             devTools: DevToolsClient(portProvider: { endpoint.port }),
             promptLibraryStore: store,
-            reviewLoopStore: ReviewLoopFileStore(url: profile.dashboardDirectory.appendingPathComponent("review-loop.json"))
+            reviewLoopStore: ReviewLoopFileStore(url: profile.dashboardDirectory.appendingPathComponent("review-loop.json")),
+            reviewStateDatabaseURL: state
         )
         let process = CodexProcessController(
             runningApplicationsProvider: { [self] in applications() },

@@ -255,7 +255,8 @@ those findings are excluded from fixes and later verification decisions. Finding
 are verified before fixes; invalid findings are withdrawn. All-withdrawn and no-qualifying-finding
 reviews finish without a commit. A clean review is an assessment, not proof that
 all defects are absent. Multiple projects can run loops, with one executing loop per
-project and workspace. Avoid other edits in that workspace while a loop runs.
+project and workspace across account windows. Avoid other edits in that workspace while
+a loop runs. Finish any in-progress Git operation in the checkout before continuing a loop.
 
 For ordinary folders, the dashboard fingerprints file contents, names, permissions,
 and symlink destinations to detect changes during read-only reviews and between
@@ -334,7 +335,8 @@ commit in the next round. The completed round keeps its original fix and verifie
 commit records. Changes during an unfinished round still require reconciliation.
 
 **Pause after round** finishes the current round. **Stop loop** prevents new work
-and interrupts its running turn. While **Stopping**, its workspace stays reserved;
+and interrupts its running turn. A Git command that has already started can finish.
+While **Stopping**, its workspace stays reserved;
 interruption failures remain visible and retry automatically, or use **Retry Stop**.
 If its chat was deleted, Stop confirms its absence in the local chat catalog
 and releases the workspace. Catalog failures retain the workspace for another retry.

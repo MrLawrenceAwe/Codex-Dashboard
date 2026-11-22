@@ -77,12 +77,16 @@ final class ReviewTestDriver: ReviewLoopDriving {
     var onReadThread: (() -> Void)?
     var onProjectsAsync: (() async -> Void)?
     var onWorkspaceAsync: (() async -> Void)?
+    var onPublish: (() -> Void)?
     func projects() async throws -> [ReviewProject] {
         await onProjectsAsync?()
         return []
     }
     func models() async throws -> [ReviewModel] { [] }
-    func reconcileAndPublishFix(_ commit: String, at path: String, expectedWorkspace: ReviewWorkspaceState) async throws -> ReviewPublicationOutcome {
+    func reconcileAndPublishFix(_ commit: String, at path: String, expectedWorkspace: ReviewWorkspaceState,
+                                checkActive: @escaping @MainActor @Sendable () throws -> Void) async throws -> ReviewPublicationOutcome {
+        onPublish?()
+        try checkActive()
         if failPush { throw ReviewLoopError("Remote push failed") }
         if integrateRemoteOnPush {
             integrateRemoteOnPush = false

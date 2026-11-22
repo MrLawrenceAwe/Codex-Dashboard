@@ -264,6 +264,24 @@ final class TodoPersistenceWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(result, [true, true, true, "Remote notes", 2])
     }
 
+    func testStaleTextSavePreservesConcurrentTagRenameAtTheLimit() async throws {
+        let view = try await webView()
+        let result = try await view.evaluateAsyncJavaScript("""
+        (async () => {
+          const store = window.__todoStoreForTests;
+          const task = store.create({ title: 'Task' });
+          const original = ['Old', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+          const renamed = ['Renamed', ...original.slice(1)];
+          await store.save([task], original, [], []);
+          await store.save([task], renamed, [task], original);
+          const saved = await store.save([{ ...task, body: 'Draft from another window' }], original, [task], original);
+          const items = store.load();
+          return [saved, items[0].body, ...store.loadTags(items)];
+        })()
+        """) as? [AnyHashable]
+        XCTAssertEqual(result, [true, "Draft from another window", "Renamed", "B", "C", "D", "E", "F", "G", "H"])
+    }
+
     func testDeferredStorageRefreshRunsWhenTodoEditorLosesFocusWithoutAChange() async throws {
         let view = try await webView()
         let result = try await view.evaluateAsyncJavaScript("""

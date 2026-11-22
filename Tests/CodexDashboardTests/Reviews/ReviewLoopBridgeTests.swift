@@ -7,7 +7,7 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
         let (_, store, driver) = try make()
         let loopID = try XCTUnwrap(store.loops.first?.id)
         let devTools = ReviewBridgeDevTools()
-        let bridge = ReviewLoopBridge(devTools: devTools, store: store, makeDriver: { _ in driver })
+        let bridge = ReviewLoopBridge(devTools: devTools, store: store, stateDatabaseURL: CodexConfiguration.stateDatabaseURL, makeDriver: { _ in driver })
         let inspecting = expectation(description: "Inspection started")
         var release: CheckedContinuation<Void, Never>?
         driver.onWorkspaceAsync = {
@@ -38,7 +38,7 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
         let store = ReviewTestStore()
         let driver = ReviewTestDriver()
         let devTools = ReviewBridgeDevTools()
-        let bridge = ReviewLoopBridge(devTools: devTools, store: store, makeDriver: { _ in driver })
+        let bridge = ReviewLoopBridge(devTools: devTools, store: store, stateDatabaseURL: CodexConfiguration.stateDatabaseURL, makeDriver: { _ in driver })
         let loading = expectation(description: "Choices started")
         var release: CheckedContinuation<Void, Never>?
         var calls = 0
@@ -57,6 +57,40 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
         XCTAssertEqual(deliveries, 2)
         release?.resume()
         await bridge.waitForOperations()
+    }
+
+    func testSeparateAccountStopChecksItsOwnCatalogForAnUnloadedChat() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("review-account-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = directory.appendingPathComponent("state_5.sqlite")
+        let project = ReviewProject(id: "account-project", name: "Account project", path: directory.path)
+        let store = ReviewTestStore()
+        let coordinator = ReviewLoopCoordinator(store: store)
+        try coordinator.apply(startAction(id: "start", kind: .start, projectID: project.id,
+                                          promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+        await coordinator.advance(using: ReviewTestDriver(), threads: [])
+        let loop = try XCTUnwrap(store.loops.first)
+        let threadID = try XCTUnwrap(loop.rounds.last?.threadID)
+
+        let sqlite = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        let setup = try await Subprocess.run(executableURL: sqlite, arguments: [
+            database.path, "CREATE TABLE threads (id TEXT); INSERT INTO threads VALUES ('\(threadID)');"
+        ], timeout: 5)
+        XCTAssertEqual(setup.terminationStatus, 0)
+        let devTools = ReviewBridgeDevTools(unloadedThreadID: threadID)
+        let bridge = ReviewLoopBridge(devTools: devTools, store: store, stateDatabaseURL: database)
+        for (attempt, expected) in [(1, ReviewLoopPhase.stopping), (2, .stopped)] {
+            if attempt == 2 {
+                let deleted = try await Subprocess.run(executableURL: sqlite, arguments: [database.path, "DELETE FROM threads;"], timeout: 5)
+                XCTAssertEqual(deleted.terminationStatus, 0)
+            }
+            try await devTools.queue(ReviewLoopAction(id: "stop-\(attempt)", kind: .stop, projectID: nil,
+                                                     promptContext: nil, maxRounds: nil, loopID: loop.id))
+            try await bridge.synchronize(targets: [target], threads: [])
+            await bridge.waitForOperations()
+            XCTAssertEqual(store.loops.first?.phase, expected)
+        }
     }
 
     private var target: DevToolsTarget {
@@ -89,8 +123,10 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
 }
 
 private actor ReviewBridgeDevTools: DevToolsServing {
+    let unloadedThreadID: String?
     private var action: String?
     private(set) var deliveryCount = 0
+    init(unloadedThreadID: String? = nil) { self.unloadedThreadID = unloadedThreadID }
     func queue(_ action: ReviewLoopAction) throws {
         self.action = String(decoding: try JSONEncoder().encode(action), as: UTF8.self)
     }
@@ -100,6 +136,15 @@ private actor ReviewBridgeDevTools: DevToolsServing {
         return true
     }
     func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) -> String? {
+        let prefix = "window.__codexDashboard.reviewRequest("
+        if let unloadedThreadID, expression.hasPrefix(prefix) {
+            let data = Data(expression.dropFirst(prefix.count).dropLast().utf8)
+            let request = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            if request?["method"] as? String == "thread/turns/list" {
+                return #"{"error":{"message":"thread not loaded: \#(unloadedThreadID)"}}"#
+            }
+            return #"{"result":{"data":[]}}"#
+        }
         defer { action = nil }
         return action
     }

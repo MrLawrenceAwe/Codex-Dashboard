@@ -14,14 +14,15 @@ final class ReviewLoopCoordinator {
     private var advancingIDs: Set<UUID> = []
     private var stoppingIDs: Set<UUID> = []
     private var resumeRequestedIDs: Set<UUID> = []
-    private var workspaceOwners: [String: UUID] = [:]
+    private let workspaceReservations: ReviewWorkspaceReservations
 
     var threadIDs: Set<String> {
         Set(loops.flatMap { $0.rounds.compactMap(\.threadID) })
     }
 
-    init(store: any ReviewLoopStoring) {
+    init(store: any ReviewLoopStoring, workspaceReservations: ReviewWorkspaceReservations = ReviewWorkspaceReservations()) {
         self.store = store
+        self.workspaceReservations = workspaceReservations
         do {
             loops = try store.load()
             for index in loops.indices {
@@ -40,7 +41,7 @@ final class ReviewLoopCoordinator {
                 }
             }
             for loop in loops where !loop.phase.isFinished {
-                if let root = loop.workspaceRoot { workspaceOwners[FileSystemPath.canonicalPath(root)] = loop.id }
+                if let root = loop.workspaceRoot { workspaceReservations.hold(root, for: loop) }
             }
             try store.save(loops)
         } catch {
@@ -140,6 +141,7 @@ final class ReviewLoopCoordinator {
             if current.phase == .waiting {
                 try await launch(id: id, using: driver, threads: threads)
             } else {
+                if let root = current.workspaceRoot { try workspaceReservations.check(root, for: id) }
                 try await reconcile(id: id, using: driver, threads: threads)
             }
         } catch let inspectionError as ReviewInspectionError {
@@ -161,13 +163,7 @@ final class ReviewLoopCoordinator {
         guard let current = activeLoop(matching: updated.id, phase: .waiting) else { return }
         updated = current
         let root = FileSystemPath.canonicalPath(workspace.root)
-        if let owner = workspaceOwners.first(where: { otherRoot, owner in
-            owner != id && FileSystemPath.overlaps(root, otherRoot) && matchingLoop(owner)?.phase.isFinished == false
-        })?.value, let other = matchingLoop(owner) {
-            throw ReviewLoopError("This project folder already has an active review loop for \(other.project.name). Stop that loop before starting another.")
-        }
-        // Reserve synchronously after inspection, before any launch can suspend.
-        workspaceOwners[root] = id
+        try workspaceReservations.check(root, for: id)
         if hasOtherRunningTask(threads, root: workspace.root, excluding: nil) { return }
         guard workspace.git?.isClean != false else { throw ReviewLoopError("Commit or set aside existing changes before starting a review. The loop will not commit unrelated work.") }
         if workspace.kind == .folder, updated.pushToRemote {
@@ -200,6 +196,7 @@ final class ReviewLoopCoordinator {
         updated.message = "Starting review \(round.number). \(updated.completedRoundCount) of \(updated.maxRounds) rounds completed."
         // Record intent before any remote side effect. A crash here must not launch twice.
         try persist(updated)
+        workspaceReservations.hold(root, for: updated)
         let threadID = try await driver.createThread(project: updated.project, title: "Review loop · round \(round.number)", speed: updated.speed)
         guard let current = matchingLoop(updated.id) else { return }
         updated = current
@@ -208,6 +205,7 @@ final class ReviewLoopCoordinator {
         guard updated.phase == .running else {
             return
         }
+        try workspaceReservations.check(root, for: id)
         let turnID = try await driver.startTurn(threadID: threadID, projectPath: updated.project.path,
                                                expectedWorkspace: workspace,
                                                prompt: ReviewPrompts.reviewPrompt(for: updated),
@@ -415,7 +413,11 @@ final class ReviewLoopCoordinator {
         updated.message = "Fixes committed. Reconciling remote changes and publishing the verified fixes."
         try persist(updated)
         let publication = try await driver.reconcileAndPublishFix(
-            reportedCommit, at: updated.project.path, expectedWorkspace: workspace)
+            reportedCommit, at: updated.project.path, expectedWorkspace: workspace
+        ) {
+            guard self.activeLoop(matching: loop.id, phase: .running) != nil else { throw CancellationError() }
+            try self.workspaceReservations.check(workspace.root, for: loop.id)
+        }
         if case .verificationRequired(let workspace) = publication {
             try await submitFixVerification(loop: updated, round: round, sourceFixTurnID: sourceFixTurnID,
                                             workspace: workspace, using: driver, threadID: threadID)
@@ -608,6 +610,7 @@ final class ReviewLoopCoordinator {
                 ? "The Git checkout changed. Restore the original checkout and branch before continuing."
                 : "The workspace changed. Restore the original project folder and review mode before continuing.")
         }
+        try workspaceReservations.check(workspace.root, for: loop.id)
         switch policy {
         case .clean:
             guard workspace.git?.isClean != false else {
@@ -663,6 +666,9 @@ final class ReviewLoopCoordinator {
         }
         do {
             try store.save(next)
+            for loop in next where loop.phase.isFinished && matchingLoop(loop.id)?.phase.isFinished == false {
+                workspaceReservations.release(loop.id)
+            }
             loops = next
         } catch {
             storageFailed = true

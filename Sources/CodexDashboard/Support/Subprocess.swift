@@ -29,7 +29,8 @@ enum Subprocess {
     static func run(
         executableURL: URL,
         arguments: [String],
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        isolation: isolated (any Actor)? = nil
     ) async throws -> SubprocessOutput {
         let outputPipe = Pipe()
         let errorPipe = Pipe()

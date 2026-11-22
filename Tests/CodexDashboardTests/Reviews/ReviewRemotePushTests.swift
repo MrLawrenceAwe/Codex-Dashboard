@@ -56,6 +56,25 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertEqual(statuses[checkout], .clean)
     }
 
+    func testPublicationChecksStopAgainAfterFetching() async throws {
+        let (checkout, remote) = try await fixture()
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        let previous = try await git(["rev-parse", "HEAD"], at: checkout)
+        _ = try await git(["commit", "--allow-empty", "-m", "Fix"], at: checkout)
+        let fix = try await ReviewWorkspaceCheckpoint().workspace(at: checkout)
+        let fetchHead = URL(fileURLWithPath: checkout).appendingPathComponent(".git/FETCH_HEAD").path
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fetchHead))
+        do {
+            _ = try await ReviewGitPublisher().reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: fix) {
+                if FileManager.default.fileExists(atPath: fetchHead) { throw CancellationError() }
+            }
+            XCTFail("Stop after fetching must prevent a new push")
+        } catch is CancellationError {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fetchHead))
+        let published = try await git(["rev-parse", "refs/heads/main"], at: remote)
+        XCTAssertEqual(published, previous)
+    }
+
     func testPushPublishesReportedFixWithoutLaterCommits() async throws {
         let (checkout, remote) = try await fixture()
         let checkpoint = ReviewWorkspaceCheckpoint()
@@ -285,13 +304,20 @@ final class ReviewRemotePushTests: XCTestCase {
         _ = try await git(["commit", "--allow-empty", "-m", "Remote work"], at: other)
         _ = try await git(["push", "origin", "main"], at: other)
         _ = try await git(["commit", "--allow-empty", "-m", "Local fix"], at: checkout)
+        let checkpoint = ReviewWorkspaceCheckpoint()
+        let fix = try await checkpoint.workspace(at: checkout)
         _ = try await git(["fetch", "origin", "main"], at: checkout)
         _ = try await git(["merge", "--no-commit", "--no-ff", "origin/main"], at: checkout)
         let pending = try await git(["rev-parse", "MERGE_HEAD"], at: checkout)
-        let checkpoint = ReviewWorkspaceCheckpoint()
         let publisher = ReviewGitPublisher(workspaceCheckpoint: checkpoint)
-        let fix = try await checkpoint.workspace(at: checkout)
-        XCTAssertEqual(fix.git?.isClean, true, "An empty pending merge is invisible to porcelain status")
+        let status = try await git(["status", "--porcelain=v1"], at: checkout)
+        XCTAssertTrue(status.isEmpty, "An empty pending merge is invisible to porcelain status")
+        do {
+            _ = try await checkpoint.workspace(at: checkout)
+            XCTFail("A pending merge must block review and fix launches")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("existing Git operation"))
+        }
         do {
             _ = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: fix)
             XCTFail("An existing Git operation must be left alone")
