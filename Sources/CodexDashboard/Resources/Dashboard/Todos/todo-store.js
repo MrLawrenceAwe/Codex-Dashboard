@@ -242,11 +242,18 @@ const todoStore = (() => {
     // Read the shared document after the asynchronous image write, immediately
     // before replacing it, so edits from other windows are included.
     const currentItems = load();
+    const mergedTags = mergeTags(baseTags, normalizeTags(tags), loadTags(currentItems));
+    const mergedTagKeys = new Set(mergedTags.map(tagKey));
+    const removedTagKeys = new Set(baseTags.map(tagKey).filter(key => !mergedTagKeys.has(key)));
     const mergedItems = mergeItems(baseItems, items, currentItems);
     // Inline data that is still in memory; keep unresolved image keys for later loading.
     const availableImageData = new Map(items.filter((item) => item.image?.dataURL)
       .map((item) => [item.image.storageKey, item.image.dataURL]));
     const persistedItems = mergedItems.map((item) => {
+      // A stale assignment must not bring a deleted catalog tag back on reload.
+      if (removedTagKeys.size) {
+        item = { ...item, tags: item.tags.filter(tag => !removedTagKeys.has(tagKey(tag))) };
+      }
       if (!item.image) return item;
       // Only strip data for images this save actually wrote to IndexedDB.
       // Inline images merged from other windows must keep their fallback data.
@@ -254,7 +261,6 @@ const todoStore = (() => {
         ? '' : item.image.dataURL || availableImageData.get(item.image.storageKey) || '';
       return { ...item, image: { ...item.image, dataURL } };
     });
-    const mergedTags = mergeTags(baseTags, normalizeTags(tags), loadTags(currentItems));
     const previousTags = localStorage.getItem(tagsStorageKey);
     try {
       if (writeProtectionReason()) return false;

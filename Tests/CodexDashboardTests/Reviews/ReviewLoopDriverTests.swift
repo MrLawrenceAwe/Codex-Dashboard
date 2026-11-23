@@ -2,7 +2,32 @@ import XCTest
 @testable import CodexDashboard
 
 @MainActor
-final class ReviewLoopDriverTests: XCTestCase {
+final class ReviewLoopDriverTests: ReviewLoopTestCase {
+    func testStopDuringFinalFixCheckpointDoesNotSubmitTurn() async throws {
+        let (coordinator, _, setupDriver) = try make()
+        await coordinator.advance(using: setupDriver, threads: [])
+        setupDriver.review(priorities: [.p2])
+        await coordinator.advance(using: setupDriver, threads: [])
+
+        let workspace = try await setupDriver.workspace(at: project.path)
+        let connection = ReviewReportDevTools()
+        var inspections = 0
+        let checkpoint = ReviewFixedWorkspaceCheckpoint(state: workspace) {
+            inspections += 1
+            if inspections == 2 { self.stop(coordinator) }
+        }
+        let driver = ReviewLoopDriver(devTools: connection,
+            target: DevToolsTarget(id: "test", type: "page", url: nil, webSocketURL: nil),
+            workspaceCheckpoint: checkpoint)
+        await coordinator.advance(using: driver, threads: [])
+
+        let methods = await connection.methods
+        XCTAssertEqual(inspections, 2)
+        XCTAssertFalse(methods.contains("turn/start"))
+        XCTAssertEqual(coordinator.loops.last?.phase, .stopped)
+        XCTAssertNil(coordinator.loops.last?.rounds.last?.fixTurnID)
+    }
+
     func testFolderFixUsesFolderReportAndChecksFingerprintBeforeSubmission() async throws {
         let connection = ReviewReportDevTools()
         let workspace = ReviewWorkspaceState(root: "/tmp/folder", revision: "fingerprint", git: nil)
@@ -10,7 +35,7 @@ final class ReviewLoopDriverTests: XCTestCase {
             target: DevToolsTarget(id: "test", type: "page", url: nil, webSocketURL: nil),
             workspaceCheckpoint: ReviewFixedWorkspaceCheckpoint(state: workspace))
         _ = try await driver.startTurn(threadID: "thread", projectPath: "/tmp/folder", expectedWorkspace: workspace,
-            prompt: "Address findings", kind: .fix, selection: nil, speed: .standard)
+            prompt: "Address findings", kind: .fix, selection: nil, speed: .standard) {}
         let expression = await connection.expression
         XCTAssertTrue(expression.contains("# Fixes applied"))
         XCTAssertFalse(expression.contains("# Fixes committed"))
@@ -19,7 +44,7 @@ final class ReviewLoopDriverTests: XCTestCase {
                                        git: .init(branch: "main", isClean: true))
         do {
             _ = try await driver.startTurn(threadID: "thread", projectPath: "/tmp/folder", expectedWorkspace: changed,
-                prompt: "Address findings", kind: .fix, selection: nil, speed: .standard)
+                prompt: "Address findings", kind: .fix, selection: nil, speed: .standard) {}
             XCTFail("Workspace identity must be checked before submission")
         } catch {}
     }
@@ -64,7 +89,7 @@ final class ReviewLoopDriverTests: XCTestCase {
         for (kind, speed) in cases {
             let id = try await driver.startTurn(threadID: "thread", projectPath: "/tmp/project",
                                                 expectedWorkspace: workspace, prompt: "Do the work", kind: kind,
-                                                selection: ReviewModelSelection(modelID: "chosen", reasoningEffort: "high"), speed: speed)
+                                                selection: ReviewModelSelection(modelID: "chosen", reasoningEffort: "high"), speed: speed) {}
             XCTAssertEqual(id, "turn")
             let expression = await connection.expression
             let prefix = "window.__codexDashboard.reviewRequest("
@@ -91,17 +116,17 @@ final class ReviewLoopDriverTests: XCTestCase {
         for kind in [ReviewTurnKind.review(.p2), .fix] {
             do {
                 _ = try await driver.startTurn(threadID: "thread", projectPath: "/tmp/project", expectedWorkspace: workspace,
-                                               prompt: "Continue", kind: kind, selection: nil, speed: .standard)
+                                               prompt: "Continue", kind: kind, selection: nil, speed: .standard) {}
                 XCTFail("Ordinary turns must require a clean checkout")
             } catch {}
         }
         let id = try await driver.startTurn(threadID: "thread", projectPath: "/tmp/project", expectedWorkspace: workspace,
-                                             prompt: "Continue", kind: .fixContinuation, selection: nil, speed: .standard)
+                                             prompt: "Continue", kind: .fixContinuation, selection: nil, speed: .standard) {}
         XCTAssertEqual(id, "turn")
         let changed = ReviewWorkspaceState(root: workspace.root, revision: workspace.revision, git: .init(branch: "other", isClean: false))
         do {
             _ = try await driver.startTurn(threadID: "thread", projectPath: "/tmp/project", expectedWorkspace: changed,
-                                           prompt: "Continue", kind: .fixContinuation, selection: nil, speed: .standard)
+                                           prompt: "Continue", kind: .fixContinuation, selection: nil, speed: .standard) {}
             XCTFail("Continuation must still verify the expected workspace")
         } catch {}
     }
@@ -226,8 +251,12 @@ final class ReviewLoopDriverTests: XCTestCase {
 
 private struct ReviewFixedWorkspaceCheckpoint: ReviewWorkspaceChecking {
     let state: ReviewWorkspaceState
+    var didCheck: (@MainActor @Sendable () -> Void)? = nil
 
-    func workspace(at path: String) async throws -> ReviewWorkspaceState { state }
+    func workspace(at path: String) async throws -> ReviewWorkspaceState {
+        await didCheck?()
+        return state
+    }
     func resolveCommit(_ commit: String, at path: String) async throws -> String { commit }
     func isAncestor(_ commit: String, of head: String, at path: String) async throws -> Bool { true }
 }
@@ -266,6 +295,7 @@ private actor ReviewListDevTools: DevToolsServing {
 
 private actor ReviewReportDevTools: DevToolsServing {
     var expressions: [String] = []
+    var methods: [String] = []
     var expression: String { expressions.last ?? "" }
     func mainRendererTargets() async -> [DevToolsTarget] { [] }
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) async throws -> Bool { false }
@@ -273,10 +303,20 @@ private actor ReviewReportDevTools: DevToolsServing {
         expressions.append(expression)
         let prefix = "window.__codexDashboard.reviewRequest("
         let request = try JSONSerialization.jsonObject(with: Data(expression.dropFirst(prefix.count).dropLast().utf8)) as? [String: Any]
-        if request?["method"] as? String == "thread/start" {
+        let method = request?["method"] as? String ?? ""
+        methods.append(method)
+        switch method {
+        case "thread/start":
             return "{\"result\":{\"thread\":{\"id\":\"thread\"}}}"
+        case "thread/read":
+            return #"{"result":{"thread":{"cwd":"/tmp/example"}}}"#
+        case "thread/turns/list":
+            return #"{"result":{"data":[{"id":"turn-1","status":"completed"}]}}"#
+        case "thread/items/list":
+            return #"{"result":{"data":[]}}"#
+        default:
+            return "{\"result\":{\"turn\":{\"id\":\"turn\"}}}"
         }
-        return "{\"result\":{\"turn\":{\"id\":\"turn\"}}}"
     }
 }
 

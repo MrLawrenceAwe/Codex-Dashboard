@@ -205,12 +205,13 @@ final class ReviewLoopCoordinator {
         guard updated.phase == .running else {
             return
         }
-        try workspaceReservations.check(root, for: id)
         let turnID = try await driver.startTurn(threadID: threadID, projectPath: updated.project.path,
                                                expectedWorkspace: workspace,
                                                prompt: ReviewPrompts.reviewPrompt(for: updated),
                                                kind: .review(updated.priorityLimit), selection: updated.reviewSelection,
-                                               speed: updated.speed)
+                                               speed: updated.speed) {
+            try self.checkActive(id, at: root)
+        }
         guard let current = matchingLoop(updated.id) else { return }
         updated = current
         updated.rounds[updated.rounds.count - 1].reviewTurnID = turnID
@@ -323,7 +324,9 @@ final class ReviewLoopCoordinator {
         let id = try await driver.startTurn(threadID: threadID, projectPath: updated.project.path,
                                             expectedWorkspace: workspace,
                                             prompt: ReviewPrompts.fixPrompt(for: updated, round: round),
-                                            kind: .fix, selection: updated.fixSelection, speed: updated.speed)
+                                            kind: .fix, selection: updated.fixSelection, speed: updated.speed) {
+            try self.checkActive(loop.id, at: workspace.root)
+        }
         guard let current = matchingLoop(updated.id) else { return }
         updated = current
         updated.rounds[updated.rounds.count - 1].fixTurnID = id
@@ -415,8 +418,7 @@ final class ReviewLoopCoordinator {
         let publication = try await driver.reconcileAndPublishFix(
             reportedCommit, at: updated.project.path, expectedWorkspace: workspace
         ) {
-            guard self.activeLoop(matching: loop.id, phase: .running) != nil else { throw CancellationError() }
-            try self.workspaceReservations.check(workspace.root, for: loop.id)
+            try self.checkActive(loop.id, at: workspace.root)
         }
         if case .verificationRequired(let workspace) = publication {
             try await submitFixVerification(loop: updated, round: round, sourceFixTurnID: sourceFixTurnID,
@@ -502,7 +504,9 @@ final class ReviewLoopCoordinator {
         let turnID = try await driver.startTurn(
             threadID: threadID, projectPath: updated.project.path, expectedWorkspace: workspace,
             prompt: ReviewPrompts.verifyFix(for: updated, round: round, targetRevision: workspace.revision),
-            kind: .review(updated.priorityLimit), selection: updated.reviewSelection, speed: updated.speed)
+            kind: .review(updated.priorityLimit), selection: updated.reviewSelection, speed: updated.speed) {
+            try self.checkActive(loop.id, at: workspace.root)
+        }
         guard var current = matchingLoop(loop.id) else { return }
         current.rounds[current.rounds.count - 1].fixVerification?.turnID = turnID
         try persist(current)
@@ -577,7 +581,9 @@ final class ReviewLoopCoordinator {
             threadID: threadID, projectPath: updated.project.path, expectedWorkspace: workspace,
             prompt: prompt,
             kind: round.fixRequested ? .fixContinuation : .review(updated.priorityLimit),
-            selection: round.fixRequested ? updated.fixSelection : updated.reviewSelection, speed: updated.speed)
+            selection: round.fixRequested ? updated.fixSelection : updated.reviewSelection, speed: updated.speed) {
+            try self.checkActive(loop.id, at: workspace.root)
+        }
         guard var current = matchingLoop(loop.id) else { return }
         if round.fixRequested { current.rounds[current.rounds.count - 1].fixTurnID = turnID }
         else { current.rounds[current.rounds.count - 1].reviewTurnID = turnID }
@@ -686,6 +692,11 @@ final class ReviewLoopCoordinator {
               phase.map({ loop.phase == $0 }) ?? [.waiting, .running].contains(loop.phase)
         else { return nil }
         return loop
+    }
+
+    private func checkActive(_ id: UUID, at root: String) throws {
+        guard !storageFailed, activeLoop(matching: id, phase: .running) != nil else { throw CancellationError() }
+        try workspaceReservations.check(root, for: id)
     }
 
     func projectChoices(for projects: [ReviewProject]) -> [ReviewProjectChoice] {

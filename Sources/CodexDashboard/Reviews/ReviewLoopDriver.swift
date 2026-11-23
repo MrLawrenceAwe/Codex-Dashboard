@@ -92,7 +92,9 @@ final class ReviewLoopDriver: ReviewLoopDriving {
         return id
     }
 
-    func startTurn(threadID: String, projectPath: String, expectedWorkspace: ReviewWorkspaceState, prompt: String, kind: ReviewTurnKind, selection: ReviewModelSelection?, speed: ReviewSpeed) async throws -> String {
+    func startTurn(threadID: String, projectPath: String, expectedWorkspace: ReviewWorkspaceState, prompt: String,
+                   kind: ReviewTurnKind, selection: ReviewModelSelection?, speed: ReviewSpeed,
+                   checkActive: @MainActor () throws -> Void) async throws -> String {
         var params: [String: Any] = [
             "threadId": threadID,
             "serviceTierForTurn": speed.serviceTier,
@@ -110,6 +112,7 @@ final class ReviewLoopDriver: ReviewLoopDriving {
         guard (current.git?.isClean != false || permitsUnfinishedFixes), current == expectedWorkspace else {
             throw ReviewLoopError("The checkout changed before the review chat started. Inspect its changes before continuing.")
         }
+        try checkActive()
         let response = try await request("turn/start", params)
         guard let turn = response["turn"] as? [String: Any], let id = turn["id"] as? String else {
             throw ReviewLoopError("Codex did not acknowledge the review prompt. It will not be resent automatically.")

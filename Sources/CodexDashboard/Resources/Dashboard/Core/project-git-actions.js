@@ -214,6 +214,7 @@ function createProjectGitActions({ requestRPC }) {
         if (branch.branch !== initialBranch.branch || branch.isDetached !== initialBranch.isDetached) {
           throw new Error('The Git branch changed while preparing the commit. Review it and retry.');
         }
+        assertCurrent(operation);
         report('Committing…');
         const result = await workerRequest(path, 'commit', { message, includeUnstaged: true, includeCommitSha: true });
         if (result?.status !== 'success') throw new Error('Git did not confirm the commit.');

@@ -4,13 +4,14 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function fixture({ failPush = false, switchProject = false, diffResponses = [] } = {}) {
+function fixture({ failPush = false, switchProject = false, leaveDuringBranchCheck = false, diffResponses = [] } = {}) {
   const workerCalls = [];
   const rpcCalls = [];
   const listeners = new Set();
   const notifications = new Set();
   let current = true;
   let diffRequestCount = 0;
+  let branchRequestCount = 0;
   const source = fs.readFileSync(path.join(__dirname,
     '../../Sources/CodexDashboard/Resources/Dashboard/Core/project-git-actions.js'), 'utf8');
   const createProjectGitActions = vm.runInNewContext(source + '\ncreateProjectGitActions', {
@@ -31,7 +32,11 @@ function fixture({ failPush = false, switchProject = false, diffResponses = [] }
         workerCalls.push({ method, params });
         let value;
         switch (method) {
-          case 'current-branch': value = { branch: 'main', isDetached: false }; break;
+          case 'current-branch':
+            branchRequestCount++;
+            if (leaveDuringBranchCheck && branchRequestCount === 2) current = false;
+            value = { branch: 'main', isDetached: false };
+            break;
           case 'git-context': value = { remotes: [{ name: 'origin' }] }; break;
           case 'commit-message-diff':
             value = diffResponses[diffRequestCount++] ?? { type: 'success', unifiedDiff: '+Added a change' };
@@ -118,6 +123,17 @@ test('Leaving the project during message generation prevents Git writes and rele
     assert.equal(rpcCalls.some(call => call.method === 'turn/interrupt'), true);
     assert.equal(rpcCalls.at(-1).method, 'thread/unsubscribe');
   } finally { actions.destroy(); }
+});
+
+test('Leaving the project during the final branch check prevents Git writes', async () => {
+  for (const action of ['Commit', 'Commit & push']) {
+    const { actions, workerCalls, options } = fixture({ leaveDuringBranchCheck: true });
+    try {
+      await assert.rejects(actions.run('/project', action, options), /selected project changed/);
+      assert.equal(workerCalls.filter(call => call.method === 'current-branch').length, 2);
+      assert.equal(workerCalls.some(call => ['commit', 'push'].includes(call.method)), false);
+    } finally { actions.destroy(); }
+  }
 });
 
 for (const action of ['Commit', 'Commit & push']) {

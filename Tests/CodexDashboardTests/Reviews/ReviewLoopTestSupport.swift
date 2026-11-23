@@ -120,7 +120,9 @@ final class ReviewTestDriver: ReviewLoopDriving {
         return id
     }
     func startTurn(threadID: String, projectPath: String, expectedWorkspace: ReviewWorkspaceState,
-                   prompt: String, kind: ReviewTurnKind, selection: ReviewModelSelection?, speed: ReviewSpeed) async throws -> String {
+                   prompt: String, kind: ReviewTurnKind, selection: ReviewModelSelection?, speed: ReviewSpeed,
+                   checkActive: @MainActor () throws -> Void) async throws -> String {
+        try checkActive()
         prompts.append(prompt)
         selections.append(selection)
         speeds.append(speed)

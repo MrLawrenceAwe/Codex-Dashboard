@@ -11,11 +11,23 @@ const context = {
     speeds: ['standard', 'fast'],
   },
 };
-const store = vm.runInNewContext(
-  fs.readFileSync(path.join(root, 'Composer/composer-presets.js'), 'utf8') + '\n' +
-  fs.readFileSync(path.join(root, 'Todos/todo-store.js'), 'utf8') + '\ntodoStore', context,
-);
+const storeSource = fs.readFileSync(path.join(root, 'Composer/composer-presets.js'), 'utf8') + '\n' +
+  fs.readFileSync(path.join(root, 'Todos/todo-store.js'), 'utf8') + '\ntodoStore';
+const store = vm.runInNewContext(storeSource, context);
 const plain = value => JSON.parse(JSON.stringify(value));
+
+function persistenceSandbox(values = new Map()) {
+  return vm.createContext({
+    ...context,
+    navigator: {},
+    localStorage: {
+      getItem: key => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+      removeItem: key => values.delete(key),
+    },
+    todoImageStore: { persist: async () => {}, prune: async () => {} },
+  });
+}
 
 test('complete draft construction normalises all assignments and creates its own identity', () => {
   const draft = {
@@ -52,17 +64,7 @@ test('minimal and invalid drafts keep the store validation contract', () => {
 });
 
 test('text-only saves reuse image validation while changed bytes are revalidated', async () => {
-  const values = new Map();
-  const sandbox = vm.createContext({
-    ...context,
-    navigator: {},
-    localStorage: {
-      getItem: key => values.get(key) ?? null,
-      setItem: (key, value) => values.set(key, value),
-      removeItem: key => values.delete(key),
-    },
-    todoImageStore: { persist: async () => {}, prune: async () => {} },
-  });
+  const sandbox = persistenceSandbox();
   vm.runInContext(`
     globalThis.imageScans = 0;
     const originalMatch = String.prototype.match;
@@ -71,10 +73,7 @@ test('text-only saves reuse image validation while changed bytes are revalidated
       return originalMatch.call(this, pattern);
     };
   `, sandbox);
-  const cachedStore = vm.runInContext(
-    fs.readFileSync(path.join(root, 'Composer/composer-presets.js'), 'utf8') + '\n' +
-    fs.readFileSync(path.join(root, 'Todos/todo-store.js'), 'utf8') + '\ntodoStore', sandbox,
-  );
+  const cachedStore = vm.runInContext(storeSource, sandbox);
   const image = { dataURL: 'data:image/png;base64,' + 'A'.repeat(10000), name: 'Original' };
   const item = cachedStore.create({ title: 'Image', image });
   assert.equal(sandbox.imageScans, 1);
@@ -95,4 +94,24 @@ test('text-only saves reuse image validation while changed bytes are revalidated
   // A cached deferred-data result must not bypass strict attachment validation.
   const deferred = cachedStore.normalizeImage({ type: 'image/png', dataURL: '' }, true);
   assert.equal(cachedStore.normalizeImage(deferred), null);
+});
+
+test('deleting a tag wins over concurrent assignment in either save order', async () => {
+  for (const deleteFirst of [true, false]) {
+    const values = new Map();
+    const manager = vm.runInContext(storeSource, persistenceSandbox(values));
+    const editor = vm.runInContext(storeSource, persistenceSandbox(values));
+    const item = manager.create({ title: 'Follow up', tags: ['Personal'] });
+    assert.equal(await manager.save([item], ['Work', 'Personal'], [], []), true);
+    const baseline = editor.load();
+    const tags = editor.loadTags(baseline);
+    const assign = () => editor.save([{ ...baseline[0], tags: ['Personal', 'Work'] }], tags, baseline, tags);
+    const remove = () => manager.save(baseline, ['Personal'], baseline, tags);
+    for (const save of deleteFirst ? [remove, assign] : [assign, remove]) {
+      assert.equal(await save(), true);
+    }
+    const saved = manager.load();
+    assert.deepEqual(plain(saved[0].tags), ['Personal']);
+    assert.deepEqual(plain(manager.loadTags(saved)), ['Personal']);
+  }
 });
