@@ -131,7 +131,7 @@ const chatOverviewView = (() => {
     page.querySelectorAll('[data-filter-count]').forEach((count) => {
       count.textContent = String(filterCounts[count.dataset.filterCount] ?? 0);
     });
-    const { matchingThreads, displayedThreads, leadingRunningThreadCount, hasMore } = chatOverviewQuery.selectThreads({
+    const { sections, displayedThreads, hasMatches, hasMore } = chatOverviewQuery.selectThreads({
       threads,
       changedProjects: state.changedProjects,
       filterMode,
@@ -143,27 +143,25 @@ const chatOverviewView = (() => {
     const list = page.querySelector('[data-thread-list]');
     list.classList.toggle('is-compact', filterMode === 'overview');
     list.classList.toggle('has-sections', filterMode === 'overview');
-    if (!matchingThreads.length) {
+    if (!hasMatches) {
       const emptyMessage = filterMode === 'unread'
         ? 'You’re all caught up'
         : filterMode === 'changedProjects' ? 'No projects with pending changes' : 'No chats found';
       updateMarkup(list, `<div class="dashboard-empty" data-dashboard-empty><strong>${emptyMessage}</strong></div>`);
       return true;
     }
-    updateMarkup(
-      list,
-      chatOverviewListView.renderThreadList(displayedThreads, {
-        threads,
+    const markup = sections
+      ? chatOverviewListView.renderOverviewSections(sections, { isUnread: isThreadUnread, isCompletionTickVisible })
+      : chatOverviewListView.renderThreadList(displayedThreads, {
         changedProjects: state.changedProjects,
         projectGitActionPending,
         filterMode,
-        leadingRunningThreadCount,
         collapsedProjectPaths,
         hiddenChangeIndicatorPaths,
         isUnread: isThreadUnread,
         isCompletionTickVisible,
-      }),
-    );
+      });
+    updateMarkup(list, markup);
     return true;
   }
 

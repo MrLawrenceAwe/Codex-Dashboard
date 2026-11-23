@@ -90,14 +90,14 @@ Renderer resources are listed in `injection-manifest.json`:
 
 | Folder | Responsibility |
 | --- | --- |
-| `Core` | Injection, host contracts, lifecycle, navigation, visibility, and shared DOM helpers |
+| `Core` | Injection, host contracts, app-server requests, Git controls, navigation, and shared DOM helpers |
 | `Accounts` | Account popover presentation, actions, and usage-reset notice |
 | `Composer` | Text/image insertion, model selection, and shared preset validation, labels, and form fields |
 | `Threads` | Chat overview, thread indexing, unread reconciliation, and completion indicators |
 | `Todos` | To-do storage, list rendering, creation drafts, tags, images, and composer transfer |
 | `Sidebar` | Project highlights, interruption indicators, and chat context-menu to-do actions |
 | `Prompts` | Prompt storage, contracts, dialogs, rendering, and reordering |
-| `Reviews` | Review page controls, setup, cards, history, and app-server requests |
+| `Reviews` | Review page controls, setup, cards, and history |
 
 `Runtime/AccountPopoverBridge.swift` owns native account-action decoding, receipt
 deduplication, acknowledgement, and completion replay. It records completion before
@@ -155,8 +155,9 @@ tracked by ID, mutation requests are never retried automatically, and teardown
 cancels pending requests and releases message-generation sessions.
 Commit actions require a diff before and after message generation. Oversized or
 missing diffs stop the action and direct the user to Codex's native commit dialog.
-The toolbar and overview share Git worker response decoding and repository status
-mapping through `Core/git-status.js`.
+`Core/git-worker.js` owns request IDs, response matching, timeouts, and
+cancellation for Git controls. The toolbar and overview share repository status
+reads and decoding through `Core/git-status.js`.
 
 `Core/git-toolbar.js` mounts repository actions in the header group containing
 the Summary button. `codex-ui-contracts.js` identifies the summary Git menu by its action

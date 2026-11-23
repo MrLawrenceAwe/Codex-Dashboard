@@ -59,10 +59,6 @@ final class AccountWindowRuntimeContext {
                 return configuration
             }
         )
-        let opener: (@MainActor (UUID, AccountCoordinator) async throws -> Void)?
-        if managedWorkspace != nil {
-            opener = { id, accounts in try await ManagedChatController.shared.open(id, accounts: accounts) }
-        } else { opener = nil }
         return AppCoordinator(
             catalogProvider: CodexThreadCatalogProvider(stateDatabaseURL: state),
             unreadThreadIDProvider: CodexUnreadThreadIDProvider(stateURL: global, executionHostKey: executionHostKey, identityKeyLoader: {
@@ -73,9 +69,7 @@ final class AccountWindowRuntimeContext {
             userDefaults: UserDefaults(suiteName: "local.lawrenceawe.codex-dashboard.window.\(profile.accountID)") ?? .standard,
             codexHome: home,
             pollInactiveAccountUsage: false,
-            isAccountWindow: true,
-            managedWindow: managedWorkspace != nil,
-            accountWindowOpener: opener,
+            windowMode: managedWorkspace == nil ? .separate : .sharedChat,
             codexForegrounder: AccountWindowForegroundController(context: self),
             promptLibraryStore: store,
             accountManager: CodexAccountManager(authenticationURL: auth, usageCacheStore:

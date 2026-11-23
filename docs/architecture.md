@@ -292,9 +292,13 @@ Codex updates.
 
 ### Shared chat isolation and recovery
 
-Normal ChatGPT and separate account windows use native app-server launches. The
-Dashboard has no shared-chat activation UI and never sets login-session routing.
-Each secondary coordinator reads its own profile database.
+Normal ChatGPT and separate account windows use native app-server launches.
+Their coordinators read their own profile databases. The **Shared Chat Windows**
+menu and **Open shared chat window** account action launch isolated managed
+profiles through `ManagedChatController`. Dashboard uses per-process routing for
+these windows, and their coordinators read the managed history database.
+`ManagedProjectSidebarMirror` reads live order and pins from the shared backend
+and mirrors sidebar presentation without a replication ledger.
 
 `LegacySharedChatRecovery` runs before the Dashboard starts monitoring windows.
 It checks that the old broker and writer have stopped, archives their routing

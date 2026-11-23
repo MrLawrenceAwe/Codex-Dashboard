@@ -37,13 +37,15 @@ enum ReviewLoopPresentation {
         if let verification = round.fixVerification {
             return ReviewPromptPreview(
                 title: "Reverify fixes · round \(round.number)",
-                text: ReviewPrompts.verifyFix(for: loop, round: round, targetRevision: verification.targetRevision),
+                text: promptText(ReviewPrompts.verifyFix(for: loop, round: round, targetRevision: verification.targetRevision),
+                                 kind: .review(loop.priorityLimit), loop: loop),
                 note: verification.turnID == nil ? "Submission not yet confirmed." : ""
             )
         }
         return ReviewPromptPreview(
             title: "\(round.fixRequested ? (loop.workspaceKind == .folder ? "Fix & verify" : "Fix & commit") : "Review") · round \(round.number)",
-            text: round.fixRequested ? ReviewPrompts.fixPrompt(for: loop, round: round) : ReviewPrompts.reviewPrompt(for: loop),
+            text: promptText(round.fixRequested ? ReviewPrompts.fixPrompt(for: loop, round: round) : ReviewPrompts.reviewPrompt(for: loop),
+                             kind: round.fixRequested ? .fix : .review(loop.priorityLimit), loop: loop),
             note: (round.fixRequested ? round.fixTurnID : round.reviewTurnID) == nil
                 ? "Submission not yet confirmed." : ""
         )
@@ -58,14 +60,17 @@ enum ReviewLoopPresentation {
         if loop.phase.isFinished || loop.phase == .stopping { return .unavailable(message: noNextPrompt) }
         if loop.phase == .awaitingExtensionReload, let round {
             let prompt: String
+            let kind: ReviewTurnKind
             if let verification = round.fixVerification {
                 prompt = ReviewPrompts.verifyFix(for: loop, round: round, targetRevision: verification.targetRevision)
+                kind = .review(loop.priorityLimit)
             } else {
                 prompt = ReviewPrompts.extensionReloadContinuation(for: loop, round: round)
+                kind = round.fixRequested ? .fixContinuation : .review(loop.priorityLimit)
             }
             return .prompt(preview: ReviewPromptPreview(
                 title: "Continue · round \(round.number)",
-                text: prompt,
+                text: promptText(prompt, kind: kind, loop: loop),
                 note: "Reload the extension manually, then select Extension reloaded — continue."
             ))
         }
@@ -75,7 +80,7 @@ enum ReviewLoopPresentation {
         if let round, unfinished, !round.fixRequested {
             return .prompt(preview: ReviewPromptPreview(
                 title: "\(loop.workspaceKind == .folder ? "Fix & verify" : "Fix & commit") · round \(round.number)",
-                text: ReviewPrompts.fixPrompt(for: loop, round: round),
+                text: promptText(ReviewPrompts.fixPrompt(for: loop, round: round), kind: .fix, loop: loop),
                 note: round.review == nil
                     ? "Only if findings are found. Wording follows the finding count."
                     : "After workspace checks pass."
@@ -92,8 +97,12 @@ enum ReviewLoopPresentation {
         else { note = "After the project is idle and workspace checks pass." }
         return .prompt(preview: ReviewPromptPreview(
             title: "Review · round \(loop.rounds.count + 1)",
-            text: ReviewPrompts.reviewPrompt(for: loop),
+            text: promptText(ReviewPrompts.reviewPrompt(for: loop), kind: .review(loop.priorityLimit), loop: loop),
             note: note
         ))
+    }
+
+    private static func promptText(_ task: String, kind: ReviewTurnKind, loop: ReviewLoop) -> String {
+        ReviewPrompts.withReportInstructions(task, kind: kind, workspaceKind: loop.workspaceKind ?? .git)
     }
 }

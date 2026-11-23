@@ -20,7 +20,12 @@ struct SharedProjectCatalog: Codable, Equatable {
         var observed: [String: Value] = [:]
         var order: [String] = []
         var pinned: [String]?
-        var retiredLocalIDs = Set<String>()
+        var retiredAppServerProjectIDs = Set<String>()
+
+        private enum CodingKeys: String, CodingKey {
+            case links, observed, order, pinned
+            case retiredAppServerProjectIDs = "retiredLocalIDs"
+        }
     }
     var version = 1
     var projects: [String: Value] = [:]
@@ -29,25 +34,14 @@ struct SharedProjectCatalog: Codable, Equatable {
     var deleted = Set<String>()
     var replicas: [String: Replica] = [:]
 
-    /// Windows connected to the same server share its project IDs. Reuse the
-    /// main replica's identity even before a new project's marker is written.
-    mutating func alignSharedBackend(replicaID: String, snapshot: [CodexProject]) {
-        guard let main = replicas["main"] else { return }
-        for project in snapshot {
-            if let sharedID = main.links[project.id] {
-                replicas[replicaID, default: Replica()].links[project.id] = sharedID
-            }
-        }
-    }
-
     mutating func observe(replicaID: String, snapshot: [CodexProject]) {
         let fresh = replicas[replicaID] == nil
         var replica = replicas[replicaID] ?? Replica()
         let present = Set(snapshot.map(\.id))
         if !fresh {
-            for (localID, sharedID) in replica.links where !present.contains(localID) {
-                if replica.observed[localID] != nil {
-                    replica.retiredLocalIDs.insert(localID)
+            for (appServerProjectID, sharedID) in replica.links where !present.contains(appServerProjectID) {
+                if replica.observed[appServerProjectID] != nil {
+                    replica.retiredAppServerProjectIDs.insert(appServerProjectID)
                     projects.removeValue(forKey: sharedID)
                     order.removeAll { $0 == sharedID }
                     deleted.insert(sharedID)
@@ -98,9 +92,9 @@ struct SharedProjectCatalog: Codable, Equatable {
         replicas[replicaID] = replica
     }
 
-    mutating func observePinned(replicaID: String, localIDs: [String]) {
+    mutating func observePinned(replicaID: String, appServerProjectIDs: [String]) {
         guard var replica = replicas[replicaID] else { return }
-        let current = localIDs.compactMap { replica.links[$0] }.filter { projects[$0] != nil }
+        let current = appServerProjectIDs.compactMap { replica.links[$0] }.filter { projects[$0] != nil }
         if let previous = replica.pinned {
             let removed = Set(previous).subtracting(current)
             pinned.removeAll { removed.contains($0) }
@@ -110,15 +104,15 @@ struct SharedProjectCatalog: Codable, Equatable {
         replicas[replicaID] = replica
     }
 
-    mutating func retire(replicaID: String, localID: String) {
-        replicas[replicaID]?.retiredLocalIDs.insert(localID)
-        replicas[replicaID]?.links.removeValue(forKey: localID)
-        replicas[replicaID]?.observed.removeValue(forKey: localID)
+    mutating func retire(replicaID: String, appServerProjectID: String) {
+        replicas[replicaID]?.retiredAppServerProjectIDs.insert(appServerProjectID)
+        replicas[replicaID]?.links.removeValue(forKey: appServerProjectID)
+        replicas[replicaID]?.observed.removeValue(forKey: appServerProjectID)
     }
 
-    mutating func acknowledgeProject(replicaID: String, localID: String, sharedID: String, value: Value) {
-        replicas[replicaID]?.links[localID] = sharedID
-        replicas[replicaID]?.observed[localID] = value
+    mutating func acknowledgeProject(replicaID: String, appServerProjectID: String, sharedID: String, value: Value) {
+        replicas[replicaID]?.links[appServerProjectID] = sharedID
+        replicas[replicaID]?.observed[appServerProjectID] = value
     }
 
     mutating func acknowledgePresentation(replicaID: String, order: [String], pinned: [String]) {

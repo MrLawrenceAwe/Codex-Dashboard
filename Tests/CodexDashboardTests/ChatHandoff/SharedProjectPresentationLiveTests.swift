@@ -13,16 +13,15 @@ final class SharedProjectPresentationLiveTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: temporary) }
         // This profile deliberately disagrees with the live native presentation.
         try Data("{}".utf8).write(to: temporary.appendingPathComponent(".codex-global-state.json"))
-        let ledger = temporary.appendingPathComponent("ledger.json")
-        let sync = try SharedProjectSynchronizer(file: ledger)
-        var endpoints: [(id: String, home: URL, port: @Sendable () -> Int)] = []
+        let mirror = ManagedProjectSidebarMirror()
+        var endpoints: [ManagedProjectSidebarMirror.Endpoint] = []
         var connections: [ProjectSyncConnection] = []
         for (index, port) in ports.enumerated() {
-            let id = index == 0 ? "main" : "shared:\(index)"
-            endpoints.append((id, temporary, { port }))
+            let id = "window-\(index)"
+            endpoints.append(.init(id: id, home: temporary, port: port))
             connections.append(ProjectSyncConnection(id: id, home: temporary, port: { port }))
         }
-        defer { Task { for connection in connections { await connection.disconnect() }; await sync.disconnect() } }
+        defer { Task { for connection in connections { await connection.disconnect() }; await mirror.disconnect() } }
         for connection in connections {
             let targets = await connection.client.mainRendererTargets()
             let target = try XCTUnwrap(targets.first)
@@ -47,19 +46,24 @@ final class SharedProjectPresentationLiveTests: XCTestCase {
         let pins = try await main.pinned(in: initial)
         XCTAssertFalse(initial.isEmpty)
         XCTAssertFalse(pins.isEmpty, "Select a fixture with native pins to exercise stale-file recovery")
-        await sync.synchronizeSharedPresentation(endpoints: endpoints)
-        if let error = sync.lastError { throw DashboardError.synchronizationFailed(error) }
+        await mirror.synchronize(endpoints: endpoints)
+        if let error = mirror.lastError { throw DashboardError.synchronizationFailed(error) }
         for connection in connections {
             let actual = try await connection.snapshot()
             let actualPins = try await connection.pinned(in: actual)
-            XCTAssertEqual(Set(actual.map(\.id)), Set(initial.map(\.id)))
+            XCTAssertEqual(actual, initial, "Mirroring preserves project IDs, names, roots, and order")
             XCTAssertEqual(actualPins, pins)
             let targets = await connection.client.mainRendererTargets()
             let target = try XCTUnwrap(targets.first)
-            let visible = try await connection.client.evaluateBoolean(
-                "[...document.querySelectorAll('[data-app-action-sidebar-project-label]')].some(e => e.checkVisibility())", in: target)
+            let projectNames = try JSONEncoder().encode(initial.map(\.name))
+            let visible = try await connection.client.evaluateBoolean("""
+                (() => {
+                  const labels = [...document.querySelectorAll('[data-app-action-sidebar-project-label]')]
+                    .filter(row => row.checkVisibility()).map(row => row.textContent.trim());
+                  return \(String(decoding: projectNames, as: UTF8.self)).every(name => labels.includes(name));
+                })()
+                """, in: target)
             XCTAssertTrue(visible)
         }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: ledger.path), "Shared presentation must not rewrite the replication ledger")
     }
 }

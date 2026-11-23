@@ -36,20 +36,11 @@ final class SharedProjectSynchronizer {
                 lastError = readError
                 return
             }
-            // Shared windows project one catalog. A partial read from another
-            // window is never evidence that its projects were deleted.
-            for id in Array(snapshots.keys) where id.hasPrefix("shared:") {
-                if let main = snapshots["main"], let replica = snapshots[id],
-                   Set(main.map(\.id)) == Set(replica.map(\.id)) { continue }
-                snapshots.removeValue(forKey: id)
-            }
-            let order = snapshots.keys.sorted { a, b in a == "main" || (b != "main" && a < b) }
+            let order = snapshots.keys.sorted { ($0 == "main" ? 0 : 1, $0) < ($1 == "main" ? 0 : 1, $1) }
             for id in order {
-                if id.hasPrefix("shared:") { catalog.alignSharedBackend(replicaID: id, snapshot: snapshots[id]!) }
-                catalog.observe(replicaID: id, snapshot: snapshots[id]!)
-                if let connection = connections[id] {
-                    catalog.observePinned(replicaID: id, localIDs: try await connection.pinned(in: snapshots[id]!))
-                }
+                guard let snapshot = snapshots[id], let connection = connections[id] else { continue }
+                catalog.observe(replicaID: id, snapshot: snapshot)
+                catalog.observePinned(replicaID: id, appServerProjectIDs: try await connection.pinned(in: snapshot))
             }
             // Persist the merged intent before writes. Create requests are
             // idempotent and carry the shared ID for recovery after interruption.
@@ -63,86 +54,50 @@ final class SharedProjectSynchronizer {
         } catch { lastError = error.localizedDescription }
     }
 
-    /// Shared windows use one server catalog and one persisted presentation.
-    /// Mirroring its sidebar never imports, updates, or deletes registrations.
-    func synchronizeSharedPresentation(endpoints: [(id: String, home: URL, port: @Sendable () -> Int)]) async {
-        let live = Set(endpoints.map(\.id))
-        for id in Array(connections.keys) where !live.contains(id) {
-            if let connection = connections.removeValue(forKey: id) { await connection.disconnect() }
-        }
-        for endpoint in endpoints {
-            if let connection = connections[endpoint.id], connection.home != endpoint.home {
-                connections.removeValue(forKey: endpoint.id)
-                await connection.disconnect()
-            }
-            if connections[endpoint.id] == nil {
-                connections[endpoint.id] = ProjectSyncConnection(id: endpoint.id, home: endpoint.home, port: endpoint.port)
-            }
-        }
-        guard let main = connections["main"] else { return }
-        do {
-            let projects = try await main.snapshot()
-            let pinned = try await main.pinned(in: projects)
-            for endpoint in endpoints {
-                guard let connection = connections[endpoint.id], try await main.snapshot() == projects else { continue }
-                try await connection.refreshSidebar(snapshot: projects, removing: [])
-                try await connection.setPresentation(order: projects.map(\.id), pinned: pinned, snapshot: projects)
-            }
-            lastError = nil
-        } catch { lastError = error.localizedDescription }
-    }
-
     private func apply(to connection: ProjectSyncConnection, snapshot: [CodexProject]) async throws {
         let id = connection.id
         guard let replica = catalog.replicas[id] else { return }
         // Do not overwrite edits made while other windows were being read.
         guard try await connection.snapshot() == snapshot else { return }
         var changed = false
-        if !id.hasPrefix("shared:") {
-            for project in snapshot {
-                guard let sharedID = replica.links[project.id] else { continue }
-                if catalog.deleted.contains(sharedID) {
-                    try await connection.delete(localID: project.id)
-                    catalog.retire(replicaID: id, localID: project.id)
-                } else if let value = catalog.projects[sharedID],
-                          value != SharedProjectCatalog.Value(project) || project.metadata[SharedProjectCatalog.marker] != sharedID {
-                    try await connection.update(localID: project.id, sharedID: sharedID, value: value)
-                    catalog.acknowledgeProject(replicaID: id, localID: project.id, sharedID: sharedID, value: value)
-                } else {
-                    continue
-                }
-                try save()
-                changed = true
+        for project in snapshot {
+            guard let sharedID = replica.links[project.id] else { continue }
+            if catalog.deleted.contains(sharedID) {
+                try await connection.delete(appServerProjectID: project.id)
+                catalog.retire(replicaID: id, appServerProjectID: project.id)
+            } else if let value = catalog.projects[sharedID],
+                      value != SharedProjectCatalog.Value(project) || project.metadata[SharedProjectCatalog.marker] != sharedID {
+                try await connection.update(appServerProjectID: project.id, sharedID: sharedID, value: value)
+                catalog.acknowledgeProject(replicaID: id, appServerProjectID: project.id, sharedID: sharedID, value: value)
+            } else {
+                continue
             }
-            let mapped = Set(snapshot.compactMap { replica.links[$0.id] })
-            for sharedID in catalog.order where !mapped.contains(sharedID) {
-                guard let value = catalog.projects[sharedID] else { continue }
-                let localID = try await connection.create(sharedID: sharedID, value: value)
-                catalog.acknowledgeProject(replicaID: id, localID: localID, sharedID: sharedID, value: value)
-                try save()
-                changed = true
-            }
+            try save()
+            changed = true
+        }
+        let mapped = Set(snapshot.compactMap { replica.links[$0.id] })
+        for sharedID in catalog.order where !mapped.contains(sharedID) {
+            guard let value = catalog.projects[sharedID] else { continue }
+            let appServerProjectID = try await connection.create(sharedID: sharedID, value: value)
+            catalog.acknowledgeProject(replicaID: id, appServerProjectID: appServerProjectID, sharedID: sharedID, value: value)
+            try save()
+            changed = true
         }
         // A read after our writes can include concurrent user edits. Keep the
         // baseline tied to the operations we acknowledged.
         let actual = changed ? try await connection.snapshot() : snapshot
         let links = catalog.replicas[id]?.links ?? [:]
-        var localByShared: [String: String] = [:]
+        var appServerIDBySharedID: [String: String] = [:]
         for project in actual {
-            if let sharedID = links[project.id], localByShared[sharedID] == nil {
-                localByShared[sharedID] = project.id
+            if let sharedID = links[project.id], appServerIDBySharedID[sharedID] == nil {
+                appServerIDBySharedID[sharedID] = project.id
             }
         }
-        let desired = catalog.order.compactMap { localByShared[$0] }
-        let desiredPinned = catalog.pinned.compactMap { localByShared[$0] }
-        // A mode change switches this window to a different server's IDs. Drop
-        // only the old presentation entries, never delete those registrations.
-        let otherBackend = id == "main" ? nil : id.hasPrefix("shared:") ? String(id.dropFirst("shared:".count)) : "shared:" + id
-        let previousIDs = otherBackend.flatMap { catalog.replicas[$0] }.map { Set($0.observed.keys) } ?? []
-        let obsoletePresentation = previousIDs.subtracting(actual.map(\.id))
-        let removed = (catalog.replicas[id]?.retiredLocalIDs ?? []).union(obsoletePresentation)
-        try await connection.refreshSidebar(snapshot: actual, removing: removed)
-        try await connection.setPresentation(order: desired, pinned: desiredPinned, snapshot: actual, removing: removed)
+        let desired = catalog.order.compactMap { appServerIDBySharedID[$0] }
+        let desiredPinned = catalog.pinned.compactMap { appServerIDBySharedID[$0] }
+        let removed = catalog.replicas[id]?.retiredAppServerProjectIDs ?? []
+        try await connection.refreshSidebar(snapshot: actual, removingAppServerProjectIDs: removed)
+        try await connection.setPresentation(order: desired, pinned: desiredPinned, snapshot: actual, removingAppServerProjectIDs: removed)
         catalog.acknowledgePresentation(replicaID: id, order: desired, pinned: desiredPinned)
         try save()
     }

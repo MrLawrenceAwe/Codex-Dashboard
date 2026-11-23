@@ -18,8 +18,9 @@ final class SharedProjectCatalogTests: XCTestCase {
             "app-server-project-id-by-legacy-project-id-by-host": ["shared": ["foreign-import": "server"]]
         ], projects: [project("server", "Original")], hostID: "local")
         XCTAssertEqual(presentation.sidebarProjectID(for: "server"), "server")
-        XCTAssertEqual(presentation.unmapped, ["foreign-import"])
-        XCTAssertTrue(presentation.duplicateAliases.isEmpty)
+        XCTAssertEqual(presentation.merging(appServerProjectIDs: ["server"], into: presentation.sidebarOrderIDs),
+                       ["foreign-import", "server"])
+        XCTAssertTrue(presentation.duplicateSidebarIDs.isEmpty)
     }
 
     func testPresentationCollapsesTwoSidebarAliasesForTheSameRegistration() {
@@ -28,9 +29,9 @@ final class SharedProjectCatalogTests: XCTestCase {
             "project-order": ["old-import", "server"],
             "app-server-project-id-by-legacy-project-id-by-host": ["local": ["old-import": "server"]]
         ], projects: [project("server", "Original")], hostID: "local")
-        XCTAssertEqual(presentation.duplicateAliases, ["server"])
-        XCTAssertEqual(presentation.order, ["server"])
-        XCTAssertEqual(presentation.merging(appServerProjectIDs: ["server"], into: presentation.rawOrder), ["old-import"])
+        XCTAssertEqual(presentation.duplicateSidebarIDs, ["server"])
+        XCTAssertEqual(presentation.orderedAppServerProjectIDs, ["server"])
+        XCTAssertEqual(presentation.merging(appServerProjectIDs: ["server"], into: presentation.sidebarOrderIDs), ["old-import"])
     }
 
     func testPresentationReusesNativeAliasEvenIfOnlyServerIDIsCached() {
@@ -43,24 +44,9 @@ final class SharedProjectCatalogTests: XCTestCase {
             ]
         ], projects: [project("server", "Original")], hostID: "local")
         XCTAssertEqual(presentation.sidebarProjectID(for: "server"), "own-import")
-        XCTAssertEqual(presentation.duplicateAliases, ["server"])
-        XCTAssertEqual(presentation.pinned, ["server"])
-        XCTAssertEqual(presentation.merging(appServerProjectIDs: presentation.pinned, into: presentation.rawPinned), ["own-import"])
-    }
-
-    func testSharedBackendUsesOneIdentityForNewUnmarkedProject() throws {
-        var catalog = setup()
-        let snapshot = [project("a", "Original"), project("new", "New")]
-        catalog.observe(replicaID: "main", snapshot: snapshot)
-        catalog.alignSharedBackend(replicaID: "shared:other", snapshot: snapshot)
-        catalog.observe(replicaID: "shared:other", snapshot: snapshot)
-        XCTAssertEqual(catalog.projects.count, 2)
-        XCTAssertEqual(catalog.replicas["main"]?.links["new"], catalog.replicas["shared:other"]?.links["new"])
-        XCTAssertTrue(catalog.deleted.isEmpty)
-        XCTAssertNotNil(catalog.replicas["other"]?.observed["b"], "The independent backend is retained")
-        catalog.observe(replicaID: "other", snapshot: [project("b", "Original")])
-        XCTAssertEqual(catalog.projects.count, 2)
-        XCTAssertTrue(catalog.deleted.isEmpty)
+        XCTAssertEqual(presentation.duplicateSidebarIDs, ["server"])
+        XCTAssertEqual(presentation.pinnedAppServerProjectIDs, ["server"])
+        XCTAssertEqual(presentation.merging(appServerProjectIDs: presentation.pinnedAppServerProjectIDs, into: presentation.sidebarPinnedIDs), ["own-import"])
     }
 
     func testExistingImportedProjectsAdoptOneIdentityWithoutCollapsingDuplicates() throws {
@@ -90,7 +76,7 @@ final class SharedProjectCatalogTests: XCTestCase {
         let id = try XCTUnwrap(catalog.replicas["main"]?.links["a"])
         let applied = project("a", "Merged name")
         catalog.observe(replicaID: "other", snapshot: [project("b", applied.name)])
-        catalog.acknowledgeProject(replicaID: "main", localID: "a", sharedID: id, value: .init(applied))
+        catalog.acknowledgeProject(replicaID: "main", appServerProjectID: "a", sharedID: id, value: .init(applied))
 
         // The user can change the catalog while the order and pins are saved.
         catalog.acknowledgePresentation(replicaID: "main", order: ["a"], pinned: [])
@@ -107,7 +93,7 @@ final class SharedProjectCatalogTests: XCTestCase {
         let id = try XCTUnwrap(catalog.replicas["main"]?.links["a"])
         catalog.observe(replicaID: "other", snapshot: [project("b", "Renamed from other")])
         XCTAssertEqual(catalog.projects[id]?.name, "Renamed from other")
-        catalog.acknowledgeProject(replicaID: "main", localID: "a", sharedID: id,
+        catalog.acknowledgeProject(replicaID: "main", appServerProjectID: "a", sharedID: id,
                                    value: .init(project("a", "Renamed from other")))
         catalog.observe(replicaID: "main", snapshot: [project("a", "Renamed from main")])
         catalog.observe(replicaID: "other", snapshot: [project("b", "Renamed from other")])
@@ -119,7 +105,11 @@ final class SharedProjectCatalogTests: XCTestCase {
         catalog.observe(replicaID: "other", snapshot: [])
         catalog.observe(replicaID: "main", snapshot: [project("a", "Original")])
         XCTAssertNil(catalog.projects[id]); XCTAssertTrue(catalog.deleted.contains(id))
-        catalog.retire(replicaID: "main", localID: "a")
+        catalog.retire(replicaID: "main", appServerProjectID: "a")
+        let saved = try JSONEncoder().encode(catalog)
+        XCTAssertTrue(String(decoding: saved, as: UTF8.self).contains("\"retiredLocalIDs\""))
+        XCTAssertEqual(try JSONDecoder().decode(SharedProjectCatalog.self, from: saved)
+            .replicas["main"]?.retiredAppServerProjectIDs, ["a"])
         catalog.observe(replicaID: "main", snapshot: [project("new-id", "Added again")])
         XCTAssertEqual(catalog.projects.count, 1)
         XCTAssertNotEqual(catalog.replicas["main"]?.links["new-id"], id)
@@ -143,34 +133,30 @@ final class SharedProjectCatalogTests: XCTestCase {
     func testPinsMergeInBothDirectionsWithoutUnpinningFreshWindows() throws {
         var catalog = setup()
         let id = try XCTUnwrap(catalog.replicas["main"]?.links["a"])
-        catalog.observePinned(replicaID: "main", localIDs: ["a"])
-        catalog.observePinned(replicaID: "other", localIDs: [])
+        catalog.observePinned(replicaID: "main", appServerProjectIDs: ["a"])
+        catalog.observePinned(replicaID: "other", appServerProjectIDs: [])
         XCTAssertEqual(catalog.pinned, [id])
         catalog.acknowledgePresentation(replicaID: "other", order: ["b"], pinned: ["b"])
-        catalog.observePinned(replicaID: "other", localIDs: [])
+        catalog.observePinned(replicaID: "other", appServerProjectIDs: [])
         XCTAssertEqual(catalog.pinned, [])
         catalog.acknowledgePresentation(replicaID: "main", order: ["a"], pinned: [])
-        catalog.observePinned(replicaID: "main", localIDs: ["a"])
+        catalog.observePinned(replicaID: "main", appServerProjectIDs: ["a"])
         XCTAssertEqual(catalog.pinned, [id])
     }
 
-    func testSidebarPresentationTranslatesNativeIDsAndPreservesRemoteEntries() throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: home) }
-        let data = try JSONSerialization.data(withJSONObject: [
+    func testSidebarPresentationTranslatesNativeIDsAndPreservesRemoteEntries() {
+        let hostID = "local:/tmp/profile"
+        let value = ProjectListPresentation.read(state: [
             "project-order": ["legacy-a", "remote-project", "legacy-b"],
             "pinned-project-ids": ["legacy-a", "remote-project"],
             "app-server-project-id-by-legacy-project-id-by-host": [
-                ProjectListPresentation.hostID(home: home): ["legacy-a": "a", "legacy-b": "b"]
+                hostID: ["legacy-a": "a", "legacy-b": "b"]
             ]
-        ])
-        try data.write(to: home.appendingPathComponent(".codex-global-state.json"))
-        let value = try ProjectListPresentation.read(home: home, projects: [project("a", "A"), project("b", "B")])
-        XCTAssertEqual(value.order, ["a", "b"])
-        XCTAssertEqual(value.pinned, ["a"])
-        XCTAssertEqual(value.merging(appServerProjectIDs: ["b", "a"], into: value.rawOrder), ["legacy-b", "remote-project", "legacy-a"])
-        XCTAssertEqual(value.merging(appServerProjectIDs: [], into: value.rawPinned), ["remote-project"])
+        ], projects: [project("a", "A"), project("b", "B")], hostID: hostID)
+        XCTAssertEqual(value.orderedAppServerProjectIDs, ["a", "b"])
+        XCTAssertEqual(value.pinnedAppServerProjectIDs, ["a"])
+        XCTAssertEqual(value.merging(appServerProjectIDs: ["b", "a"], into: value.sidebarOrderIDs), ["legacy-b", "remote-project", "legacy-a"])
+        XCTAssertEqual(value.merging(appServerProjectIDs: [], into: value.sidebarPinnedIDs), ["remote-project"])
     }
 
     func testInterruptedCreateUsesMarkerInsteadOfDuplicatingRegistration() throws {

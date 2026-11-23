@@ -31,14 +31,13 @@ extension AppCoordinator {
         case .saveCurrentAccount:
             await saveCurrentAccount()
             presentationAlreadyUpdated = false
-        case .openManagedWindow:
+        case .openSharedChatWindow:
             guard let accountID = action.accountID else { return .unavailable }
-            do { try await ManagedChatController.shared.open(accountID, accounts: accounts) }
-            catch { accounts.setStatusMessage(error.localizedDescription) }
+            await openSharedChatWindow(accountID)
             presentationAlreadyUpdated = false
-        case .openAccountWindow:
+        case .openSeparateAccountWindow:
             guard let accountID = action.accountID else { return .unavailable }
-            await openAccountWindow(accountID)
+            await openSeparateAccountWindow(accountID)
             presentationAlreadyUpdated = false
         case .switchAccount:
             guard let accountID = action.accountID else { return .unavailable }
@@ -81,13 +80,24 @@ extension AppCoordinator {
         }
     }
 
-    func openAccountWindow(_ accountID: UUID) async {
+    func openSeparateAccountWindow(_ accountID: UUID) async {
+        await openAccountWindow {
+            try await accountWindows.open(accountID: accountID, accounts: accounts)
+        }
+    }
+
+    private func openSharedChatWindow(_ accountID: UUID) async {
+        await openAccountWindow {
+            try await ManagedChatController.shared.open(accountID, accounts: accounts)
+        }
+    }
+
+    private func openAccountWindow(_ open: () async throws -> Void) async {
         guard !isPerformingAction else { return }
         isPerformingAction = true
         defer { isPerformingAction = false }
         do {
-            if let accountWindowOpener { try await accountWindowOpener(accountID, accounts) }
-            else { try await accountWindows.open(accountID: accountID, accounts: accounts) }
+            try await open()
             accounts.setStatusMessage("Opened the account window. Dashboard connects automatically.")
         } catch {
             accounts.setStatusMessage(error.localizedDescription)
@@ -95,15 +105,18 @@ extension AppCoordinator {
     }
 
     func switchAccount(to accountID: UUID) async {
-        if accounts.isAccountWindow {
-            await openAccountWindow(accountID)
-            return
+        switch accounts.windowMode {
+        case .main:
+            await performAccountTransition { try await self.accounts.activate(accountID) }
+        case .separate:
+            await openSeparateAccountWindow(accountID)
+        case .sharedChat:
+            await openSharedChatWindow(accountID)
         }
-        await performAccountTransition { try await self.accounts.activate(accountID) }
     }
 
     func prepareForSignIn() async {
-        guard !accounts.isAccountWindow else {
+        guard accounts.windowMode == .main else {
             accounts.setStatusMessage("Add saved accounts in the main window. To renew this window’s sign-in, use Codex’s own account menu.")
             return
         }

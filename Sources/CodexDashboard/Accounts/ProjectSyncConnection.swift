@@ -41,26 +41,22 @@ final class ProjectSyncConnection {
         let local = projects.filter { !$0.roots.isEmpty && $0.roots.allSatisfy { $0.path.hasPrefix("/") } }
         let presentation = try await presentation(projects: local)
         let byID = Dictionary(uniqueKeysWithValues: local.map { ($0.id, $0) })
-        let known = Set(presentation.order)
-        return presentation.order.compactMap { byID[$0] } + local.filter { !known.contains($0.id) }
+        let known = Set(presentation.orderedAppServerProjectIDs)
+        return presentation.orderedAppServerProjectIDs.compactMap { byID[$0] } + local.filter { !known.contains($0.id) }
     }
 
     func pinned(in snapshot: [CodexProject]) async throws -> [String] {
-        try await presentation(projects: snapshot).pinned
+        try await presentation(projects: snapshot).pinnedAppServerProjectIDs
     }
 
-    func setPresentation(order: [String], pinned: [String], snapshot: [CodexProject], removing: Set<String> = []) async throws {
+    func setPresentation(order: [String], pinned: [String], snapshot: [CodexProject], removingAppServerProjectIDs: Set<String> = []) async throws {
         let current = try await presentation(projects: snapshot)
-        let rawOrder = current.merging(appServerProjectIDs: order, into: current.rawOrder, removing: removing)
-        let rawPinned = current.merging(appServerProjectIDs: pinned, into: current.rawPinned, removing: removing)
-        guard current.rawOrder != rawOrder || current.rawPinned != rawPinned else { return }
-        let request: [String: [String]] = [
-            "order": current.rawOrder == rawOrder ? [] : rawOrder,
-            "pinned": rawPinned,
-        ]
-        let data = try JSONSerialization.data(withJSONObject: request)
-        let updateOrder = current.rawOrder != rawOrder
-        let updatePins = current.rawPinned != rawPinned
+        let sidebarOrderIDs = current.merging(appServerProjectIDs: order, into: current.sidebarOrderIDs, removingAppServerProjectIDs: removingAppServerProjectIDs)
+        let sidebarPinnedIDs = current.merging(appServerProjectIDs: pinned, into: current.sidebarPinnedIDs, removingAppServerProjectIDs: removingAppServerProjectIDs)
+        let updateOrder = current.sidebarOrderIDs != sidebarOrderIDs
+        let updatePins = current.sidebarPinnedIDs != sidebarPinnedIDs
+        guard updateOrder || updatePins else { return }
+        let data = try JSONSerialization.data(withJSONObject: ["order": sidebarOrderIDs, "pinned": sidebarPinnedIDs])
         try await useNativeProjectServices(input: data, body: """
           if (\(updateOrder) && typeof services.projects?.setProjectOrder !== 'function') return false;
           if (\(updatePins) && typeof services.projectPresentation?.setPinnedProjects !== 'function') return false;
@@ -71,25 +67,24 @@ final class ProjectSyncConnection {
         let deadline = ContinuousClock.now + .seconds(3)
         repeat {
             let saved = try await presentation(projects: snapshot)
-            if saved.rawOrder == rawOrder && saved.rawPinned == rawPinned { return }
+            if saved.sidebarOrderIDs == sidebarOrderIDs && saved.sidebarPinnedIDs == sidebarPinnedIDs { return }
             try await Task.sleep(for: .milliseconds(50))
         } while ContinuousClock.now < deadline
         throw DashboardError.synchronizationFailed("Codex did not confirm the shared project order and pins.")
     }
 
-    func refreshSidebar(snapshot: [CodexProject], removing: Set<String>) async throws {
+    func refreshSidebar(snapshot: [CodexProject], removingAppServerProjectIDs: Set<String>) async throws {
         let presentation = try await presentation(projects: snapshot)
-        let removedIDs = removing.reduce(into: removing.union(presentation.duplicateAliases)) {
+        let removedSidebarIDs = removingAppServerProjectIDs.reduce(into: presentation.duplicateSidebarIDs.union(removingAppServerProjectIDs)) {
             $0.formUnion(presentation.inactiveAliasesByAppServerProjectID[$1] ?? [])
         }
-        let projects: [[String: Any]] = snapshot.compactMap { project in
+        let projects: [[String: Any]] = snapshot.map { project in
             let sidebarProjectID = presentation.sidebarProjectID(for: project.id)
             let folders = project.roots.map(\.path)
             return ["id": sidebarProjectID, "name": project.name, "rootPaths": folders]
         }
-        let deletions = removedIDs
-        guard !projects.isEmpty || !deletions.isEmpty else { return }
-        let data = try JSONSerialization.data(withJSONObject: ["projects": projects, "removed": Array(deletions)])
+        guard !projects.isEmpty || !removedSidebarIDs.isEmpty else { return }
+        let data = try JSONSerialization.data(withJSONObject: ["projects": projects, "removed": Array(removedSidebarIDs)])
         try await useNativeProjectServices(input: data, body: """
           if (typeof services.applicationState?.write !== 'function' ||
               typeof services.projectCatalog?.readLocalProjects !== 'function') return false;
@@ -170,10 +165,10 @@ final class ProjectSyncConnection {
         return try JSONDecoder().decode(Response.self, from: data).result.project.id
     }
 
-    func update(localID: String, sharedID: String, value: SharedProjectCatalog.Value) async throws {
+    func update(appServerProjectID: String, sharedID: String, value: SharedProjectCatalog.Value) async throws {
         var metadata = value.metadata; metadata[SharedProjectCatalog.marker] = sharedID
-        _ = try await request("project/update", ["projectId": localID, "name": value.name,
+        _ = try await request("project/update", ["projectId": appServerProjectID, "name": value.name,
             "roots": value.roots.map { ["path": $0.path] }, "metadata": metadata])
     }
-    func delete(localID: String) async throws { _ = try await request("project/delete", ["projectId": localID]) }
+    func delete(appServerProjectID: String) async throws { _ = try await request("project/delete", ["projectId": appServerProjectID]) }
 }

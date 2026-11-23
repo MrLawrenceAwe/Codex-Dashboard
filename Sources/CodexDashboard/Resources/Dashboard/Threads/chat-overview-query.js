@@ -35,35 +35,29 @@ const chatOverviewQuery = (() => {
     isThreadUnread,
     visibleItemLimit,
   }) {
-    const matchingThreads = threads.filter((thread) =>
-      filterMode === 'overview'
-        || (filterMode === 'unread' && isThreadUnread(thread))
-        || (filterMode === 'changedProjects'
-          && changedProjects.has(thread.projectGroupPath)));
+    if (filterMode === 'overview') {
+      const running = threads.filter(thread => thread.runState === 'running');
+      const recent = threads.filter(thread => thread.runState !== 'running');
+      return {
+        sections: { running, recent: recent.slice(0, visibleItemLimit) },
+        hasMatches: threads.length > 0,
+        hasMore: visibleItemLimit < recent.length,
+      };
+    }
     if (filterMode === 'changedProjects') {
-      const projectPaths = [...new Set(matchingThreads.map((thread) => thread.projectGroupPath ?? ''))];
+      const matchingThreads = threads.filter(thread => changedProjects.has(thread.projectGroupPath));
+      const projectPaths = [...new Set(matchingThreads.map(thread => thread.projectGroupPath))];
       const displayedProjectPaths = new Set(projectPaths.slice(0, visibleItemLimit));
       return {
-        matchingThreads,
-        displayedThreads: matchingThreads.filter((thread) => displayedProjectPaths.has(thread.projectGroupPath ?? '')),
-        leadingRunningThreadCount: 0,
+        displayedThreads: matchingThreads.filter(thread => displayedProjectPaths.has(thread.projectGroupPath)),
+        hasMatches: projectPaths.length > 0,
         hasMore: visibleItemLimit < projectPaths.length,
       };
     }
-    if (filterMode === 'overview') {
-      const runningThreads = matchingThreads.filter((thread) => thread.runState === 'running');
-      const recentThreads = matchingThreads.filter((thread) => thread.runState !== 'running');
-      return {
-        matchingThreads,
-        displayedThreads: [...runningThreads, ...recentThreads.slice(0, visibleItemLimit)],
-        leadingRunningThreadCount: runningThreads.length,
-        hasMore: visibleItemLimit < recentThreads.length,
-      };
-    }
+    const matchingThreads = filterMode === 'unread' ? threads.filter(isThreadUnread) : [];
     return {
-      matchingThreads,
       displayedThreads: matchingThreads.slice(0, visibleItemLimit),
-      leadingRunningThreadCount: 0,
+      hasMatches: matchingThreads.length > 0,
       hasMore: visibleItemLimit < matchingThreads.length,
     };
   }

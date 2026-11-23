@@ -20,10 +20,13 @@ test('Overview includes running chats before paged recent history without duplic
     { id: 'oldest-running', runState: 'running' },
   ];
   const selection = query.selectThreads({ threads, filterMode: 'overview', visibleItemLimit: 1 });
-  assert.deepEqual(Array.from(selection.displayedThreads, thread => thread.id), ['oldest-running', 'newer-idle']);
-  assert.equal(selection.leadingRunningThreadCount, 1);
+  assert.deepEqual(Array.from(selection.sections.running, thread => thread.id), ['oldest-running']);
+  assert.deepEqual(Array.from(selection.sections.recent, thread => thread.id), ['newer-idle']);
+  const markup = view.renderOverviewSections(selection.sections, { isUnread: () => false });
+  assert.match(markup, /data-dashboard-section="active"[\s\S]*oldest-running[\s\S]*data-dashboard-section="recent"[\s\S]*newer-idle/);
+  assert.doesNotMatch(markup, /older-idle/);
   assert.equal(selection.hasMore, true);
-  assert.equal(selection.matchingThreads.length, 3);
+  assert.equal(selection.hasMatches, true);
 });
 
 test('Overview is the default and retains other saved preferences from the former filter', () => {
@@ -56,7 +59,7 @@ test('Local changes counts, filtering, and labels agree for every Git status', (
     assert.equal(state.indicatedChangedProjectPaths.size, expectedLabel ? 1 : 0, projectGitStatus);
     assert.equal(selection.displayedThreads.length, expectedLabel ? 1 : 0, projectGitStatus);
     const markup = view.renderThreadList(selection.displayedThreads, {
-      threads: [thread], changedProjects: state.changedProjects, filterMode: 'changedProjects', hiddenChangeIndicatorPaths: new Set(),
+      changedProjects: state.changedProjects, filterMode: 'changedProjects', hiddenChangeIndicatorPaths: new Set(),
     });
     assert.equal(markup.includes('class="dashboard-git-changes"'), expectedLabel !== null, projectGitStatus);
     if (expectedLabel) {
@@ -80,7 +83,7 @@ test('Unread project actions use the repository without selecting a chat', () =>
     threads, filterMode: 'unread', isThreadUnread: thread => thread === unread, visibleItemLimit: 10,
   });
   const markup = view.renderThreadList(selection.displayedThreads, {
-    threads, changedProjects: state.changedProjects, filterMode: 'unread', collapsedProjectPaths: new Set(),
+    changedProjects: state.changedProjects, filterMode: 'unread', collapsedProjectPaths: new Set(),
     hiddenChangeIndicatorPaths: new Set(), isUnread: thread => thread === unread,
   });
   assert.match(markup, /title="Push in this project’s repository"><span>Push<\/span>/);
@@ -99,7 +102,7 @@ test('Git status is resolved once per project independently of chat activity', (
   }));
   const state = query.summarizeActivity(threads, () => false, new Set());
   const markup = view.renderThreadList([threads[0]], {
-    threads, changedProjects: state.changedProjects, filterMode: 'unread',
+    changedProjects: state.changedProjects, filterMode: 'unread',
     collapsedProjectPaths: new Set(), hiddenChangeIndicatorPaths: new Set(),
     isUnread: () => true,
   });
@@ -127,14 +130,14 @@ test('Project paths retain trailing spaces for counts, paging, grouping, actions
   });
   assert.equal(selection.hasMore, false);
   const markup = view.renderThreadList(selection.displayedThreads, {
-    threads, changedProjects: state.changedProjects, filterMode: 'changedProjects',
+    changedProjects: state.changedProjects, filterMode: 'changedProjects',
     hiddenChangeIndicatorPaths: hidden,
   });
   assert.equal((markup.match(/data-dashboard-git-project=/g) || []).length, 2);
   assert.match(markup, /data-project-indicators="\/project "/);
   assert.match(markup, /data-project-git-action="\/project "/);
   const unreadMarkup = view.renderThreadList(threads, {
-    threads, changedProjects: state.changedProjects, filterMode: 'unread',
+    changedProjects: state.changedProjects, filterMode: 'unread',
     collapsedProjectPaths: new Set(['/project ']), hiddenChangeIndicatorPaths: hidden,
     isUnread: () => true,
   });

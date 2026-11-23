@@ -97,33 +97,31 @@ const chatOverviewListView = (() => {
     return `<span class="dashboard-git-changes" title="${label}">${dashboardIcons.render('gitChanges')}<span>${label}</span></span>`;
   }
 
+  function renderOverviewSections({ running, recent }, { isUnread, isCompletionTickVisible }) {
+    const renderRows = (items) => items.map((item) => renderThreadRow(item, {
+      compact: true,
+      showProject: true,
+      isUnread: isUnread(item),
+      isCompletionTickVisible,
+    })).join('');
+    return `<section class="dashboard-chat-section" data-dashboard-section="active" aria-label="Active chats">
+      <h2 class="dashboard-chat-section-heading" data-dashboard-section-heading>Active <span>${running.length}</span></h2>
+      ${running.length ? renderRows(running) : '<div class="dashboard-empty"><strong>No active chats</strong></div>'}
+    </section><section class="dashboard-chat-section" data-dashboard-section="recent" aria-label="Recent chats">
+      <h2 class="dashboard-chat-section-heading" data-dashboard-section-heading>Recent</h2>
+      ${recent.length ? renderRows(recent) : '<div class="dashboard-empty"><strong>No recent chats</strong></div>'}
+    </section>`;
+  }
+
   function renderThreadList(displayedThreads, {
     changedProjects,
     projectGitActionPending = false,
     filterMode,
-    leadingRunningThreadCount = 0,
     collapsedProjectPaths,
     hiddenChangeIndicatorPaths,
     isUnread,
     isCompletionTickVisible,
   }) {
-    if (filterMode === 'overview') {
-      const renderRows = (items) => items.map((item) => renderThreadRow(item, {
-        compact: true,
-        showProject: true,
-        isUnread: isUnread(item),
-        isCompletionTickVisible,
-      })).join('');
-      const running = displayedThreads.slice(0, leadingRunningThreadCount);
-      const recent = displayedThreads.slice(leadingRunningThreadCount);
-      return `<section class="dashboard-chat-section" data-dashboard-section="active" aria-label="Active chats">
-        <h2 class="dashboard-chat-section-heading" data-dashboard-section-heading>Active <span>${running.length}</span></h2>
-        ${running.length ? renderRows(running) : '<div class="dashboard-empty"><strong>No active chats</strong></div>'}
-      </section><section class="dashboard-chat-section" data-dashboard-section="recent" aria-label="Recent chats">
-        <h2 class="dashboard-chat-section-heading" data-dashboard-section-heading>Recent</h2>
-        ${recent.length ? renderRows(recent) : '<div class="dashboard-empty"><strong>No recent chats</strong></div>'}
-      </section>`;
-    }
     if (filterMode === 'changedProjects') {
       const projects = groupThreadsByProject(displayedThreads);
       const projectCard = ({ path: projectPath, name: projectName }) => {
@@ -175,5 +173,5 @@ const chatOverviewListView = (() => {
     }).join('');
   }
 
-  return { renderThreadList };
+  return { renderOverviewSections, renderThreadList };
 })();

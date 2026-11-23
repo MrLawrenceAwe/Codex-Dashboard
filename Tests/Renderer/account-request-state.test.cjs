@@ -38,11 +38,11 @@ test('acknowledged requests survive snapshots and deadlines until matching compl
   assert.equal(timers.size, 0);
   assert.equal(api.actionProgress(), 'Request received. Checking Codex state…');
   advance();
-  api.applySnapshot({ accounts: [], isBusy: false });
+  api.applySnapshot({ windowMode: 'main', accounts: [], isBusy: false });
   api.queue('saveCurrentAccount');
   assert.equal(JSON.parse(api.readQueuedAction()).requestID, request.requestID);
   assert.equal(api.completeAction('wrong', {}), false);
-  assert.equal(api.completeAction(request.requestID, { accounts: [], isBusy: false }), true);
+  assert.equal(api.completeAction(request.requestID, { windowMode: 'main', accounts: [], isBusy: false }), true);
   assert.equal(api.readQueuedAction(), 'null');
   assert.equal(api.actionProgress(), null);
   api.queue('saveCurrentAccount');
@@ -70,10 +70,10 @@ test('expiry cancels the old timer and rejects late completion before retry', ()
 
 test('timer expiry and native busy snapshots retain queue gating', () => {
   const { api, timers } = setup();
-  api.applySnapshot({ accounts: [], isBusy: true });
+  api.applySnapshot({ windowMode: 'main', accounts: [], isBusy: true });
   api.queue('saveCurrentAccount');
   assert.equal(api.readQueuedAction(), 'null');
-  api.applySnapshot({ accounts: [], isBusy: false });
+  api.applySnapshot({ windowMode: 'main', accounts: [], isBusy: false });
   api.queue('saveCurrentAccount');
   assert.equal(api.actionProgress(), 'Account request queued…');
   [...timers.values()][0]();

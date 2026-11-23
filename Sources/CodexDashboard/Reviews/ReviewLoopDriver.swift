@@ -98,7 +98,7 @@ final class ReviewLoopDriver: ReviewLoopDriving {
         var params: [String: Any] = [
             "threadId": threadID,
             "serviceTierForTurn": speed.serviceTier,
-            "input": [["type": "text", "text": prompt + "\n\n" + ReviewReportContract.instructions(for: kind, workspaceKind: expectedWorkspace.kind), "text_elements": []]],
+            "input": [["type": "text", "text": ReviewPrompts.withReportInstructions(prompt, kind: kind, workspaceKind: expectedWorkspace.kind), "text_elements": []]],
         ]
         if let selection {
             params["model"] = selection.modelID
@@ -126,7 +126,7 @@ final class ReviewLoopDriver: ReviewLoopDriving {
         if let turn = try await latestTurn(threadID), turn.status == .inProgress {
             _ = try await request("turn/interrupt", ["threadId": threadID, "turnId": turn.id])
             if let latest = try await latestTurn(threadID), latest.status == .inProgress {
-                throw ReviewLoopError("The chat is still stopping. Its checkout stays reserved until the turn is inactive.")
+                throw ReviewLoopError("The chat is still stopping. Its workspace stays reserved until the turn is inactive.")
             }
         }
     }

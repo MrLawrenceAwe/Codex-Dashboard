@@ -1,4 +1,4 @@
-function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRemote, checkBranchAhead, checkWorkingTree, repositoryState, projectGitActions }) {
+function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRemote, repositoryStatusReader, repositoryState, projectGitActions }) {
   let toolbar;
   let observer;
   let frame;
@@ -62,9 +62,8 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     if (previous?.loading || (previous && Date.now() - previous.checkedAt < 2000)) return;
     const request = { ...previous, loading: true };
     projectStatuses.set(context.path, request);
-    Promise.all([checkWorkingTree(context.path), checkBranchAhead(context.path)]).then(([changes, ahead]) => {
+    repositoryStatusReader.readStatus(context.path).catch(() => null).then(status => {
       if (destroyed || projectStatuses.get(context.path) !== request) return;
-      const status = gitStatus.fromCounts(changes, ahead);
       projectStatuses.set(context.path, { status, checkedAt: Date.now(), loading: false });
       sync();
     });
@@ -89,7 +88,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     }
     if (!hasChanges(status) || check.running || check.timer !== undefined) return;
     check.running = true;
-    readCount(context.path).then(count => {
+    readCount(context.path).catch(() => null).then(count => {
       if (checks.get(context.path) !== check) return;
       check.running = false;
       const current = gitContext();
@@ -320,8 +319,8 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     }
     // A snapshot can miss the commit and then catch it before the push. Keep
     // requiring a fresh ahead count whenever a snapshot claims commits remain.
-    reconcileOperation(context, combinedPushChecks, gitStatus.hasUnpushedCommits, checkBranchAhead, { clearOnSnapshot: false });
-    reconcileOperation(context, commitChecks, gitStatus.hasUncommittedChanges, checkWorkingTree);
+    reconcileOperation(context, combinedPushChecks, gitStatus.hasUnpushedCommits, repositoryStatusReader.readUnpushedCount, { clearOnSnapshot: false });
+    reconcileOperation(context, commitChecks, gitStatus.hasUncommittedChanges, repositoryStatusReader.readUncommittedCount);
     if (!toolbar) {
       toolbar = document.createElement('div');
       toolbar.id = dashboardElements.elementIDs.gitToolbar;

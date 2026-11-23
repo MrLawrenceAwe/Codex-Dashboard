@@ -11,6 +11,7 @@ final class UsageResetCountdownWebTests: SerializedDashboardWebTestCase {
         let result = try await webView.evaluateJavaScript("""
         (() => {
           const apply = () => window.__codexDashboard.applyAccountPopoverSnapshot({
+            windowMode: 'main',
             accounts: [], activeAccountID: null, isBusy: false,
             usageBlockage: { windows: [{ resetsAtMilliseconds: Date.now() + 7200000 }], isStale: false },
           });
@@ -65,6 +66,7 @@ final class UsageResetCountdownWebTests: SerializedDashboardWebTestCase {
             let result = try await webView.evaluateJavaScript("""
             (() => {
               window.__codexDashboard.applyAccountPopoverSnapshot({
+                windowMode: 'main',
                 accounts: [], activeAccountID: null, statusMessage: null, isBusy: false,
                 usageBlockage: { windows: [
                   { resetsAtMilliseconds: Date.now() + 7200000 },
@@ -93,6 +95,7 @@ final class UsageResetCountdownWebTests: SerializedDashboardWebTestCase {
         let result = try await webView.evaluateJavaScript("""
         (() => {
           const snapshot = {
+            windowMode: 'main',
             accounts: [], activeAccountID: null, statusMessage: null, isBusy: false,
             usageBlockage: { windows: [{ resetsAtMilliseconds: Date.now() + 7200000 }], isStale: false },
           };
@@ -159,6 +162,7 @@ final class UsageResetCountdownWebTests: SerializedDashboardWebTestCase {
         (() => {
           const now = Date.now();
           const apply = (windows, isStale = false) => window.__codexDashboard.applyAccountPopoverSnapshot({
+            windowMode: 'main',
             accounts: [], activeAccountID: null, statusMessage: null, isBusy: false,
             usageBlockage: windows ? { windows, isStale } : null,
           });
@@ -202,6 +206,7 @@ final class UsageResetCountdownWebTests: SerializedDashboardWebTestCase {
         Date.now = () => now;
         try {
           window.__codexDashboard.applyAccountPopoverSnapshot({
+            windowMode: 'main',
             accounts: [], activeAccountID: null, statusMessage: null, isBusy: false,
             usageBlockage: { windows: [{ resetsAtMilliseconds: now + 65000 }], isStale: false },
           });

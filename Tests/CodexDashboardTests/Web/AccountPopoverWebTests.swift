@@ -6,33 +6,35 @@ import XCTest
 @MainActor
 final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
     func testAccountWindowOffersOtherWindowsWithoutReplacingItsSignIn() async throws {
-        let webView = try await DashboardWebTestHarness.mountedWebView(html: """
-        <!doctype html><html><body><main>Conversation</main>
-          <div role="menu"><button>Settings</button><button>Log out</button></div>
-        </body></html>
-        """)
-        let result = try await webView.evaluateJavaScript("""
-        (() => {
-          window.__codexDashboard.applyAccountPopoverSnapshot({accounts: [
-            {id: 'current', name: 'Current', isActive: true, usageRows: [], isRefreshing: false},
-            {id: 'other', name: 'Other', isActive: false, usageRows: [], isRefreshing: false},
-          ], activeAccountID: 'current', isBusy: false, accountWindow: true});
-          document.querySelector('[data-codex-accounts-trigger]').click();
-          const panel = document.getElementById('codex-accounts-panel');
-          const hasSwitch = !!panel.querySelector('[data-account-action="switchAccount"]');
-          const hasAdd = !!panel.querySelector('[data-account-global="restartForSignIn"]');
-          const buttons = panel.querySelectorAll('[data-account-action="openAccountWindow"]');
-          buttons[0].click();
-          const action = JSON.parse(window.__codexDashboard.readQueuedAccountPopoverAction());
-          return [hasSwitch, hasAdd, buttons.length, action.kind, action.accountID];
-        })()
-        """) as? [Any]
-        let values = try XCTUnwrap(result)
-        XCTAssertEqual(values[0] as? Bool, false)
-        XCTAssertEqual(values[1] as? Bool, false)
-        XCTAssertEqual(values[2] as? Int, 1)
-        XCTAssertEqual(values[3] as? String, "openAccountWindow")
-        XCTAssertEqual(values[4] as? String, "other")
+        for (mode, actionName) in [("separate", "openSeparateAccountWindow"), ("sharedChat", "openSharedChatWindow")] {
+            let webView = try await DashboardWebTestHarness.mountedWebView(html: """
+            <!doctype html><html><body><main>Conversation</main>
+              <div role="menu"><button>Settings</button><button>Log out</button></div>
+            </body></html>
+            """)
+            let result = try await webView.evaluateJavaScript("""
+            (() => {
+              window.__codexDashboard.applyAccountPopoverSnapshot({accounts: [
+                {id: 'current', name: 'Current', isActive: true, usageRows: [], isRefreshing: false},
+                {id: 'other', name: 'Other', isActive: false, usageRows: [], isRefreshing: false},
+              ], activeAccountID: 'current', isBusy: false, windowMode: '\(mode)'});
+              document.querySelector('[data-codex-accounts-trigger]').click();
+              const panel = document.getElementById('codex-accounts-panel');
+              const hasSwitch = !!panel.querySelector('[data-account-action="switchAccount"]');
+              const hasAdd = !!panel.querySelector('[data-account-global="restartForSignIn"]');
+              const buttons = panel.querySelectorAll('[data-account-action="\(actionName)"]');
+              buttons[0].click();
+              const action = JSON.parse(window.__codexDashboard.readQueuedAccountPopoverAction());
+              return [hasSwitch, hasAdd, buttons.length, action.kind, action.accountID];
+            })()
+            """) as? [Any]
+            let values = try XCTUnwrap(result)
+            XCTAssertEqual(values[0] as? Bool, false)
+            XCTAssertEqual(values[1] as? Bool, false)
+            XCTAssertEqual(values[2] as? Int, 1)
+            XCTAssertEqual(values[3] as? String, actionName)
+            XCTAssertEqual(values[4] as? String, "other")
+        }
     }
 
     func testMainWindowOffersIndependentAccountSwitchAndSignIn() async throws {
@@ -47,7 +49,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
             {id: 'current', name: 'Current', isActive: true, usageRows: [], isRefreshing: false},
             {id: 'other', name: 'Other', isActive: false, usageRows: [], isRefreshing: false},
             {id: 'expired', name: 'Expired', isActive: false, usageRows: [], requiresSignIn: true}
-          ], activeAccountID: 'current', isBusy: false, accountWindow: false});
+          ], activeAccountID: 'current', isBusy: false, windowMode: 'main'});
           document.querySelector('[data-codex-accounts-trigger]').click();
           const panel = document.getElementById('codex-accounts-panel');
           const buttons = panel.querySelectorAll('[data-account-action="switchAccount"]');
@@ -55,7 +57,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
           const action = JSON.parse(window.__codexDashboard.readQueuedAccountPopoverAction());
           return [buttons.length,
             !!panel.querySelector('[data-account-global="restartForSignIn"], [data-account-action="restartForSignIn"]'),
-            panel.querySelectorAll('[data-account-action="openAccountWindow"]').length,
+            panel.querySelectorAll('[data-account-action="openSeparateAccountWindow"]').length,
             action.kind, action.accountID];
         })()
         """) as? [Any]
@@ -76,19 +78,19 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
         let result = try await webView.evaluateJavaScript("""
         (() => {
           const id = '11111111-1111-1111-1111-111111111111';
-          window.__codexDashboard.applyAccountPopoverSnapshot({accounts: [{
+          window.__codexDashboard.applyAccountPopoverSnapshot({windowMode: 'main', accounts: [{
             id, name: 'Second account', isActive: false, usageRows: [],
             isRefreshing: false, requiresSignIn: false,
           }], activeAccountID: null, statusMessage: null, isBusy: false});
           document.querySelector('[data-codex-accounts-trigger]').click();
-          document.querySelector('[data-account-action="openAccountWindow"]').click();
+          document.querySelector('[data-account-action="openSeparateAccountWindow"]').click();
           const action = JSON.parse(window.__codexDashboard.readQueuedAccountPopoverAction());
           return [action.kind, action.accountID,
             document.querySelector('[data-account-action="switchAccount"]').disabled];
         })()
         """) as? [Any]
         let values = try XCTUnwrap(result)
-        XCTAssertEqual(values[0] as? String, "openAccountWindow")
+        XCTAssertEqual(values[0] as? String, "openSeparateAccountWindow")
         XCTAssertEqual(values[1] as? String, "11111111-1111-1111-1111-111111111111")
         XCTAssertEqual(values[2] as? Bool, true)
     }
@@ -110,9 +112,10 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
           const action = JSON.parse(retry);
           const beforeAcknowledgement = document.querySelector('.codex-accounts-status').textContent;
           api.acknowledgeAccountPopoverAction(action.requestID);
-          api.applyAccountPopoverSnapshot({accounts: [], activeAccountID: null, statusMessage: null, isBusy: false});
+          api.applyAccountPopoverSnapshot({windowMode: 'main', accounts: [], activeAccountID: null, statusMessage: null, isBusy: false});
           const retainedAfterUnrelatedSnapshot = api.readQueuedAccountPopoverAction() === retry;
           api.completeAccountPopoverAction(action.requestID, {
+            windowMode: 'main',
             accounts: [], activeAccountID: null, statusMessage: 'Wait for active chats to finish.', isBusy: false,
           });
           return [lostResponse === retry, !beforeAcknowledgement.includes('Request received'),
@@ -153,6 +156,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
         button.click();
         const second = JSON.parse(window.__codexDashboard.readQueuedAccountPopoverAction());
         window.__codexDashboard.completeAccountPopoverAction(first.requestID, {
+          windowMode: 'main',
           accounts: [], activeAccountID: null, isBusy: false,
           statusMessage: 'Saved Mum securely in Keychain.',
         });
@@ -185,6 +189,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
         let state = try await webView.evaluateJavaScript("""
         (() => {
           const snapshot = {
+            windowMode: 'main',
             accounts: [{
               id: '00000000-0000-0000-0000-000000000001',
               name: 'Lawrence',
@@ -384,6 +389,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
         _ = try await webView.evaluateJavaScript("""
         (() => {
           window.__codexDashboard.applyAccountPopoverSnapshot({
+            windowMode: 'main',
             accounts: [{
               id: '00000000-0000-0000-0000-000000000001', name: 'Lawrence',
               isActive: false, usageRows: [], isRefreshing: false, errorMessage: null,
@@ -418,6 +424,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
 
         let result = try await webView.callAsyncJavaScript("""
         window.__codexDashboard.applyAccountPopoverSnapshot({
+          windowMode: 'main',
           accounts: [{
             id: '00000000-0000-0000-0000-000000000001',
             name: 'Personal', isActive: false, usageRows: [],
@@ -432,6 +439,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
         const retainedWhilePending = Boolean(document.querySelector('#codex-accounts-panel'));
         const action = JSON.parse(window.__codexDashboard.readQueuedAccountPopoverAction());
         window.__codexDashboard.completeAccountPopoverAction(action.requestID, {
+          windowMode: 'main',
           accounts: [{
             id: '00000000-0000-0000-0000-000000000001',
             name: 'Personal', isActive: false, usageRows: [],
@@ -464,6 +472,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
 
         let recoveryCopy = try await webView.callAsyncJavaScript("""
         window.__codexDashboard.applyAccountPopoverSnapshot({
+          windowMode: 'main',
           accounts: [{
             id: '00000000-0000-0000-0000-000000000001',
             name: 'Expired', isActive: false, usageRows: [],
@@ -507,6 +516,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
 
         let serializedAction = try await webView.callAsyncJavaScript("""
         window.__codexDashboard.applyAccountPopoverSnapshot({
+          windowMode: 'main',
           accounts: [{
             id: '00000000-0000-0000-0000-000000000001',
             name: 'Expired', isActive: false, usageRows: [],
@@ -541,7 +551,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
         """)
         let result = try await webView.evaluateJavaScript("""
         (() => {
-          const snapshot = { accounts: [], activeAccountID: null, statusMessage: null, isBusy: false };
+          const snapshot = { windowMode: 'main', accounts: [], activeAccountID: null, statusMessage: null, isBusy: false };
           window.__codexDashboard.applyAccountPopoverSnapshot(snapshot);
           document.querySelector('[data-codex-accounts-trigger]').click();
           document.querySelector('[data-account-global="saveCurrentAccount"]').click();
@@ -562,7 +572,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
         """)
         let result = try await webView.evaluateJavaScript("""
         (() => {
-          const snapshot = { accounts: [], activeAccountID: null, statusMessage: null, isBusy: false };
+          const snapshot = { windowMode: 'main', accounts: [], activeAccountID: null, statusMessage: null, isBusy: false };
           window.__codexDashboard.applyAccountPopoverSnapshot(snapshot);
           document.querySelector('[data-codex-accounts-trigger]').click();
           const originalNow = Date.now;

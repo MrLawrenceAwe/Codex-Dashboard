@@ -3,20 +3,14 @@ import Foundation
 /// Native sidebar IDs may predate app-server IDs. Translate the existing mapping
 /// rather than copying account state or writing a running app's preferences file.
 struct ProjectListPresentation {
-    let order: [String]
-    let pinned: [String]
-    let rawOrder: [String]
-    let rawPinned: [String]
-    let unmapped: Set<String>
+    let orderedAppServerProjectIDs: [String]
+    let pinnedAppServerProjectIDs: [String]
+    let sidebarOrderIDs: [String]
+    let sidebarPinnedIDs: [String]
+    private let unresolvedSidebarIDs: Set<String>
     let inactiveAliasesByAppServerProjectID: [String: Set<String>]
     private let sidebarIDsByAppServerID: [String: String]
-    let duplicateAliases: Set<String>
-    static func read(home: URL, projects: [CodexProject]) throws -> Self {
-        let file = home.appendingPathComponent(".codex-global-state.json")
-        let state = FileManager.default.fileExists(atPath: file.path)
-            ? (try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] ?? [:]) : [:]
-        return read(state: state, projects: projects, hostID: hostID(home: home))
-    }
+    let duplicateSidebarIDs: Set<String>
 
     static func hostID(home: URL) -> String {
         "local:" + home.standardizedFileURL.path
@@ -54,9 +48,9 @@ struct ProjectListPresentation {
                 return id
             }
         }
-        let rawOrder = state["project-order"] as? [String] ?? []
-        let rawPinned = state["pinned-project-ids"] as? [String] ?? []
-        let unmapped = Set(rawOrder + rawPinned).filter {
+        let sidebarOrderIDs = state["project-order"] as? [String] ?? []
+        let sidebarPinnedIDs = state["pinned-project-ids"] as? [String] ?? []
+        let unresolvedSidebarIDs = Set(sidebarOrderIDs + sidebarPinnedIDs).filter {
             !appServerProjectIDs.contains($0) && appServerIDsBySidebarAlias[$0] == nil
         }
         var inactiveAliases: [String: Set<String>] = [:]
@@ -64,22 +58,25 @@ struct ProjectListPresentation {
             where appServerIDsBySidebarAlias[sidebarProjectID] == nil && !appServerProjectIDs.contains(sidebarProjectID) {
             inactiveAliases[appServerProjectID, default: []].insert(sidebarProjectID)
         }
-        return .init(order: translate("project-order"), pinned: translate("pinned-project-ids"),
-                     rawOrder: rawOrder, rawPinned: rawPinned, unmapped: unmapped,
+        return .init(orderedAppServerProjectIDs: translate("project-order"),
+                     pinnedAppServerProjectIDs: translate("pinned-project-ids"),
+                     sidebarOrderIDs: sidebarOrderIDs, sidebarPinnedIDs: sidebarPinnedIDs, unresolvedSidebarIDs: unresolvedSidebarIDs,
                      inactiveAliasesByAppServerProjectID: inactiveAliases, sidebarIDsByAppServerID: sidebarIDsByAppServerID,
-                     duplicateAliases: duplicates)
+                     duplicateSidebarIDs: duplicates)
     }
 
     func sidebarProjectID(for appServerProjectID: String) -> String {
         sidebarIDsByAppServerID[appServerProjectID] ?? appServerProjectID
     }
 
-    func merging(appServerProjectIDs: [String], into original: [String], removing: Set<String> = []) -> [String] {
+    func merging(appServerProjectIDs: [String], into storedSidebarIDs: [String], removingAppServerProjectIDs: Set<String> = []) -> [String] {
         let desired = appServerProjectIDs.map { sidebarProjectID(for: $0) }
         var result: [String] = [], index = 0
-        let removedAliases = removing.reduce(into: removing) { $0.formUnion(inactiveAliasesByAppServerProjectID[$1] ?? []) }
-        for id in original where !removedAliases.contains(id) {
-            if unmapped.contains(id) { result.append(id) }
+        let removedSidebarIDs = removingAppServerProjectIDs.reduce(into: removingAppServerProjectIDs) {
+            $0.formUnion(inactiveAliasesByAppServerProjectID[$1] ?? [])
+        }
+        for id in storedSidebarIDs where !removedSidebarIDs.contains(id) {
+            if unresolvedSidebarIDs.contains(id) { result.append(id) }
             else if index < desired.count { result.append(desired[index]); index += 1 }
         }
         result += desired.dropFirst(index)

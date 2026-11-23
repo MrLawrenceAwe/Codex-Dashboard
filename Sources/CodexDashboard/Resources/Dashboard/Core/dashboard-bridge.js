@@ -1,15 +1,20 @@
 const sentMessageDictation = createSentMessageDictation();
-const pushControls = createPushControls();
+const gitWorker = createGitWorker();
+const pushControls = createPushControls(gitWorker);
+const toolbarRepositoryStatus = createRepositoryStatus(gitWorker, {
+  operationSource: 'dashboard_push_controls',
+  timeout: 2000,
+  timeoutMessage: 'Git did not confirm the repository status.',
+});
 const threadCatalog = createThreadCatalog();
-const projectGitActions = createProjectGitActions({ requestRPC: codexRPCClient.request });
+const projectGitActions = createProjectGitActions({ gitWorker, requestRPC: codexRPCClient.request });
 const gitToolbar = createGitToolbar({
   projectGitActions,
   findThread: threadCatalog.findThread,
   prefetchRemote: pushControls.prefetchRemote,
   remoteState: pushControls.remoteState,
   subscribeRemote: pushControls.subscribeRemote,
-  checkBranchAhead: pushControls.checkBranchAhead,
-  checkWorkingTree: pushControls.checkWorkingTree,
+  repositoryStatusReader: toolbarRepositoryStatus,
   repositoryState: pushControls.repositoryState,
 });
 const chatOverview = createChatOverview({ catalog: threadCatalog, projectGitActions });
@@ -59,6 +64,7 @@ const dashboardLifecycle = createDashboardLifecycle({
     gitToolbar.destroy();
     projectGitActions.destroy();
     pushControls.destroy();
+    gitWorker.destroy();
     codexRPCClient.destroy();
     dashboardPages.forEach(({ controller }) => controller.destroy());
     sidebarProjectHighlights.destroy();

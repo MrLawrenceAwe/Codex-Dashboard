@@ -3,7 +3,7 @@ const accountPopover = (() => {
   const panelID = 'codex-accounts-panel';
   const requestPrefix = [...crypto.getRandomValues(new Uint32Array(4))].join('-');
   let requestSequence = 0;
-  let snapshot = { accounts: [], activeAccountID: null, statusMessage: null, isBusy: false, accountWindow: false };
+  let snapshot = { accounts: [], activeAccountID: null, statusMessage: null, isBusy: false, windowMode: 'main' };
   let snapshotFingerprint = '';
   let observer;
   let outsidePointerHandler;
@@ -72,7 +72,12 @@ const accountPopover = (() => {
     const disabled = snapshot.isBusy || pendingAction || account.isRefreshing ? ' disabled' : '';
     const initial = domUtils.escapeHTML(account.name.trim().slice(0, 1).toUpperCase() || '?');
     const usage = account.usageRows.map(usageMarkup).join('');
-    const canSwitch = !account.isActive && !snapshot.accountWindow;
+    const isMainWindow = snapshot.windowMode === 'main';
+    const isSharedChatWindow = snapshot.windowMode === 'sharedChat';
+    const canSwitch = !account.isActive && isMainWindow;
+    const canOpenSeparateWindow = !isSharedChatWindow
+      && (isMainWindow ? !account.requiresSignIn : !account.isActive);
+    const canOpenSharedChatWindow = isSharedChatWindow ? !account.isActive : !account.requiresSignIn;
     return `<section class="codex-accounts-card" data-account-id="${account.id}">
       <div class="codex-accounts-heading">
         <span class="codex-accounts-avatar">${initial}</span>
@@ -81,11 +86,11 @@ const accountPopover = (() => {
       </div>
       <div class="codex-accounts-usage-list">${usage}</div>
       ${account.errorMessage ? `<div class="codex-accounts-error">${domUtils.escapeHTML(account.errorMessage)}</div>` : ''}
-      ${account.requiresSignIn && !account.isActive && !snapshot.accountWindow ? '<div class="codex-accounts-usage-note">Codex will restart signed out. Sign in to this account, then choose Save current account.</div>' : ''}
+      ${account.requiresSignIn && canSwitch ? '<div class="codex-accounts-usage-note">Codex will restart signed out. Sign in to this account, then choose Save current account.</div>' : ''}
       <div class="codex-accounts-actions">
         ${canSwitch ? `<button class="is-primary" data-account-action="${account.requiresSignIn ? 'restartForSignIn' : 'switchAccount'}"${disabled}>${account.requiresSignIn ? 'Restart to sign in…' : 'Switch'}</button>` : ''}
-        ${(account.requiresSignIn && !snapshot.accountWindow) || (account.isActive && snapshot.accountWindow) ? '' : `<button data-account-action="openAccountWindow"${disabled}>${snapshot.managedWindow ? 'Open shared chat window' : 'Open separate window'}</button>`}
-        ${!snapshot.managedWindow && !account.requiresSignIn ? `<button data-account-action="openManagedWindow"${disabled}>Open shared chat window</button>` : ''}
+        ${canOpenSeparateWindow ? `<button data-account-action="openSeparateAccountWindow"${disabled}>Open separate window</button>` : ''}
+        ${canOpenSharedChatWindow ? `<button data-account-action="openSharedChatWindow"${disabled}>Open shared chat window</button>` : ''}
         <button data-account-action="refreshUsage"${disabled}>${account.isRefreshing ? 'Refreshing usage…' : 'Refresh usage'}</button>
         <button class="is-danger" data-account-action="removeSavedAccount"${disabled}>Remove saved account</button>
       </div>
@@ -119,9 +124,9 @@ const accountPopover = (() => {
         : '<div class="codex-accounts-empty">No saved accounts yet.</div>'}</div>
       ${progress || snapshot.statusMessage ? `<div class="codex-accounts-status">${domUtils.escapeHTML(progress || snapshot.statusMessage)}</div>` : ''}
       <footer>
-        ${snapshot.managedWindow ? '<div class="codex-accounts-usage-note">Shared turns run one at a time. This window uses its own account.</div>' : ''}
+        ${snapshot.windowMode === 'sharedChat' ? '<div class="codex-accounts-usage-note">Shared turns run one at a time. This window uses its own account.</div>' : ''}
         <button data-account-global="saveCurrentAccount"${disabled}><span>✓</span>Save current account</button>
-        ${snapshot.accountWindow ? '<div class="codex-accounts-usage-note">Add saved accounts from Accounts in the main window.</div>' : `<button data-account-global="restartForSignIn"${disabled}><span>＋</span>Add another account</button>`}
+        ${snapshot.windowMode !== 'main' ? '<div class="codex-accounts-usage-note">Add saved accounts from Accounts in the main window.</div>' : `<button data-account-global="restartForSignIn"${disabled}><span>＋</span>Add another account</button>`}
         ${snapshot.accounts.length > 1 ? `<button data-account-global="refreshInactiveUsage"${disabled}><span>↻</span>Refresh other accounts’ usage</button>` : ''}
       </footer>`;
     panel.querySelector('[data-account-close]')?.addEventListener('click', closePanel);

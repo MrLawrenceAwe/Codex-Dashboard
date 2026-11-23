@@ -68,9 +68,9 @@ final class SharedProjectLiveTests: XCTestCase {
             try await waitForSidebar(connection: other, label: "Renamed in account window", present: false)
             await main.disconnect(); await other.disconnect()
         } catch {
-            if let createdID { try? await main.delete(localID: createdID) }
+            if let createdID { try? await main.delete(appServerProjectID: createdID) }
             if let remaining = try? await other.snapshot().first(where: { $0.roots.contains(where: { $0.path == path.path }) }) {
-                try? await other.delete(localID: remaining.id)
+                try? await other.delete(appServerProjectID: remaining.id)
             }
             await main.disconnect(); await other.disconnect()
             throw DashboardError.synchronizationFailed("Could not \(step): \(error.localizedDescription)")

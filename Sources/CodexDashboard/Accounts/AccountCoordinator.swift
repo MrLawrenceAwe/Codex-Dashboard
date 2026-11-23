@@ -17,8 +17,7 @@ final class AccountCoordinator: ObservableObject {
     @Published private(set) var usageErrorsByAccountID: [UUID: String] = [:]
     @Published private(set) var accountsRequiringSignIn: Set<UUID> = []
 
-    let isAccountWindow: Bool
-    let managedWindow: Bool
+    let windowMode: AccountWindowMode
     private let manager: CodexAccountManager
     private let usageSession: AccountUsageSession
     private let accountOperationQueue = DispatchQueue(label: "codex-dashboard.account-operations")
@@ -31,12 +30,10 @@ final class AccountCoordinator: ObservableObject {
         manager: CodexAccountManager,
         usageProvider: any AccountUsageProviding,
         usageCacheStore: (any UsageCaching)? = nil,
-        isAccountWindow: Bool = false,
-        managedWindow: Bool = false
+        windowMode: AccountWindowMode = .main
     ) {
         self.manager = manager
-        self.isAccountWindow = isAccountWindow
-        self.managedWindow = managedWindow
+        self.windowMode = windowMode
         usageSession = AccountUsageSession(
             provider: usageProvider,
             cache: usageCacheStore ?? manager.usageCacheStore
@@ -372,7 +369,7 @@ final class AccountCoordinator: ObservableObject {
             statusMessage: statusMessage,
             isBusy: isBusy || !refreshingUsageAccountIDs.isEmpty,
             usageBlockage: AccountUsageFormatter.blockage(for: activeUsageStatus),
-            accountWindow: isAccountWindow, managedWindow: managedWindow
+            windowMode: windowMode
         )
     }
 }

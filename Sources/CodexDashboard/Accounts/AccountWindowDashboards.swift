@@ -15,16 +15,16 @@ final class AccountWindowDashboards {
     private(set) var entries: [WindowID: Entry] = [:]
     private var projectSync: SharedProjectSynchronizer?
     private var projectSyncError: String?
-    private var managedPresentation: SharedProjectSynchronizer?
+    private var managedSidebarMirror: ManagedProjectSidebarMirror?
     private var monitorTask: Task<Void, Never>?
 
     func start() {
         guard monitorTask == nil else { return }
         do {
             projectSync = try SharedProjectSynchronizer()
-            managedPresentation = try SharedProjectSynchronizer(file: ManagedChatWorkspace().root.appendingPathComponent("presentation.json"))
         }
         catch { projectSyncError = error.localizedDescription }
+        managedSidebarMirror = ManagedProjectSidebarMirror()
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.reconcile()
@@ -43,8 +43,8 @@ final class AccountWindowDashboards {
         entries.removeAll()
         if let sync = projectSync { Task { await sync.disconnect() } }
         projectSync = nil
-        if let sync = managedPresentation { Task { await sync.disconnect() } }
-        managedPresentation = nil
+        if let sync = managedSidebarMirror { Task { await sync.disconnect() } }
+        managedSidebarMirror = nil
     }
 
     private func reconcile() async {
@@ -105,18 +105,17 @@ final class AccountWindowDashboards {
         if endpoints.count > 1 { await projectSync?.synchronize(endpoints: endpoints) }
         let managed = entries.filter { $0.key.managed && !$0.value.coordinator.isPerformingAction }
             .sorted { $0.key.accountID.uuidString < $1.key.accountID.uuidString }
-        if !managed.isEmpty {
-            let shared = managed.enumerated().map { index, window in
-                let port = window.value.context.port
-                return (id: index == 0 ? "main" : "shared:" + window.key.accountID.uuidString,
-                        home: workspace.server.appendingPathComponent("owner"), port: { @Sendable in port.port })
-            }
-            await managedPresentation?.synchronizeSharedPresentation(endpoints: shared)
+        let managedHome = workspace.server.appendingPathComponent("owner")
+        let managedEndpoints = managed.map { window in
+            ManagedProjectSidebarMirror.Endpoint(id: window.key.accountID.uuidString, home: managedHome,
+                                                 port: window.value.context.port.port)
         }
-        for entry in entries.values {
+        await managedSidebarMirror?.synchronize(endpoints: managedEndpoints)
+        for (id, entry) in entries {
+            let syncError = id.managed ? managedSidebarMirror?.lastError : (projectSync?.lastError ?? projectSyncError)
             writeStatus(profile: entry.context.profile,
                 state: entry.coordinator.statusPresentation.title,
-                detail: entry.coordinator.connectionError ?? entry.coordinator.connectionNotice ?? projectSync?.lastError ?? projectSyncError)
+                detail: entry.coordinator.connectionError ?? entry.coordinator.connectionNotice ?? syncError)
         }
     }
 

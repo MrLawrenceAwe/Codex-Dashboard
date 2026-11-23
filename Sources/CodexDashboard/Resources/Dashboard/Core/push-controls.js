@@ -1,4 +1,4 @@
-function createPushControls() {
+function createPushControls(gitWorker) {
   const changes = new Map();
   const blockedEvents = ['pointerdown', 'mousedown', 'click', 'keydown', 'cmdk-item-select'];
   let observer;
@@ -8,30 +8,20 @@ function createPushControls() {
   let lastState = 'waiting';
   const remoteCache = new Map();
   const remoteListeners = new Set();
-  const statusChecks = new Map();
   const remoteFreshness = 5000;
-  let unsubscribe;
   let pendingRemote;
   let lastRequestedGeneration;
   let lastRequestedAt = 0;
   let remoteFailure = false;
 
   function cancelRemote() {
-    if (!pendingRemote) return;
-    clearTimeout(pendingRemote.timer);
-    const id = pendingRemote.id;
+    const request = pendingRemote;
     pendingRemote = undefined;
-    try {
-      Promise.resolve(window.electronBridge?.sendWorkerMessageFromView?.('git', {
-        type: 'worker-request-cancel', workerId: 'git', id,
-      })).catch(() => {});
-    } catch { /* A changed bridge must not prevent teardown or navigation. */ }
+    request?.cancel?.();
   }
 
-  function finishRemote(id, value, repository = null) {
-    if (id !== pendingRemote?.id) return;
-    const request = pendingRemote;
-    clearTimeout(request.timer);
+  function finishRemote(request, value, repository) {
+    if (request !== pendingRemote) return;
     pendingRemote = undefined;
     // Replies are scoped to the dialog and selected repository, including a
     // dialog closed and reopened before an earlier request completes.
@@ -47,80 +37,32 @@ function createPushControls() {
     sync();
   }
 
-  function receiveRemote(message) {
-    if (message?.type !== 'worker-response' || message.workerId !== 'git') return;
-    const response = message.response;
-    if (statusChecks.has(response?.id)) {
-      statusChecks.get(response.id)(response);
-      return;
-    }
-    if (!pendingRemote || response?.id !== pendingRemote.id) return;
-    const metadata = response.result?.type === 'ok' ? response.result.value : null;
-    let value = null;
-    if (response.method === 'git-context'
-      && ['complete', 'partial'].includes(metadata?.status) && Array.isArray(metadata.remotes)) {
-      if (metadata.remotes.length > 0) value = true;
-      else if (metadata.remotesOmitted === 0) value = false;
-    }
-    const repository = ['complete', 'partial'].includes(metadata?.status)
-      ? true : metadata?.status === 'not_git' ? false : null;
-    finishRemote(response.id, value, repository);
-  }
-
-  function checkGitStatus(method, params, readValue) {
-    return new Promise(resolve => {
-      if (!unsubscribe) { resolve(null); return; }
-      const id = `dashboard-status-${crypto.randomUUID()}`;
-      const finish = response => {
-        clearTimeout(timer);
-        statusChecks.delete(id);
-        const value = response?.method === method && response.result?.type === 'ok'
-          ? response.result.value : null;
-        resolve(readValue(value));
-      };
-      const timer = setTimeout(() => finish(null), 2000);
-      statusChecks.set(id, finish);
-      try {
-        Promise.resolve(window.electronBridge.sendWorkerMessageFromView('git', {
-          type: 'worker-request', workerId: 'git', request: {
-            id, method, enqueuedAtMs: Date.now(),
-            params: { ...params, hostConfig: { id: 'local' }, operationSource: 'dashboard_push_controls' },
-          },
-        })).catch(() => finish(null));
-      } catch { finish(null); }
-    });
-  }
-
-  function checkBranchAhead(path) {
-    return checkGitStatus('branch-ahead-count', { root: path }, gitStatus.unpushedCount);
-  }
-
-  function checkWorkingTree(path) {
-    return checkGitStatus('status-summary', { cwd: path, includeUntrackedFiles: true }, gitStatus.uncommittedCount);
-  }
-
   function requestRemote(path, hostConfig, dialogGeneration) {
-    const id = `dashboard-push-${crypto.randomUUID()}`;
-    pendingRemote = { id, generation: dialogGeneration, path,
-      timer: setTimeout(() => finishRemote(id, null), 2000) };
-    if (!unsubscribe || typeof window.electronBridge?.sendWorkerMessageFromView !== 'function') {
-      finishRemote(id, null);
-      return;
-    }
-    try {
-      Promise.resolve(window.electronBridge.sendWorkerMessageFromView('git', {
-        type: 'worker-request', workerId: 'git', request: {
-          id, method: 'git-context', enqueuedAtMs: Date.now(),
-          params: { cwd: path, hostConfig,
-            operationSource: 'dashboard_push_controls' },
-        },
-      })).catch(() => finishRemote(id, null));
-    } catch { finishRemote(id, null); }
+    const request = { generation: dialogGeneration, path };
+    pendingRemote = request;
+    request.cancel = gitWorker.send(path, 'git-context', { hostConfig }, {
+      operationSource: 'dashboard_push_controls',
+      timeout: 2000,
+      timeoutMessage: 'Git did not confirm the remote configuration.',
+    }, (error, metadata) => {
+      if (error) {
+        finishRemote(request, null, null);
+        return;
+      }
+      const hasRepository = ['complete', 'partial'].includes(metadata?.status);
+      let value = null;
+      if (hasRepository && Array.isArray(metadata.remotes)) {
+        if (metadata.remotes.length > 0) value = true;
+        else if (metadata.remotesOmitted === 0) value = false;
+      }
+      const repository = hasRepository ? true : metadata?.status === 'not_git' ? false : null;
+      finishRemote(request, value, repository);
+    });
   }
 
   function prefetchRemote(path) {
     if (!path?.startsWith('/') || context || pendingRemote?.path === path) return;
-    if (!unsubscribe || typeof window.electronBridge?.sendWorkerMessageFromView !== 'function') return;
+    if (!gitWorker.isAvailable()) return;
     const cached = remoteCache.get(path);
     if (cached && Date.now() - cached.checkedAt < remoteFreshness) return;
     cancelRemote();
@@ -236,10 +178,6 @@ function createPushControls() {
 
   function start() {
     if (observer) return;
-    if (typeof window.electronBridge?.subscribeToWorkerMessages === 'function') {
-      try { unsubscribe = window.electronBridge.subscribeToWorkerMessages('git', receiveRemote); }
-      catch { unsubscribe = undefined; }
-    }
     observer = new MutationObserver(records => {
       const containsDialog = node => node instanceof Element && (
         node.matches('[role="dialog"]')
@@ -259,9 +197,6 @@ function createPushControls() {
 
   function destroy() {
     cancelRemote();
-    for (const finish of statusChecks.values()) finish(null);
-    unsubscribe?.();
-    unsubscribe = undefined;
     remoteCache.clear();
     remoteListeners.clear();
     observer?.disconnect();
@@ -272,5 +207,5 @@ function createPushControls() {
     hasRemote = null;
   }
 
-  return { start, destroy, read, prefetchRemote, remoteState, repositoryState, subscribeRemote, checkBranchAhead, checkWorkingTree };
+  return { start, destroy, read, prefetchRemote, remoteState, repositoryState, subscribeRemote };
 }

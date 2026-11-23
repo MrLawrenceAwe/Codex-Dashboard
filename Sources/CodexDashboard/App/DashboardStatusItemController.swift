@@ -119,7 +119,7 @@ final class DashboardStatusItemController: NSObject, NSMenuDelegate {
         let accountWindows = NSMenuItem(title: "Open Account Window", action: nil, keyEquivalent: "")
         let accountWindowMenu = NSMenu()
         for account in coordinator.accounts.savedAccounts {
-            let item = actionItem(account.name, action: #selector(openAccountWindow(_:)))
+            let item = actionItem(account.name, action: #selector(openSeparateAccountWindow(_:)))
             item.representedObject = account.id
             item.isEnabled = !coordinator.isPerformingAction
             accountWindowMenu.addItem(item)
@@ -230,9 +230,9 @@ final class DashboardStatusItemController: NSObject, NSMenuDelegate {
         Task { await entry.coordinator.disableIntegration() }
     }
 
-    @objc private func openAccountWindow(_ sender: NSMenuItem) {
+    @objc private func openSeparateAccountWindow(_ sender: NSMenuItem) {
         guard let accountID = sender.representedObject as? UUID else { return }
-        Task { await coordinator.openAccountWindow(accountID) }
+        Task { await coordinator.openSeparateAccountWindow(accountID) }
     }
 
     private func actionItem(_ title: String, action: Selector) -> NSMenuItem {

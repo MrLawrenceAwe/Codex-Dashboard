@@ -1,13 +1,16 @@
 import Foundation
 
+enum AccountWindowMode: String, Codable, Sendable {
+    case main, separate, sharedChat
+}
+
 struct AccountPopoverSnapshot: Codable, Equatable, Sendable {
     let accounts: [AccountPopoverItem]
     let activeAccountID: UUID?
     let statusMessage: String?
     let isBusy: Bool
     let usageBlockage: AccountUsageBlockage?
-    var accountWindow = false
-    var managedWindow = false
+    var windowMode: AccountWindowMode = .main
 }
 
 struct AccountUsageBlockage: Codable, Equatable, Sendable {
@@ -40,8 +43,8 @@ struct AccountPopoverAction: Codable, Equatable, Sendable {
         case refreshUsage
         case refreshInactiveUsage
         case saveCurrentAccount
-        case openAccountWindow
-        case openManagedWindow
+        case openSeparateAccountWindow
+        case openSharedChatWindow
         case switchAccount
         case restartForSignIn
         case removeSavedAccount

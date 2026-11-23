@@ -1,65 +1,24 @@
-function createProjectGitActions({ requestRPC }) {
-  const requests = new Map();
+function createProjectGitActions({ gitWorker, requestRPC }) {
   const operations = new Map();
-  let unsubscribe;
+  const requestOptions = {
+    operationSource: 'dashboard_project_git',
+    timeout: 120000,
+    timeoutMessage: 'Git did not confirm the result. Check repository status before retrying.',
+  };
+  const { readStatus } = createRepositoryStatus(gitWorker, requestOptions);
   let destroyed = false;
 
-  function receive(message) {
-    if (message?.type !== 'worker-response' || message.workerId !== 'git') return;
-    requests.get(message.response?.id)?.finish(message.response);
-  }
-
-  function workerRequest(path, method, params = {}) {
-    if (destroyed) return Promise.reject(new Error('Dashboard disconnected.'));
-    if (!unsubscribe) unsubscribe = window.electronBridge?.subscribeToWorkerMessages?.('git', receive);
-    if (!unsubscribe) return Promise.reject(new Error('Codex’s Git worker is unavailable.'));
-    const id = `dashboard-project-git-${crypto.randomUUID()}`;
-    return new Promise((resolve, reject) => {
-      const finish = response => {
-        if (!requests.has(id)) return;
-        clearTimeout(timer);
-        requests.delete(id);
-        if (response?.method !== method || response.result?.type !== 'ok') {
-          reject(new Error(response?.result?.error?.message || 'Codex could not complete the Git request.'));
-          return;
-        }
-        const value = response.result.value;
-        if (method === 'commit-message-diff' && value?.error?.type === 'diff-too-large') {
-          reject(new Error('The diff is too large to verify safely. Use Codex’s native commit dialog for this commit.'));
-          return;
-        }
-        if (value?.status === 'error' || value?.type === 'error') {
-          reject(new Error(value.execOutput?.output || value.error?.message || value.error || value.failureReason || 'Git operation failed.'));
-          return;
-        }
-        if (method === 'commit-message-diff' && typeof value?.unifiedDiff !== 'string') {
-          reject(new Error('Git did not provide a diff to verify. Use Codex’s native commit dialog for this commit.'));
-          return;
-        }
-        resolve(value);
-      };
-      const timer = setTimeout(() => {
-        requests.get(id)?.fail(new Error('Git did not confirm the result. Check repository status before retrying.'));
-      }, 120000);
-      const fail = error => {
-        if (!requests.has(id)) return;
-        clearTimeout(timer);
-        requests.delete(id);
-        try {
-          Promise.resolve(window.electronBridge.sendWorkerMessageFromView('git', {
-            type: 'worker-request-cancel', workerId: 'git', id,
-          })).catch(() => {});
-        } catch { /* Preserve the original failure if the worker disconnected. */ }
-        reject(error);
-      };
-      requests.set(id, { finish, fail });
-      Promise.resolve().then(() => window.electronBridge.sendWorkerMessageFromView('git', {
-        type: 'worker-request', workerId: 'git', request: {
-          id, method, enqueuedAtMs: Date.now(),
-          params: { cwd: path, ...params, hostConfig: { id: 'local' }, operationSource: 'dashboard_project_git' },
-        },
-      })).catch(fail);
-    });
+  async function workerRequest(path, method, params = {}) {
+    const value = await gitWorker.request(path, method, params, requestOptions);
+    if (method === 'commit-message-diff' && value?.error?.type === 'diff-too-large') {
+      throw new Error('The diff is too large to verify safely. Use Codex’s native commit dialog for this commit.');
+    }
+    const error = gitWorkerResultError(value);
+    if (error) throw error;
+    if (method === 'commit-message-diff' && typeof value?.unifiedDiff !== 'string') {
+      throw new Error('Git did not provide a diff to verify. Use Codex’s native commit dialog for this commit.');
+    }
+    return value;
   }
 
   async function appRequest(method, params) {
@@ -242,24 +201,9 @@ function createProjectGitActions({ requestRPC }) {
     }
   }
 
-  async function readStatus(path) {
-    const [summary, ahead] = await Promise.all([
-      workerRequest(path, 'status-summary', { includeUntrackedFiles: true }),
-      workerRequest(path, 'branch-ahead-count', { root: path }),
-    ]);
-    const status = gitStatus.fromCounts(gitStatus.uncommittedCount(summary), gitStatus.unpushedCount(ahead));
-    if (status === null) {
-      throw new Error('Git returned an incomplete repository status.');
-    }
-    return status;
-  }
-
   function destroy() {
     destroyed = true;
-    for (const entry of requests.values()) entry.fail(new Error('Dashboard disconnected. Check repository status before retrying.'));
     for (const operation of operations.values()) void releaseGeneration(operation);
-    unsubscribe?.();
-    unsubscribe = undefined;
   }
 
   return { run, readStatus, destroy, isRunning: path => operations.has(path) };

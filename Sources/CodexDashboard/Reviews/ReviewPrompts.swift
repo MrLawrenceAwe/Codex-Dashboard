@@ -1,6 +1,10 @@
 import Foundation
 
 enum ReviewPrompts {
+    static func withReportInstructions(_ task: String, kind: ReviewTurnKind, workspaceKind: ReviewWorkspaceKind) -> String {
+        task + "\n\n" + ReviewReportContract.instructions(for: kind, workspaceKind: workspaceKind)
+    }
+
     static func verifyFix(for loop: ReviewLoop, round: ReviewRound, targetRevision: String) -> String {
         let findings = round.review?.numberedFindings(upTo: loop.priorityLimit).map { number, finding in
             "Finding \(number): \(finding.title)\n\(finding.body)"

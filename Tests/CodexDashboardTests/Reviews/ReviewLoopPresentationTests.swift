@@ -43,23 +43,25 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
 
     func testProgressShowsConfiguredAndConditionalPromptPreviews() async throws {
         let (coordinator, _, driver) = try make()
+        let reviewFormat = "\n\n" + ReviewReportContract.instructions(for: .review(coordinator.loops.last?.priorityLimit))
+        let fixFormat = "\n\n" + ReviewReportContract.instructions(for: .fix)
         XCTAssertNil(coordinator.progress[coordinator.loops.last!.id.uuidString]?.current)
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary)
+        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)
         XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note,
                        "After the project is idle and workspace checks pass.")
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.step, "Reviewing")
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.current?.text, driver.prompts.last)
+        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.current?.text, driver.prompts.last.map { $0 + reviewFormat })
         XCTAssertTrue(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note.contains("Only if") == true)
         driver.review(priorities: [.p1, .p2])
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.step, "Preparing fixes")
         XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note,
                        "After workspace checks pass.")
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Fix both findings and commit. Verify each finding first. Mark invalid findings as withdrawn; if all are invalid, make no commit.")
+        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Fix both findings and commit. Verify each finding first. Mark invalid findings as withdrawn; if all are invalid, make no commit." + fixFormat)
         await coordinator.advance(using: driver, threads: [])
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.current?.text, driver.prompts.last)
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary)
+        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.current?.text, driver.prompts.last.map { $0 + fixFormat })
+        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)
         try coordinator.apply(action(.pause, for: coordinator), projects: [project])
         XCTAssertTrue(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note.contains("resume") == true)
         driver.finish(findings: 2, commit: "fixed")
@@ -67,7 +69,7 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
         XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.step, "Paused")
         XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note,
                        "After you resume and workspace checks pass.")
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary)
+        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)
         try coordinator.apply(action(.stop, for: coordinator), projects: [project])
         XCTAssertNil(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview)
     }

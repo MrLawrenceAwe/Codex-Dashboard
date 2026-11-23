@@ -103,17 +103,21 @@ Dashboard does not merge accounts or rotate them automatically. Removing a saved
 active account leaves Codex signed in. Save it again explicitly to restore it to
 the list. Do not commit, export, or manually copy `~/.codex/auth.json`.
 
-### Shared chat recovery
+### Shared chat windows
 
-The old shared-chat mode has been retired because a broker failure could prevent
-normal ChatGPT from opening. Its enable, reconnect, and update controls have been
-removed. Normal launches use ChatGPT's native app-server.
+Choose **Open shared chat window** on a saved account or **Shared Chat Windows →
+Open shared account windows** in the Dashboard menu bar. Each managed window
+uses its selected account. Managed windows share an isolated chat history and
+run one turn at a time.
 
-On upgrade, Dashboard archives the old routing metadata and removes only its own
-login-session redirect. An active old writer blocks retirement until it has
-stopped, so a second writer cannot open the same history. Existing chats and
-credentials remain in their original locations. Shared chats are unavailable in
-the Dashboard UI while isolated managed operation is being developed.
+Use **Recover shared windows** to restart the managed connection and reopen its
+windows when it is safe to stop. If a turn must be interrupted, use **Stop
+managed work and recover…**, then check the chat history before resending.
+Recovery leaves normal ChatGPT running.
+
+Dashboard retires the old shared-chat login-session redirect on upgrade. It
+checks that the old writer has stopped before archiving its routing metadata. Existing
+chats and credentials stay in their original locations.
 
 ### Separate account windows
 
@@ -239,8 +243,8 @@ Dashboard restarts; resume the preceding loop if the restart paused it. Select
 **Cancel queued loop** on its card to remove it from the queue.
 
 Expand **Configured prompt preview** or **Up next** to inspect instructions without
-leaving the loop. The preview is generated from current settings, and setting
-changes apply to subsequent prompts. **Loop settings** shows the saved
+leaving the loop. Previews show the task and required report format for the
+current settings. Setting changes apply to subsequent prompts. **Loop settings** shows the saved
 configuration, including project context and playback mute for live testing, for
 current and historical loops. Prompt sections keep their expanded state during
 refresh.

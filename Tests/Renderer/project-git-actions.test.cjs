@@ -4,6 +4,9 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
+const coreSource = name => fs.readFileSync(path.join(__dirname,
+  '../../Sources/CodexDashboard/Resources/Dashboard/Core', name + '.js'), 'utf8');
+
 function fixture({
   failPush = false, switchProject = false, leaveDuringBranchCheck = false, diffResponses = [],
   statusSummary = { type: 'success', stagedCount: 0, unstagedCount: 0, untrackedCount: 0 },
@@ -17,11 +20,9 @@ function fixture({
   let diffRequestCount = 0;
   let branchRequestCount = 0;
   let requestSequence = 0;
-  const source = fs.readFileSync(path.join(__dirname,
-    '../../Sources/CodexDashboard/Resources/Dashboard/Core/project-git-actions.js'), 'utf8');
-  const statusSource = fs.readFileSync(path.join(__dirname,
-    '../../Sources/CodexDashboard/Resources/Dashboard/Core/git-status.js'), 'utf8');
-  const createProjectGitActions = vm.runInNewContext(`${statusSource}\n${source}\ncreateProjectGitActions`, {
+  const source = ['git-worker', 'git-status', 'project-git-actions'].map(coreSource).join('\n');
+  const { createGitWorker, createProjectGitActions } = vm.runInNewContext(
+    source + '\n({ createGitWorker, createProjectGitActions })', {
     crypto: { randomUUID: () => String(++requestSequence) },
     setTimeout, clearTimeout, setInterval, clearInterval,
     domUtils: { delay: () => Promise.resolve() },
@@ -65,7 +66,9 @@ function fixture({
       },
     } },
   });
+  const gitWorker = createGitWorker();
   const actions = createProjectGitActions({
+    gitWorker,
     async requestRPC({ method, params }) {
       rpcCalls.push({ method, params });
       let result;
@@ -94,8 +97,54 @@ function fixture({
       return JSON.stringify({ result });
     },
   });
-  return { actions, workerCalls, rpcCalls, notifications, options: { isCurrent: () => current, report() {} } };
+  function destroy() {
+    actions.destroy();
+    gitWorker.destroy();
+  }
+  return { actions, destroy, workerCalls, rpcCalls, notifications, options: { isCurrent: () => current, report() {} } };
 }
+
+test('Git worker shares its subscription and discards replies to cancelled requests', async () => {
+  const messages = [];
+  let receive;
+  let subscriptionCount = 0;
+  let sequence = 0;
+  const createGitWorker = vm.runInNewContext(coreSource('git-worker') + '\ncreateGitWorker', {
+    crypto: { randomUUID: () => String(++sequence) },
+    setTimeout, clearTimeout,
+    window: { electronBridge: {
+      subscribeToWorkerMessages(worker, listener) {
+        subscriptionCount++;
+        receive = listener;
+        return () => { receive = undefined; };
+      },
+      sendWorkerMessageFromView(worker, message) { messages.push(message); },
+    } },
+  });
+  const worker = createGitWorker();
+  const options = { operationSource: 'test', timeout: 2000, timeoutMessage: 'Timed out' };
+  function reply(request, value) {
+    receive({ type: 'worker-response', workerId: 'git',
+      response: { id: request.id, method: request.method, result: { type: 'ok', value } } });
+  }
+  try {
+    let receivedRemote = false;
+    const cancel = worker.send('/project', 'git-context', {}, options, () => { receivedRemote = true; });
+    const pendingStatus = worker.request('/project', 'status-summary', {}, options);
+    assert.equal(subscriptionCount, 1);
+    const [remote, status] = messages.map(message => message.request);
+    cancel();
+    assert.equal(messages.at(-1).type, 'worker-request-cancel');
+    assert.equal(messages.at(-1).id, remote.id);
+    reply(remote, {});
+    assert.equal(receivedRemote, false);
+    reply(status, 'status');
+    assert.equal(await pendingStatus, 'status');
+  } finally {
+    worker.destroy();
+  }
+  assert.equal(receive, undefined);
+});
 
 test('Repository status requires a successful summary and valid counts', async () => {
   for (const [type, stagedCount, commitsAhead, expected] of [
@@ -107,19 +156,19 @@ test('Repository status requires a successful summary and valid counts', async (
     ['success', -1, 0, null],
     ['success', 0, undefined, null],
   ]) {
-    const { actions } = fixture({
+    const { actions, destroy } = fixture({
       statusSummary: { type, stagedCount, unstagedCount: 0, untrackedCount: 0 },
       aheadSummary: { commitsAhead },
     });
     try {
       if (expected) assert.equal(await actions.readStatus('/project'), expected);
       else await assert.rejects(actions.readStatus('/project'), /incomplete repository status/);
-    } finally { actions.destroy(); }
+    } finally { destroy(); }
   }
 });
 
 test('Commit runs directly without any native chat controls and releases its temporary session', async () => {
-  const { actions, workerCalls, rpcCalls, notifications, options } = fixture();
+  const { actions, destroy, workerCalls, rpcCalls, notifications, options } = fixture();
   try {
     await actions.run('/project', 'commit', options);
     const commit = workerCalls.find(call => call.method === 'commit');
@@ -130,11 +179,11 @@ test('Commit runs directly without any native chat controls and releases its tem
     assert.equal(rpcCalls.at(-1).method, 'thread/unsubscribe');
     assert.equal(rpcCalls.some(call => ['thread/turns/list', 'thread/items/list'].includes(call.method)), false);
     assert.equal(notifications.size, 0);
-  } finally { actions.destroy(); }
+  } finally { destroy(); }
 });
 
 test('Commit & push reports a retained local commit when the push fails, without retrying writes', async () => {
-  const { actions, workerCalls, options } = fixture({ failPush: true });
+  const { actions, destroy, workerCalls, options } = fixture({ failPush: true });
   try {
     await assert.rejects(actions.run('/project', 'commit-and-push', options),
       /Committed locally\. Push did not complete\. Rejected by remote/);
@@ -142,27 +191,27 @@ test('Commit & push reports a retained local commit when the push fails, without
     assert.equal(workerCalls.filter(call => call.method === 'push').length, 1);
     assert.equal(workerCalls.find(call => call.method === 'push').params.force, false);
     assert.equal(actions.isRunning('/project'), false);
-  } finally { actions.destroy(); }
+  } finally { destroy(); }
 });
 
 test('Leaving the project during message generation prevents Git writes and releases the session', async () => {
-  const { actions, workerCalls, rpcCalls, options } = fixture({ switchProject: true });
+  const { actions, destroy, workerCalls, rpcCalls, options } = fixture({ switchProject: true });
   try {
     await assert.rejects(actions.run('/project', 'commit', options), /selected project changed/);
     assert.equal(workerCalls.some(call => ['commit', 'push'].includes(call.method)), false);
     assert.equal(rpcCalls.some(call => call.method === 'turn/interrupt'), true);
     assert.equal(rpcCalls.at(-1).method, 'thread/unsubscribe');
-  } finally { actions.destroy(); }
+  } finally { destroy(); }
 });
 
 test('Leaving the project during the final branch check prevents Git writes', async () => {
   for (const action of ['commit', 'commit-and-push']) {
-    const { actions, workerCalls, options } = fixture({ leaveDuringBranchCheck: true });
+    const { actions, destroy, workerCalls, options } = fixture({ leaveDuringBranchCheck: true });
     try {
       await assert.rejects(actions.run('/project', action, options), /selected project changed/);
       assert.equal(workerCalls.filter(call => call.method === 'current-branch').length, 2);
       assert.equal(workerCalls.some(call => ['commit', 'push'].includes(call.method)), false);
-    } finally { actions.destroy(); }
+    } finally { destroy(); }
   }
 });
 
@@ -173,7 +222,7 @@ for (const action of ['commit', 'commit-and-push']) {
       const diffResponses = stage === 'initial'
         ? [tooLarge, tooLarge]
         : [{ type: 'success', unifiedDiff: '+Added a change' }, tooLarge];
-      const { actions, workerCalls, rpcCalls, notifications, options } = fixture({ diffResponses });
+      const { actions, destroy, workerCalls, rpcCalls, notifications, options } = fixture({ diffResponses });
       try {
         await assert.rejects(actions.run('/project', action, options), /diff is too large to verify/i);
         assert.equal(workerCalls.some(call => ['commit', 'push'].includes(call.method)), false);
@@ -181,15 +230,15 @@ for (const action of ['commit', 'commit-and-push']) {
         assert.equal(notifications.size, 0);
         if (stage === 'initial') assert.equal(rpcCalls.length, 0);
         else assert.equal(rpcCalls.at(-1).method, 'thread/unsubscribe');
-      } finally { actions.destroy(); }
+      } finally { destroy(); }
     });
   }
 }
 
 test('Commit rejects a successful response without diff content', async () => {
-  const { actions, workerCalls, options } = fixture({ diffResponses: [{ type: 'success' }, { type: 'success' }] });
+  const { actions, destroy, workerCalls, options } = fixture({ diffResponses: [{ type: 'success' }, { type: 'success' }] });
   try {
     await assert.rejects(actions.run('/project', 'commit', options), /did not provide a diff/i);
     assert.equal(workerCalls.some(call => call.method === 'commit'), false);
-  } finally { actions.destroy(); }
+  } finally { destroy(); }
 });

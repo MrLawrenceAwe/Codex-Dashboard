@@ -24,3 +24,28 @@ const gitStatus = (() => {
 
   return { uncommittedCount, unpushedCount, fromCounts, hasUncommittedChanges, hasUnpushedCommits, isKnown };
 })();
+
+function createRepositoryStatus(gitWorker, requestOptions) {
+  async function readUncommittedCount(path) {
+    const summary = await gitWorker.request(path, 'status-summary', { includeUntrackedFiles: true }, requestOptions);
+    const error = gitWorkerResultError(summary);
+    if (error) throw error;
+    return gitStatus.uncommittedCount(summary);
+  }
+
+  async function readUnpushedCount(path) {
+    const summary = await gitWorker.request(path, 'branch-ahead-count', { root: path }, requestOptions);
+    const error = gitWorkerResultError(summary);
+    if (error) throw error;
+    return gitStatus.unpushedCount(summary);
+  }
+
+  async function readStatus(path) {
+    const [uncommitted, unpushed] = await Promise.all([readUncommittedCount(path), readUnpushedCount(path)]);
+    const status = gitStatus.fromCounts(uncommitted, unpushed);
+    if (status === null) throw new Error('Git returned an incomplete repository status.');
+    return status;
+  }
+
+  return { readUncommittedCount, readUnpushedCount, readStatus };
+}
