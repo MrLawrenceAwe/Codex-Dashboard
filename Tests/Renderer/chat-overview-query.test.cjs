@@ -62,7 +62,7 @@ test('Local changes counts, filtering, and labels agree for every Git status', (
     if (expectedLabel) {
       assert.ok(markup.includes(`<span>${expectedLabel}</span>`), projectGitStatus);
       const action = projectGitStatus === 'unpushedCommits' ? 'Push' : 'Commit';
-      assert.equal(state.changedProjects.get('/project').action, action);
+      assert.equal(state.changedProjects.get('/project').actionID, action.toLowerCase());
       assert.match(markup, new RegExp(`title="${action} in this project’s repository"><span>${action}</span>`));
     }
     assert.equal(query.summarizeActivity([{ ...thread, projectGroupPath: null }], () => false, new Set()).changedProjects.size, 0, projectGitStatus);

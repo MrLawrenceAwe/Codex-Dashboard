@@ -4,7 +4,11 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function fixture({ failPush = false, switchProject = false, leaveDuringBranchCheck = false, diffResponses = [] } = {}) {
+function fixture({
+  failPush = false, switchProject = false, leaveDuringBranchCheck = false, diffResponses = [],
+  statusSummary = { type: 'success', stagedCount: 0, unstagedCount: 0, untrackedCount: 0 },
+  aheadSummary = { commitsAhead: 0 },
+} = {}) {
   const workerCalls = [];
   const rpcCalls = [];
   const listeners = new Set();
@@ -12,10 +16,13 @@ function fixture({ failPush = false, switchProject = false, leaveDuringBranchChe
   let current = true;
   let diffRequestCount = 0;
   let branchRequestCount = 0;
+  let requestSequence = 0;
   const source = fs.readFileSync(path.join(__dirname,
     '../../Sources/CodexDashboard/Resources/Dashboard/Core/project-git-actions.js'), 'utf8');
-  const createProjectGitActions = vm.runInNewContext(source + '\ncreateProjectGitActions', {
-    crypto: { randomUUID: () => String(workerCalls.length) },
+  const statusSource = fs.readFileSync(path.join(__dirname,
+    '../../Sources/CodexDashboard/Resources/Dashboard/Core/git-status.js'), 'utf8');
+  const createProjectGitActions = vm.runInNewContext(`${statusSource}\n${source}\ncreateProjectGitActions`, {
+    crypto: { randomUUID: () => String(++requestSequence) },
     setTimeout, clearTimeout, setInterval, clearInterval,
     domUtils: { delay: () => Promise.resolve() },
     window: {
@@ -46,6 +53,8 @@ function fixture({ failPush = false, switchProject = false, leaveDuringBranchChe
           case 'upstream-branch': value = { branch: 'main', upstream: { branch: 'origin/main' } }; break;
           case 'push': value = failPush
             ? { status: 'error', execOutput: { output: 'Rejected by remote' } } : { status: 'success' }; break;
+          case 'status-summary': value = statusSummary; break;
+          case 'branch-ahead-count': value = aheadSummary; break;
           default: throw new Error('Unexpected worker method ' + method);
         }
         queueMicrotask(() => listeners.forEach(listener => listener({
@@ -88,10 +97,31 @@ function fixture({ failPush = false, switchProject = false, leaveDuringBranchChe
   return { actions, workerCalls, rpcCalls, notifications, options: { isCurrent: () => current, report() {} } };
 }
 
+test('Repository status requires a successful summary and valid counts', async () => {
+  for (const [type, stagedCount, commitsAhead, expected] of [
+    ['success', 0, 0, 'clean'],
+    ['success', 1, 0, 'uncommittedChanges'],
+    ['success', 0, 1, 'unpushedCommits'],
+    ['success', 1, 1, 'uncommittedChangesAndUnpushedCommits'],
+    ['unexpected', 0, 0, null],
+    ['success', -1, 0, null],
+    ['success', 0, undefined, null],
+  ]) {
+    const { actions } = fixture({
+      statusSummary: { type, stagedCount, unstagedCount: 0, untrackedCount: 0 },
+      aheadSummary: { commitsAhead },
+    });
+    try {
+      if (expected) assert.equal(await actions.readStatus('/project'), expected);
+      else await assert.rejects(actions.readStatus('/project'), /incomplete repository status/);
+    } finally { actions.destroy(); }
+  }
+});
+
 test('Commit runs directly without any native chat controls and releases its temporary session', async () => {
   const { actions, workerCalls, rpcCalls, notifications, options } = fixture();
   try {
-    await actions.run('/project', 'Commit', options);
+    await actions.run('/project', 'commit', options);
     const commit = workerCalls.find(call => call.method === 'commit');
     assert.equal(commit.params.message, 'Update application behavior');
     assert.equal(commit.params.includeUnstaged, true);
@@ -106,7 +136,7 @@ test('Commit runs directly without any native chat controls and releases its tem
 test('Commit & push reports a retained local commit when the push fails, without retrying writes', async () => {
   const { actions, workerCalls, options } = fixture({ failPush: true });
   try {
-    await assert.rejects(actions.run('/project', 'Commit & push', options),
+    await assert.rejects(actions.run('/project', 'commit-and-push', options),
       /Committed locally\. Push did not complete\. Rejected by remote/);
     assert.equal(workerCalls.filter(call => call.method === 'commit').length, 1);
     assert.equal(workerCalls.filter(call => call.method === 'push').length, 1);
@@ -118,7 +148,7 @@ test('Commit & push reports a retained local commit when the push fails, without
 test('Leaving the project during message generation prevents Git writes and releases the session', async () => {
   const { actions, workerCalls, rpcCalls, options } = fixture({ switchProject: true });
   try {
-    await assert.rejects(actions.run('/project', 'Commit', options), /selected project changed/);
+    await assert.rejects(actions.run('/project', 'commit', options), /selected project changed/);
     assert.equal(workerCalls.some(call => ['commit', 'push'].includes(call.method)), false);
     assert.equal(rpcCalls.some(call => call.method === 'turn/interrupt'), true);
     assert.equal(rpcCalls.at(-1).method, 'thread/unsubscribe');
@@ -126,7 +156,7 @@ test('Leaving the project during message generation prevents Git writes and rele
 });
 
 test('Leaving the project during the final branch check prevents Git writes', async () => {
-  for (const action of ['Commit', 'Commit & push']) {
+  for (const action of ['commit', 'commit-and-push']) {
     const { actions, workerCalls, options } = fixture({ leaveDuringBranchCheck: true });
     try {
       await assert.rejects(actions.run('/project', action, options), /selected project changed/);
@@ -136,7 +166,7 @@ test('Leaving the project during the final branch check prevents Git writes', as
   }
 });
 
-for (const action of ['Commit', 'Commit & push']) {
+for (const action of ['commit', 'commit-and-push']) {
   for (const stage of ['initial', 'verification']) {
     test(`${action} stops when the ${stage} diff is too large to verify`, async () => {
       const tooLarge = { type: 'error', error: { type: 'diff-too-large' } };
@@ -159,7 +189,7 @@ for (const action of ['Commit', 'Commit & push']) {
 test('Commit rejects a successful response without diff content', async () => {
   const { actions, workerCalls, options } = fixture({ diffResponses: [{ type: 'success' }, { type: 'success' }] });
   try {
-    await assert.rejects(actions.run('/project', 'Commit', options), /did not provide a diff/i);
+    await assert.rejects(actions.run('/project', 'commit', options), /did not provide a diff/i);
     assert.equal(workerCalls.some(call => call.method === 'commit'), false);
   } finally { actions.destroy(); }
 });

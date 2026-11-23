@@ -110,12 +110,12 @@ final class ReviewLoopDriver: ReviewLoopDriving {
         let permitsUnfinishedFixes: Bool
         if case .fixContinuation = kind { permitsUnfinishedFixes = true } else { permitsUnfinishedFixes = false }
         guard (current.git?.isClean != false || permitsUnfinishedFixes), current == expectedWorkspace else {
-            throw ReviewLoopError("The checkout changed before the review chat started. Inspect its changes before continuing.")
+            throw ReviewLoopError("The workspace changed before this turn could start. Inspect the changes before continuing.")
         }
         try checkActive()
         let response = try await request("turn/start", params)
         guard let turn = response["turn"] as? [String: Any], let id = turn["id"] as? String else {
-            throw ReviewLoopError("Codex did not acknowledge the review prompt. It will not be resent automatically.")
+            throw ReviewLoopError("Codex did not acknowledge the turn. It will not be resubmitted automatically.")
         }
         return id
     }
@@ -233,7 +233,7 @@ final class ReviewLoopDriver: ReviewLoopDriving {
     }
 
     private func request(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
-        let expression = try RendererScript.reviewRequest(method: method, params: params)
+        let expression = try RendererScript.appServerRequest(method: method, params: params)
         guard let text = try await devTools.evaluateString(expression, in: target, timeout: .seconds(25)),
               let data = text.data(using: .utf8),
               let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {

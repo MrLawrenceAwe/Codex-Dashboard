@@ -232,12 +232,12 @@ const todoStore = (() => {
 
   async function writeSnapshot(items, tags, baseItems, baseTags) {
     if (writeProtectionReason()) return false;
-    let includesImageData = false;
+    let imagePersistenceSucceeded = true;
     try {
       await todoImageStore.persist(items);
     } catch (_) {
       // Inline storage preserves images when IndexedDB is unavailable.
-      includesImageData = true;
+      imagePersistenceSucceeded = false;
     }
     // Read the shared document after the asynchronous image write, immediately
     // before replacing it, so edits from other windows are included.
@@ -255,9 +255,9 @@ const todoStore = (() => {
         item = { ...item, tags: item.tags.filter(tag => !removedTagKeys.has(tagKey(tag))) };
       }
       if (!item.image) return item;
-      // Only strip data for images this save actually wrote to IndexedDB.
-      // Inline images merged from other windows must keep their fallback data.
-      const dataURL = !includesImageData && availableImageData.has(item.image.storageKey)
+      // A successful IndexedDB transaction ensures keys submitted with inline data exist.
+      // Images merged from other windows keep their inline fallback.
+      const dataURL = imagePersistenceSucceeded && availableImageData.has(item.image.storageKey)
         ? '' : item.image.dataURL || availableImageData.get(item.image.storageKey) || '';
       return { ...item, image: { ...item.image, dataURL } };
     });

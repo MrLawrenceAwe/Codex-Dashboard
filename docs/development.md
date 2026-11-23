@@ -135,12 +135,10 @@ controls, and history deletion; the main coordinator file owns round execution
 and persistence.
 
 `Core/push-controls.js` reads the open commit dialog's target and requests
-`git-context` immediately through Codex's Git worker bridge. The Changed projects
-Commit action prefetches that metadata for the selected chat's checkout before
-navigation. The dialog adopts a matching in-flight request or applies its cached
-result immediately and revalidates it. Requests never fetch
-or push. A five-second per-repository cache avoids flicker on reopening; each
-opening revalidates it. Replies are scoped to the dialog/repository generation and
+`git-context` immediately through Codex's Git worker bridge. The dialog can adopt
+a matching in-flight request. It applies cached results from the last five seconds
+immediately and revalidates them on reopening. These requests read local metadata.
+Replies are scoped to the dialog and repository generation and
 canceled on navigation or teardown. Missing, failed, timed-out, or incomplete
 remote metadata restores the host controls and raises a runtime warning.
 `GitControlsBridge` publishes toolbar visibility and push-control compatibility observations during normal
@@ -157,6 +155,8 @@ tracked by ID, mutation requests are never retried automatically, and teardown
 cancels pending requests and releases message-generation sessions.
 Commit actions require a diff before and after message generation. Oversized or
 missing diffs stop the action and direct the user to Codex's native commit dialog.
+The toolbar and overview share Git worker response decoding and repository status
+mapping through `Core/git-status.js`.
 
 `Core/git-toolbar.js` mounts repository actions in the header group containing
 the Summary button. `codex-ui-contracts.js` identifies the summary Git menu by its action

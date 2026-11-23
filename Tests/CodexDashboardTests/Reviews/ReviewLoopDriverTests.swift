@@ -46,7 +46,9 @@ final class ReviewLoopDriverTests: ReviewLoopTestCase {
             _ = try await driver.startTurn(threadID: "thread", projectPath: "/tmp/folder", expectedWorkspace: changed,
                 prompt: "Address findings", kind: .fix, selection: nil, speed: .standard) {}
             XCTFail("Workspace identity must be checked before submission")
-        } catch {}
+        } catch let error as ReviewLoopError {
+            XCTAssertEqual(error.message, "The workspace changed before this turn could start. Inspect the changes before continuing.")
+        }
     }
 
     func testProjectAndModelListsReadEveryPage() async throws {
@@ -68,7 +70,7 @@ final class ReviewLoopDriverTests: ReviewLoopTestCase {
         let id = try await driver.createThread(project: ReviewProject(id: "project", name: "Project", path: "/tmp/project"), title: "Review", speed: .standard)
         XCTAssertEqual(id, "thread")
         let expression = await connection.expressions.first!
-        let prefix = "window.__codexDashboard.reviewRequest("
+        let prefix = "window.__codexDashboard?.requestAppServer?.("
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(expression.dropFirst(prefix.count).dropLast().utf8)) as? [String: Any])
         let params = try XCTUnwrap(request["params"] as? [String: Any])
         XCTAssertEqual(request["method"] as? String, "thread/start")
@@ -92,7 +94,7 @@ final class ReviewLoopDriverTests: ReviewLoopTestCase {
                                                 selection: ReviewModelSelection(modelID: "chosen", reasoningEffort: "high"), speed: speed) {}
             XCTAssertEqual(id, "turn")
             let expression = await connection.expression
-            let prefix = "window.__codexDashboard.reviewRequest("
+            let prefix = "window.__codexDashboard?.requestAppServer?.("
             let data = Data(expression.dropFirst(prefix.count).dropLast().utf8)
             let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
             let params = try XCTUnwrap(request["params"] as? [String: Any])
@@ -137,7 +139,7 @@ final class ReviewLoopDriverTests: ReviewLoopTestCase {
             let driver = ReviewLoopDriver(devTools: connection, target: DevToolsTarget(id: "test", type: "page", url: nil, webSocketURL: nil))
             try await driver.interruptLatestTurn("thread")
             let expressions = await connection.expressions
-            let prefix = "window.__codexDashboard.reviewRequest("
+            let prefix = "window.__codexDashboard?.requestAppServer?.("
             let requests = try expressions.map {
                 try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.dropFirst(prefix.count).dropLast().utf8)) as? [String: Any])
             }
@@ -271,7 +273,7 @@ private actor ReviewListDevTools: DevToolsServing {
     func mainRendererTargets() async -> [DevToolsTarget] { [] }
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) async throws -> Bool { false }
     func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) async throws -> String? {
-        let prefix = "window.__codexDashboard.reviewRequest("
+        let prefix = "window.__codexDashboard?.requestAppServer?.("
         let request = try JSONSerialization.jsonObject(with: Data(expression.dropFirst(prefix.count).dropLast().utf8)) as? [String: Any]
         let method = request?["method"] as? String ?? ""
         let cursor = (request?["params"] as? [String: Any])?["cursor"] as? String
@@ -301,7 +303,7 @@ private actor ReviewReportDevTools: DevToolsServing {
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) async throws -> Bool { false }
     func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) async throws -> String? {
         expressions.append(expression)
-        let prefix = "window.__codexDashboard.reviewRequest("
+        let prefix = "window.__codexDashboard?.requestAppServer?.("
         let request = try JSONSerialization.jsonObject(with: Data(expression.dropFirst(prefix.count).dropLast().utf8)) as? [String: Any]
         let method = request?["method"] as? String ?? ""
         methods.append(method)
@@ -331,7 +333,7 @@ private actor ReviewStopDevTools: DevToolsServing {
     func mainRendererTargets() async -> [DevToolsTarget] { [] }
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) async throws -> Bool { false }
     func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) async throws -> String? {
-        let prefix = "window.__codexDashboard.reviewRequest("
+        let prefix = "window.__codexDashboard?.requestAppServer?.("
         let request = try JSONSerialization.jsonObject(with: Data(expression.dropFirst(prefix.count).dropLast().utf8)) as! [String: Any]
         expressions.append(expression)
         if request["method"] as? String == "thread/turns/list" {

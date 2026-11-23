@@ -8,8 +8,8 @@ struct ProjectListPresentation {
     let rawOrder: [String]
     let rawPinned: [String]
     let unmapped: Set<String>
-    let inactiveAliasesByServer: [String: Set<String>]
-    let legacyByServer: [String: String]
+    let inactiveAliasesByAppServerProjectID: [String: Set<String>]
+    private let sidebarIDsByAppServerID: [String: String]
     let duplicateAliases: Set<String>
     static func read(home: URL, projects: [CodexProject]) throws -> Self {
         let file = home.appendingPathComponent(".codex-global-state.json")
@@ -23,47 +23,61 @@ struct ProjectListPresentation {
     }
 
     static func read(state: [String: Any], projects: [CodexProject], hostID: String) -> Self {
-        let ids = Set(projects.map(\.id))
+        let appServerProjectIDs = Set(projects.map(\.id))
         let hosts = state["app-server-project-id-by-legacy-project-id-by-host"] as? [String: [String: String]] ?? [:]
         let aliases = hosts[hostID] ?? [:]
         let cached = state["local-projects"] as? [String: Any] ?? [:]
         let active = Set(cached.keys)
             .union(state["project-order"] as? [String] ?? [])
             .union(state["pinned-project-ids"] as? [String] ?? [])
-        var serverByLegacy: [String: String] = [:], legacyByServer: [String: String] = [:]
-        for (legacy, server) in aliases.sorted(by: { $0.key < $1.key }) where ids.contains(server) && !ids.contains(legacy) {
-            serverByLegacy[legacy] = server
-            if let preferred = legacyByServer[server], active.contains(preferred) || !active.contains(legacy) { continue }
-            legacyByServer[server] = legacy
+        var appServerIDsBySidebarAlias: [String: String] = [:]
+        var sidebarIDsByAppServerID: [String: String] = [:]
+        for (sidebarProjectID, appServerProjectID) in aliases.sorted(by: { $0.key < $1.key })
+            where appServerProjectIDs.contains(appServerProjectID) && !appServerProjectIDs.contains(sidebarProjectID) {
+            appServerIDsBySidebarAlias[sidebarProjectID] = appServerProjectID
+            if let preferred = sidebarIDsByAppServerID[appServerProjectID],
+               active.contains(preferred) || !active.contains(sidebarProjectID) { continue }
+            sidebarIDsByAppServerID[appServerProjectID] = sidebarProjectID
         }
-        // The native importer indexes a mapped project by its legacy ID.
-        // Caching a second entry under its server ID makes that entry importable.
-        for id in ids where legacyByServer[id] == nil && active.contains(id) { legacyByServer[id] = id }
+        // The native importer can import a duplicate when the cache also contains
+        // a mapped project under its app-server ID.
         let duplicates = Set(cached.keys.filter { key in
-            guard let server = ids.contains(key) ? key : serverByLegacy[key] else { return false }
-            return key != (legacyByServer[server] ?? server)
+            guard let appServerProjectID = appServerProjectIDs.contains(key) ? key : appServerIDsBySidebarAlias[key]
+            else { return false }
+            return key != (sidebarIDsByAppServerID[appServerProjectID] ?? appServerProjectID)
         })
         func translate(_ key: String) -> [String] {
             var seen = Set<String>()
             return (state[key] as? [String] ?? []).compactMap {
-                let id = ids.contains($0) ? $0 : serverByLegacy[$0]
-                guard let id, seen.insert(id).inserted else { return nil }; return id
+                let id = appServerProjectIDs.contains($0) ? $0 : appServerIDsBySidebarAlias[$0]
+                guard let id, seen.insert(id).inserted else { return nil }
+                return id
             }
         }
         let rawOrder = state["project-order"] as? [String] ?? []
         let rawPinned = state["pinned-project-ids"] as? [String] ?? []
-        let unmapped = Set(rawOrder + rawPinned).filter { !ids.contains($0) && serverByLegacy[$0] == nil }
+        let unmapped = Set(rawOrder + rawPinned).filter {
+            !appServerProjectIDs.contains($0) && appServerIDsBySidebarAlias[$0] == nil
+        }
         var inactiveAliases: [String: Set<String>] = [:]
-        for (legacy, server) in aliases where serverByLegacy[legacy] == nil && !ids.contains(legacy) {
-            inactiveAliases[server, default: []].insert(legacy)
+        for (sidebarProjectID, appServerProjectID) in aliases
+            where appServerIDsBySidebarAlias[sidebarProjectID] == nil && !appServerProjectIDs.contains(sidebarProjectID) {
+            inactiveAliases[appServerProjectID, default: []].insert(sidebarProjectID)
         }
         return .init(order: translate("project-order"), pinned: translate("pinned-project-ids"),
-                     rawOrder: rawOrder, rawPinned: rawPinned, unmapped: unmapped, inactiveAliasesByServer: inactiveAliases, legacyByServer: legacyByServer, duplicateAliases: duplicates)
+                     rawOrder: rawOrder, rawPinned: rawPinned, unmapped: unmapped,
+                     inactiveAliasesByAppServerProjectID: inactiveAliases, sidebarIDsByAppServerID: sidebarIDsByAppServerID,
+                     duplicateAliases: duplicates)
     }
-    func merging(localIDs: [String], into original: [String], removing: Set<String> = []) -> [String] {
-        let desired = localIDs.map { legacyByServer[$0] ?? $0 }
+
+    func sidebarProjectID(for appServerProjectID: String) -> String {
+        sidebarIDsByAppServerID[appServerProjectID] ?? appServerProjectID
+    }
+
+    func merging(appServerProjectIDs: [String], into original: [String], removing: Set<String> = []) -> [String] {
+        let desired = appServerProjectIDs.map { sidebarProjectID(for: $0) }
         var result: [String] = [], index = 0
-        let removedAliases = removing.reduce(into: removing) { $0.formUnion(inactiveAliasesByServer[$1] ?? []) }
+        let removedAliases = removing.reduce(into: removing) { $0.formUnion(inactiveAliasesByAppServerProjectID[$1] ?? []) }
         for id in original where !removedAliases.contains(id) {
             if unmapped.contains(id) { result.append(id) }
             else if index < desired.count { result.append(desired[index]); index += 1 }

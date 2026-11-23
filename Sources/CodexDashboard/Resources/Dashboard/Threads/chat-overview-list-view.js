@@ -1,4 +1,11 @@
 const chatOverviewListView = (() => {
+  const gitActionLabels = { commit: 'Commit', push: 'Push' };
+  const gitStatusLabels = {
+    uncommittedChanges: 'Uncommitted',
+    unpushedCommits: 'Unpushed',
+    uncommittedChangesAndUnpushedCommits: 'Uncommitted · Unpushed',
+  };
+
   function formatRelativeTime(recencyEpochMillis) {
     const seconds = Math.max(0, Math.round((Date.now() - Number(recencyEpochMillis || 0)) / 1000));
     if (seconds < 60) return 'just now';
@@ -65,7 +72,7 @@ const chatOverviewListView = (() => {
 
   function renderProjectActions(projectPath, gitChange, indicatorsHidden, pending) {
     if (!gitChange) return '';
-    const label = gitChange.action;
+    const label = gitActionLabels[gitChange.actionID];
     return `
       <button type="button" class="dashboard-project-indicators" data-project-indicators="${domUtils.escapeHTML(projectPath)}" title="${indicatorsHidden ? 'Show change indicators for this project' : 'Hide change indicators for this project'}">${dashboardIcons.render(indicatorsHidden ? 'rotateCounterclockwise' : 'eyeOff')}<span>${indicatorsHidden ? 'Show change indicators' : 'Hide change indicators'}</span></button>
       <button type="button" class="dashboard-project-git-action" data-project-git-action="${domUtils.escapeHTML(projectPath)}" title="${pending ? 'Wait for the current Git operation to finish' : `${label} in this project’s repository`}"${pending ? ' disabled' : ''}>${dashboardIcons.render('gitChanges')}<span>${label}</span></button>`;
@@ -86,7 +93,7 @@ const chatOverviewListView = (() => {
         ? '<span class="dashboard-project-indicators-hidden" title="Change indicators are hidden for this project">Indicators hidden</span>'
         : '';
     }
-    const label = gitChange.status;
+    const label = gitStatusLabels[gitChange.status];
     return `<span class="dashboard-git-changes" title="${label}">${dashboardIcons.render('gitChanges')}<span>${label}</span></span>`;
   }
 

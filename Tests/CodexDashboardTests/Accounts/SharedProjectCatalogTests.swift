@@ -17,7 +17,7 @@ final class SharedProjectCatalogTests: XCTestCase {
             "project-order": ["foreign-import", "server"],
             "app-server-project-id-by-legacy-project-id-by-host": ["shared": ["foreign-import": "server"]]
         ], projects: [project("server", "Original")], hostID: "local")
-        XCTAssertEqual(presentation.legacyByServer["server"], "server")
+        XCTAssertEqual(presentation.sidebarProjectID(for: "server"), "server")
         XCTAssertEqual(presentation.unmapped, ["foreign-import"])
         XCTAssertTrue(presentation.duplicateAliases.isEmpty)
     }
@@ -30,7 +30,7 @@ final class SharedProjectCatalogTests: XCTestCase {
         ], projects: [project("server", "Original")], hostID: "local")
         XCTAssertEqual(presentation.duplicateAliases, ["server"])
         XCTAssertEqual(presentation.order, ["server"])
-        XCTAssertEqual(presentation.merging(localIDs: ["server"], into: presentation.rawOrder), ["old-import"])
+        XCTAssertEqual(presentation.merging(appServerProjectIDs: ["server"], into: presentation.rawOrder), ["old-import"])
     }
 
     func testPresentationReusesNativeAliasEvenIfOnlyServerIDIsCached() {
@@ -42,10 +42,10 @@ final class SharedProjectCatalogTests: XCTestCase {
                 "local": ["own-import": "server"], "shared": ["foreign-import": "server"]
             ]
         ], projects: [project("server", "Original")], hostID: "local")
-        XCTAssertEqual(presentation.legacyByServer["server"], "own-import")
+        XCTAssertEqual(presentation.sidebarProjectID(for: "server"), "own-import")
         XCTAssertEqual(presentation.duplicateAliases, ["server"])
         XCTAssertEqual(presentation.pinned, ["server"])
-        XCTAssertEqual(presentation.merging(localIDs: presentation.pinned, into: presentation.rawPinned), ["own-import"])
+        XCTAssertEqual(presentation.merging(appServerProjectIDs: presentation.pinned, into: presentation.rawPinned), ["own-import"])
     }
 
     func testSharedBackendUsesOneIdentityForNewUnmarkedProject() throws {
@@ -169,8 +169,8 @@ final class SharedProjectCatalogTests: XCTestCase {
         let value = try ProjectListPresentation.read(home: home, projects: [project("a", "A"), project("b", "B")])
         XCTAssertEqual(value.order, ["a", "b"])
         XCTAssertEqual(value.pinned, ["a"])
-        XCTAssertEqual(value.merging(localIDs: ["b", "a"], into: value.rawOrder), ["legacy-b", "remote-project", "legacy-a"])
-        XCTAssertEqual(value.merging(localIDs: [], into: value.rawPinned), ["remote-project"])
+        XCTAssertEqual(value.merging(appServerProjectIDs: ["b", "a"], into: value.rawOrder), ["legacy-b", "remote-project", "legacy-a"])
+        XCTAssertEqual(value.merging(appServerProjectIDs: [], into: value.rawPinned), ["remote-project"])
     }
 
     func testInterruptedCreateUsesMarkerInsteadOfDuplicatingRegistration() throws {

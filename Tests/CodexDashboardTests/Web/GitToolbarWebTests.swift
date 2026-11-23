@@ -47,7 +47,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
 
     func testFileChangesBlockActionsAcrossInterruptionUntilSuccessfulCompletion() async throws {
         let webView = try await fixture()
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
         let states: [(ThreadRunState, Bool)] = [(.running, false), (.running, true), (.idle, true), (.running, true), (.idle, false)]
         for (runState, blocked) in states {
             let payload = try DashboardWebTestHarness.snapshotPayload(for: [
@@ -60,7 +60,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             [...document.querySelectorAll('.dashboard-git-toolbar button')].every(button =>
               button.disabled === \(blocked)
                 && Number(getComputedStyle(button).opacity) === \(blocked ? "0.4" : "1")
-                && (\(blocked) ? button.title.includes('finish without interruption') : button.title === button.dataset.gitAction))
+                && (\(blocked) ? button.title.includes('finish without interruption') : button.title === button.textContent))
             """) as? Bool
             XCTAssertEqual(matchesState, true)
             if blocked {
@@ -69,7 +69,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                 XCTAssertEqual(actionCount, 0)
             }
         }
-        _ = try await webView.evaluateJavaScript("window.showCommitDialog = true; document.querySelector('[data-git-action=Commit]').click()")
+        _ = try await webView.evaluateJavaScript("window.showCommitDialog = true; document.querySelector('[data-git-action=commit]').click()")
         try await DashboardWebTestHarness.waitForJavaScript("window.confirmedAction === 'commit'", in: webView)
         let actionCount = try await webView.evaluateJavaScript("window.actions.length") as? Int
         XCTAssertEqual(actionCount, 1)
@@ -241,8 +241,8 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
     func testDeferredNativeGitCommandUsesTheMatchingDialogForAllThreeShortcuts() async throws {
         let webView = try await fixture(deferredGit: true)
         _ = try await webView.evaluateJavaScript("window.showCommitDialog = true; window.commitsAhead = 1")
-        for (action, command) in [("Commit", "commit"), ("Commit & push", "commit-and-push"), ("Push", "push")] {
-            let button = #"document.querySelector('[data-git-action="\#(action)"]')"#
+        for command in ["commit", "commit-and-push", "push"] {
+            let button = #"document.querySelector('[data-git-action="\#(command)"]')"#
             try await DashboardWebTestHarness.waitForJavaScript("\(button)?.disabled === false", in: webView)
             _ = try await webView.evaluateJavaScript("\(button).click()")
             try await DashboardWebTestHarness.waitForJavaScript(
@@ -254,8 +254,8 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
     func testPushCompletesWhenNativeMenuOpensItsDialog() async throws {
         let webView = try await fixture()
         _ = try await webView.evaluateJavaScript("window.allowPush = true; window.showCommitDialog = true")
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
-        _ = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=Push]').click()")
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
+        _ = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=push]').click()")
         try await DashboardWebTestHarness.waitForJavaScript(
             "window.confirmedAction === 'push' && !document.body.hasAttribute('data-dashboard-git-handoff')",
             in: webView)
@@ -267,7 +267,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         [...document.querySelectorAll('#header-actions .dashboard-git-toolbar button')].map(button => button.textContent)
         """) as? [String]
         XCTAssertEqual(labels, ["Commit", "Commit & push", "Push"])
-        _ = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=Commit]').click()")
+        _ = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=commit]').click()")
         try await DashboardWebTestHarness.waitForJavaScript("window.actions.length === 1", in: webView)
         let action = try await webView.evaluateJavaScript("window.actions[0]") as? [String]
         XCTAssertEqual(action, ["current", "/tmp/current", "Commit"])
@@ -293,8 +293,8 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
 
     func testDisabledPushNeverRunsAndMenuPlacementRestoresOnDestroy() async throws {
         let webView = try await fixture()
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
-        _ = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=Push]').click()")
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
+        _ = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=push]').click()")
         try await DashboardWebTestHarness.waitForJavaScript("!!document.querySelector('[data-dashboard-git-menu]')", in: webView)
         try await Task.sleep(for: .milliseconds(100))
         let count = try await webView.evaluateJavaScript("window.actions.length") as? Int
@@ -310,7 +310,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             let webView = try await fixture(noRemote: noRemote)
             _ = try await webView.evaluateJavaScript("""
             window.showCommitDialog = true;
-            document.querySelector('[data-git-action=Commit]').click();
+            document.querySelector('[data-git-action=commit]').click();
             """)
             try await DashboardWebTestHarness.waitForJavaScript(
                 "window.confirmedAction === 'commit' && !document.body.hasAttribute('data-dashboard-git-handoff')", in: webView)
@@ -327,7 +327,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         _ = try await webView.evaluateJavaScript("""
         window.showCommitDialog = true;
         window.disableCommitConfirmation = true;
-        document.querySelector('[data-git-action=Commit]').click();
+        document.querySelector('[data-git-action=commit]').click();
         """)
         try await DashboardWebTestHarness.waitForJavaScript("!!document.querySelector('[role=dialog]')", in: webView)
         try await Task.sleep(for: .milliseconds(150))
@@ -348,9 +348,9 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         _ = try await webView.evaluateJavaScript("""
         window.showCommitDialog = true;
         """)
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
         _ = try await webView.evaluateJavaScript("""
-        document.querySelector('[data-git-action="Commit & push"]').click();
+        document.querySelector('[data-git-action=commit-and-push]').click();
         """)
         try await DashboardWebTestHarness.waitForJavaScript(
             "window.confirmed === true", in: webView)
@@ -371,7 +371,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         _ = try await webView.evaluateJavaScript("""
         window.__codexDashboard.applyThreads((\(dirtyPayload)).threads);
         window.showCommitDialog = true;
-        document.querySelector('[data-git-action=Commit]').click();
+        document.querySelector('[data-git-action=commit]').click();
         """)
         try await DashboardWebTestHarness.waitForJavaScript(
             "window.confirmedAction === 'commit' && !document.body.hasAttribute('data-dashboard-git-handoff')", in: webView)
@@ -401,7 +401,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             .fixture(id: "current", checkoutPath: "/tmp/current", projectGitStatus: .clean),
         ])
         _ = try await webView.evaluateJavaScript("window.__codexDashboard.applyThreads((\(cleanPayload)).threads)")
-        let reason = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=Push]').title") as? String
+        let reason = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=push]').title") as? String
         XCTAssertEqual(reason, "No unpushed commits.")
     }
 
@@ -416,15 +416,15 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         let clean = try DashboardWebTestHarness.snapshotPayload(for: [
             .fixture(id: "current", checkoutPath: "/tmp/current", projectGitStatus: .clean),
         ])
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
         _ = try await webView.evaluateJavaScript("""
         window.showCommitDialog = true;
         window.__codexDashboard.applyThreads((\(dirty)).threads);
-        const push = document.querySelector('[data-git-action=Push]');
+        const push = document.querySelector('[data-git-action=push]');
         window.pushEnabled = false;
         new MutationObserver(() => { if (!push.disabled) window.pushEnabled = true; })
           .observe(push, { attributes: true, attributeFilter: ['disabled'] });
-        document.querySelector('[data-git-action="Commit & push"]').click();
+        document.querySelector('[data-git-action=commit-and-push]').click();
         """)
         try await DashboardWebTestHarness.waitForJavaScript(
             "window.confirmedAction === 'commit-and-push' && !document.body.hasAttribute('data-dashboard-git-handoff')", in: webView)
@@ -439,31 +439,31 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         window.confirmedAction = null;
         window.commitsAhead = 1;
         window.__codexDashboard.applyThreads((\(dirty)).threads);
-        document.querySelector('[data-git-action="Commit & push"]').click();
+        document.querySelector('[data-git-action=commit-and-push]').click();
         """)
         try await DashboardWebTestHarness.waitForJavaScript(
             "window.confirmedAction === 'commit-and-push' && !document.body.hasAttribute('data-dashboard-git-handoff')", in: webView)
         _ = try await webView.evaluateJavaScript("window.__codexDashboard.applyThreads((\(ahead)).threads)")
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
     }
 
     func testPushStaysDisabledDuringNativeWorkflowAndRecoversWithoutSnapshot() async throws {
         let webView = try await fixture()
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
         // An operation in another mounted summary must not block this repository.
         _ = try await webView.evaluateJavaScript("window.setWorkflowRunning('other-git', true)")
         try await Task.sleep(for: .milliseconds(150))
-        let available = try await webView.evaluateJavaScript("!document.querySelector('[data-git-action=Push]').disabled") as? Bool
+        let available = try await webView.evaluateJavaScript("!document.querySelector('[data-git-action=push]').disabled") as? Bool
         XCTAssertEqual(available, true)
 
         // Native pushes can start outside our toolbar, with the summary hidden.
         _ = try await webView.evaluateJavaScript("window.setWorkflowRunning('current-git', true)")
-        try await DashboardWebTestHarness.waitForJavaScript("document.querySelector('[data-git-action=Push]').disabled", in: webView)
+        try await DashboardWebTestHarness.waitForJavaScript("document.querySelector('[data-git-action=push]').disabled", in: webView)
         let blocked = try await webView.evaluateJavaScript("""
         (() => {
           const buttons = [...document.querySelectorAll('.dashboard-git-toolbar button')];
           buttons.forEach(button => button.click());
-          const push = buttons.find(button => button.dataset.gitAction === 'Push');
+          const push = buttons.find(button => button.dataset.gitAction === 'push');
           return buttons.every(button => button.disabled)
             && Number(getComputedStyle(push).opacity) === 0.4
             && push.title.includes('Git operation') && window.actions.length === 0;
@@ -473,14 +473,14 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
 
         // Failure/cancellation may leave unpushed commits and no new snapshot.
         _ = try await webView.evaluateJavaScript("window.setWorkflowRunning('current-git', false)")
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
-        let restored = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=Push]').title === 'Push'") as? Bool
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
+        let restored = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=push]').title === 'Push'") as? Bool
         XCTAssertEqual(restored, true)
     }
 
     func testWorkflowUsesMountedReactTreeInsteadOfStaleFiber() async throws {
         let webView = try await fixture()
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
         _ = try await webView.evaluateJavaScript("""
         (() => {
           const trigger = document.getElementById('current-git');
@@ -509,22 +509,22 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         })()
         """)
         try await DashboardWebTestHarness.waitForJavaScript(
-            "document.querySelector('[data-git-action=Push]').title.includes('Git operation')", in: webView)
+            "document.querySelector('[data-git-action=push]').title.includes('Git operation')", in: webView)
         _ = try await webView.evaluateJavaScript("window.finishWorkflow()")
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
     }
 
     func testNoRemoteDisablesBothPushShortcutsAndNativeMenuPush() async throws {
         let webView = try await fixture(noRemote: true)
         try await DashboardWebTestHarness.waitForJavaScript(
-            "document.querySelector('[data-git-action=Push]').title.includes('No Git remote')", in: webView)
+            "document.querySelector('[data-git-action=push]').title.includes('No Git remote')", in: webView)
         let disabled = try await webView.evaluateJavaScript("""
-        [document.querySelector('[data-git-action=Push]').disabled,
-          document.querySelector('[data-git-action="Commit & push"]').disabled,
-          !document.querySelector('[data-git-action=Commit]').disabled]
+        [document.querySelector('[data-git-action=push]').disabled,
+          document.querySelector('[data-git-action=commit-and-push]').disabled,
+          !document.querySelector('[data-git-action=commit]').disabled]
         """) as? [Bool]
         XCTAssertEqual(disabled, [true, true, true])
-        _ = try await webView.evaluateJavaScript("window.allowCommit = false; document.querySelector('[data-git-action=Commit]').click()")
+        _ = try await webView.evaluateJavaScript("window.allowCommit = false; document.querySelector('[data-git-action=commit]').click()")
         try await DashboardWebTestHarness.waitForJavaScript("!!document.querySelector('[data-dashboard-git-menu]')", in: webView)
         let blocked = try await webView.evaluateJavaScript("""
         (() => {
@@ -538,7 +538,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
 
     func testButtonsFollowRepositoryChangesAndUnpushedCommitsAcrossSnapshots() async throws {
         let webView = try await fixture()
-        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=Push]').disabled", in: webView)
+        try await DashboardWebTestHarness.waitForJavaScript("!document.querySelector('[data-git-action=push]').disabled", in: webView)
         let cases: [(ProjectGitStatus, [Bool])] = [
             (.clean, [true, true, true]),
             (.unavailable, [true, true, true]),
@@ -560,9 +560,9 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             XCTAssertEqual(actual, expected, "Unexpected availability for \(status)")
         }
         _ = try await webView.evaluateJavaScript("""
-        document.querySelector('[data-git-action=Commit]').click();
-        document.querySelector('[data-git-action=Push]').click();
-        document.querySelector('[data-git-action="Commit & push"]').click();
+        document.querySelector('[data-git-action=commit]').click();
+        document.querySelector('[data-git-action=push]').click();
+        document.querySelector('[data-git-action=commit-and-push]').click();
         """)
         let activations = try await webView.evaluateJavaScript("window.actions.length") as? Int
         XCTAssertEqual(activations, 0)
@@ -572,7 +572,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         let webView = try await fixture()
         _ = try await webView.evaluateJavaScript("""
         window.delayMenu = 200;
-        document.querySelector('[data-git-action=Commit]').click();
+        document.querySelector('[data-git-action=commit]').click();
         window.selected = 'other';
         document.querySelector('textarea').setAttribute('aria-expanded', 'false');
         """)

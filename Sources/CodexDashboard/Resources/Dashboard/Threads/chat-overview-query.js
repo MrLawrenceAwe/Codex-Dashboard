@@ -1,8 +1,8 @@
 const chatOverviewQuery = (() => {
-  const gitChangeLabels = {
-    uncommittedChanges: { status: 'Uncommitted', action: 'Commit' },
-    unpushedCommits: { status: 'Unpushed', action: 'Push' },
-    uncommittedChangesAndUnpushedCommits: { status: 'Uncommitted · Unpushed', action: 'Commit' },
+  const actionsByGitStatus = {
+    uncommittedChanges: 'commit',
+    unpushedCommits: 'push',
+    uncommittedChangesAndUnpushedCommits: 'commit',
   };
   function summarizeActivity(threads, isThreadUnread, hiddenChangeIndicatorPaths) {
     let runningCount = 0;
@@ -17,9 +17,10 @@ const chatOverviewQuery = (() => {
       const projectPath = thread.projectGroupPath;
       if (projectPath && !seenProjectPaths.has(projectPath)) {
         seenProjectPaths.add(projectPath);
-        const labels = gitChangeLabels[thread.projectGitStatus];
-        if (labels) {
-          changedProjects.set(projectPath, labels);
+        const status = thread.projectGitStatus;
+        const actionID = actionsByGitStatus[status];
+        if (actionID) {
+          changedProjects.set(projectPath, { status, actionID });
           if (!hiddenChangeIndicatorPaths.has(projectPath)) indicatedChangedProjectPaths.add(projectPath);
         }
       }

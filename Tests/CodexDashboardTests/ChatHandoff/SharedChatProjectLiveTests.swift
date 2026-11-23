@@ -17,7 +17,7 @@ final class SharedChatProjectLiveTests: XCTestCase {
             let target = try XCTUnwrap(targets.first)
             let script = """
             (() => {
-              window.__codexDashboard = {projectRequest: ({method, params}) => new Promise((resolve) => {
+              window.__codexDashboard = {requestAppServer: ({method, params}) => new Promise((resolve) => {
                 const id = 'disposable-sync-' + crypto.randomUUID();
                 const timer = setTimeout(() => finish({error: {message: 'Timed out'}}), 15000);
                 function finish(message) { clearTimeout(timer); window.removeEventListener('message', receive); resolve(JSON.stringify(message)); }

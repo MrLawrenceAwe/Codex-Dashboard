@@ -28,9 +28,9 @@ final class SharedProjectPresentationLiveTests: XCTestCase {
             let target = try XCTUnwrap(targets.first)
             _ = try await connection.client.evaluateBoolean("""
               (() => {
-                if (window.__codexDashboard?.projectRequest) return true;
+                if (window.__codexDashboard?.requestAppServer) return true;
                 window.__codexDashboard ??= {};
-                window.__codexDashboard.projectRequest = ({method, params}) => new Promise(resolve => {
+                window.__codexDashboard.requestAppServer = ({method, params}) => new Promise(resolve => {
                   const id = 'presentation-test-' + crypto.randomUUID();
                   const timer = setTimeout(() => finish({error: {message: 'Timed out'}}), 15000);
                   function finish(message) { clearTimeout(timer); window.removeEventListener('message', receive); resolve(JSON.stringify(message)); }

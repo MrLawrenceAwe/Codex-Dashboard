@@ -145,7 +145,7 @@ function createChatOverview({ catalog, projectGitActions }) {
     projectGitActionNotice = 'Preparing Git action…';
     renderChatOverview();
     try {
-      await projectGitActions.run(projectPath, gitChange.action, {
+      await projectGitActions.run(projectPath, gitChange.actionID, {
         isCurrent: () => !destroyed && pageState.isOpen()
           && currentThreads().some(thread => thread.projectGroupPath === projectPath),
         report(message, completed = false) {

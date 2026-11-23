@@ -625,12 +625,12 @@ const codexUIContracts = (() => {
     return menu?.getAttribute('role') === 'menu' && isVisible(menu) ? menu : null;
   }
 
-  function gitActionMenuItem(menu, action) {
+  function gitActionMenuItem(menu, label) {
     return [...menu.querySelectorAll('[role="menuitem"]')].find((item) => (
       isVisible(item)
         && !item.disabled
         && item.getAttribute('aria-disabled') !== 'true'
-        && item.textContent.trim() === action
+        && item.textContent.trim() === label
     )) || null;
   }
 

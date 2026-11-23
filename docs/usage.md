@@ -178,6 +178,8 @@ move it, or use the chevron to collapse it to a compact countdown. Its position
 and collapsed state stay in place during dashboard refreshes. The notice marks stale usage and
 waits for a usage update after the reset time instead of claiming allowance has
 returned. Use **Refresh usage** in the Accounts panel to check again.
+When Codex offers a banked reset, select **Use a banked reset** in the notice
+to open Codex’s confirmation.
 
 Refresh individual accounts or other saved accounts without switching. Background refreshes may require a
 manual Keychain approval. An account request that cannot reach Dashboard within
@@ -378,8 +380,6 @@ selected in that dialog. When it has no Git remote, **Commit and push** and **Pu
 are grayed out and blocked for mouse and keyboard input. **Commit** keeps its normal
 behaviour. Checks use Codex's local Git metadata and never contact a remote. Opening the
 modal requests a check immediately, without waiting for Dashboard's refresh cycle.
-Clicking **Commit** in **Changed projects** starts the check during navigation,
-so a completed result can disable push actions as soon as the dialog opens.
 Results from the last five seconds are applied immediately on reopening and
 rechecked in the background. Changes to remotes are also picked up while the
 dialog stays open.

@@ -20,7 +20,8 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
   const menuChanges = new Map();
   const combinedPushChecks = new Map();
   const commitChecks = new Map();
-  const actions = ['Commit', 'Commit & push', 'Push'];
+  const actionLabels = { commit: 'Commit', 'commit-and-push': 'Commit & push', push: 'Push' };
+  const actions = Object.keys(actionLabels);
 
   const sameContext = (a, b) => Boolean(a && b && a.threadID === b.threadID
     && a.path === b.path && a.hostID === b.hostID && a.projectID === b.projectID);
@@ -63,9 +64,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     projectStatuses.set(context.path, request);
     Promise.all([checkWorkingTree(context.path), checkBranchAhead(context.path)]).then(([changes, ahead]) => {
       if (destroyed || projectStatuses.get(context.path) !== request) return;
-      const status = changes === null || ahead === null ? null
-        : changes > 0 ? (ahead > 0 ? 'uncommittedChangesAndUnpushedCommits' : 'uncommittedChanges')
-          : (ahead > 0 ? 'unpushedCommits' : 'clean');
+      const status = gitStatus.fromCounts(changes, ahead);
       projectStatuses.set(context.path, { status, checkedAt: Date.now(), loading: false });
       sync();
     });
@@ -77,21 +76,12 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     return thread?.sharesGroupRepository ? thread.projectGitStatus : null;
   }
 
-  function hasUnpushedCommits(status) {
-    return status === 'unpushedCommits' || status === 'uncommittedChangesAndUnpushedCommits';
-  }
-
-  function hasUncommittedChanges(status) {
-    return status === 'uncommittedChanges' || status === 'uncommittedChangesAndUnpushedCommits';
-  }
-
   function reconcileOperation(context, checks, hasChanges, readCount, { clearOnSnapshot = true } = {}) {
     const check = checks.get(context.path);
     if (!check) return;
     const status = repositoryStatus(context);
     if (pending || context.workflowRunning) return;
-    if (['clean', 'uncommittedChanges', 'unpushedCommits', 'uncommittedChangesAndUnpushedCommits'].includes(status)
-      && !hasChanges(status)) {
+    if (gitStatus.isKnown(status) && !hasChanges(status)) {
       clearTimeout(check.timer);
       check.timer = undefined;
       if (clearOnSnapshot) checks.delete(context.path);
@@ -122,7 +112,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     if (!context.newChat && !context.menu && !context.openCommitDialog) return 'Codex is preparing Git actions for this chat.';
     const thread = findThread(context.threadID);
     if (thread?.gitActionsBlockedUntilCompletion) return 'Wait for a response to finish without interruption before committing or pushing these files.';
-    if (['Push', 'Commit & push'].includes(action)) {
+    if (action !== 'commit') {
       const remote = remoteState(context.path);
       if (remote !== true) return remote === false
         ? 'No Git remote is configured for this repository.' : 'Checking Git remotes…';
@@ -131,14 +121,13 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     // a pre-commit nothing-to-push hint. Native selection still checks enabled items.
     // Group status is valid only when this chat uses that same repository.
     const status = repositoryStatus(context);
-    if (!['clean', 'uncommittedChanges', 'unpushedCommits', 'uncommittedChangesAndUnpushedCommits'].includes(status)) {
+    if (!gitStatus.isKnown(status)) {
       return 'Repository status is not available yet.';
     }
-    const hasChanges = hasUncommittedChanges(status);
-    if (action === 'Push' && !hasUnpushedCommits(status)) return 'No unpushed commits.';
-    if (action === 'Push' && combinedPushChecks.has(context.path)) return 'Checking for unpushed commits…';
-    if (action !== 'Push' && !hasChanges) return 'No changes to commit.';
-    if (action !== 'Push' && commitChecks.has(context.path)) return 'Checking for uncommitted changes…';
+    if (action === 'push' && !gitStatus.hasUnpushedCommits(status)) return 'No unpushed commits.';
+    if (action === 'push' && combinedPushChecks.has(context.path)) return 'Checking for unpushed commits…';
+    if (action !== 'push' && !gitStatus.hasUncommittedChanges(status)) return 'No changes to commit.';
+    if (action !== 'push' && commitChecks.has(context.path)) return 'Checking for uncommitted changes…';
     return '';
   }
 
@@ -206,7 +195,6 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
   }
 
   async function selectDialogAction(context, operation, action) {
-    const command = { Commit: 'commit', 'Commit & push': 'commit-and-push', Push: 'push' }[action];
     const handoff = await domUtils.waitFor(() => {
       if (destroyed || pending !== operation
         || (!context.newChat && !isProjectChat(context.threadID))
@@ -215,14 +203,14 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       if (!dialog?.compatible || !dialog.local || dialog.threadID !== context.threadID
         || dialog.path !== context.path) return null;
       if (disabledReason(context, action)) return null;
-      const option = dialog.items.find(item => item.getAttribute('data-value') === command);
+      const option = dialog.items.find(item => item.getAttribute('data-value') === action);
       if (!option || option.getAttribute('aria-disabled') === 'true'
         || option.getAttribute('data-disabled') === 'true' || option.disabled) return null;
-      if (action !== 'Push') {
+      if (action !== 'push') {
         clearTimeout(commitChecks.get(context.path)?.timer);
         commitChecks.set(context.path, { running: false });
       }
-      if (action === 'Commit & push') {
+      if (action === 'commit-and-push') {
         clearTimeout(combinedPushChecks.get(context.path)?.timer);
         combinedPushChecks.set(context.path, { running: false });
       }
@@ -231,7 +219,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     }, { timeout: 5000, interval: 50 });
     if (handoff?.selected) {
       await domUtils.waitFor(() => destroyed || !handoff.selected.isConnected
-        || !handoff.selected.querySelector(`[cmdk-item][data-value="${command}"]`),
+        || !handoff.selected.querySelector(`[cmdk-item][data-value="${action}"]`),
       { timeout: 1000, interval: 16 });
     }
   }
@@ -261,7 +249,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     closeMenu();
     const operation = { context };
     pending = operation;
-    const nativeAction = action === 'Commit & push' ? 'Commit' : action;
+    const nativeMenuLabel = action === 'push' ? 'Push' : 'Commit';
     document.body.setAttribute('data-dashboard-git-handoff', '');
     sync();
     try {
@@ -286,7 +274,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
           || !sameContext(context, gitContext())) return { cancelled: true };
         const menu = codexUIContracts.gitActionsMenu(context.trigger);
         positionMenu();
-        return menu && codexUIContracts.gitActionMenuItem(menu, nativeAction);
+        return menu && codexUIContracts.gitActionMenuItem(menu, nativeMenuLabel);
       }, { timeout: 3000, interval: 50 });
       if (item?.cancelled) {
         closeMenu();
@@ -301,7 +289,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       }
       // Unavailable actions leave the native menu visible with its explanation.
       if (!item) {
-        toolbar.title = `${action} is unavailable. Check the Git menu.`;
+        toolbar.title = `${actionLabels[action]} is unavailable. Check the Git menu.`;
       }
     } catch (error) {
       closeMenu();
@@ -332,8 +320,8 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     }
     // A snapshot can miss the commit and then catch it before the push. Keep
     // requiring a fresh ahead count whenever a snapshot claims commits remain.
-    reconcileOperation(context, combinedPushChecks, hasUnpushedCommits, checkBranchAhead, { clearOnSnapshot: false });
-    reconcileOperation(context, commitChecks, hasUncommittedChanges, checkWorkingTree);
+    reconcileOperation(context, combinedPushChecks, gitStatus.hasUnpushedCommits, checkBranchAhead, { clearOnSnapshot: false });
+    reconcileOperation(context, commitChecks, gitStatus.hasUncommittedChanges, checkWorkingTree);
     if (!toolbar) {
       toolbar = document.createElement('div');
       toolbar.id = dashboardElements.elementIDs.gitToolbar;
@@ -343,9 +331,9 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       for (const action of actions) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = action;
+        button.textContent = actionLabels[action];
         button.dataset.gitAction = action;
-        button.title = action;
+        button.title = actionLabels[action];
         button.addEventListener('click', () => activate(action, button));
         toolbar.append(button);
       }
@@ -363,7 +351,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       const reason = disabledReason(context, button.dataset.gitAction);
       const disabled = Boolean(pending) || Boolean(reason);
       if (button.disabled !== disabled) button.disabled = disabled;
-      const title = reason || button.dataset.gitAction;
+      const title = reason || actionLabels[button.dataset.gitAction];
       if (button.title !== title) button.title = title;
     }
     positionMenu();

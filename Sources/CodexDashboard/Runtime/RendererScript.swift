@@ -88,12 +88,12 @@ enum RendererScript {
         "window.__codexDashboard?.applyReviewPageSnapshot?.(\(try encodeJSON(snapshot))) === true"
     }
 
-    static func reviewRequest(method: String, params: [String: Any]) throws -> String {
+    static func appServerRequest(method: String, params: [String: Any]) throws -> String {
         let request = try JSONSerialization.data(
             withJSONObject: ["method": method, "params": params],
             options: [.sortedKeys]
         )
-        return "window.__codexDashboard.reviewRequest(\(String(decoding: request, as: UTF8.self)))"
+        return "window.__codexDashboard?.requestAppServer?.(\(String(decoding: request, as: UTF8.self)))"
     }
 
     private static func encodeJSON(_ value: some Encodable) throws -> String {

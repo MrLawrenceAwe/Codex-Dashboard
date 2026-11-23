@@ -184,7 +184,7 @@ function createProjectGitActions({ requestRPC }) {
   }
 
   async function run(path, action, { isCurrent, report }) {
-    if (!path?.startsWith('/') || !['Commit', 'Commit & push', 'Push'].includes(action)) {
+    if (!path?.startsWith('/') || !['commit', 'commit-and-push', 'push'].includes(action)) {
       throw new Error('Select a local Git project and a supported Git action.');
     }
     if (operations.has(path)) throw new Error('Wait for the current Git operation to finish.');
@@ -194,11 +194,11 @@ function createProjectGitActions({ requestRPC }) {
     try {
       assertCurrent(operation);
       const initialBranch = await workerRequest(path, 'current-branch', { root: path });
-      if (action !== 'Commit') {
+      if (action !== 'commit') {
         const metadata = await workerRequest(path, 'git-context');
         if (!metadata.remotes?.length) throw new Error('No Git remote is configured for this repository.');
       }
-      if (action !== 'Push') {
+      if (action !== 'push') {
         const before = await workerRequest(path, 'commit-message-diff', { includeUnstaged: true });
         const summary = await workerRequest(path, 'review-summary', { source: 'uncommitted', includeUntrackedFiles: true });
         const context = [before.unifiedDiff, 'Changed files', ...(summary.files || []).map(file => file.path)].join('\n');
@@ -220,7 +220,7 @@ function createProjectGitActions({ requestRPC }) {
         if (result?.status !== 'success') throw new Error('Git did not confirm the commit.');
         committed = true;
       }
-      if (action !== 'Commit') {
+      if (action !== 'commit') {
         assertCurrent(operation);
         report('Pushing…');
         const branch = await workerRequest(path, 'upstream-branch', { root: path });
@@ -233,9 +233,9 @@ function createProjectGitActions({ requestRPC }) {
         const result = await workerRequest(path, 'push', params);
         if (result?.status !== 'success') throw new Error('Git did not confirm the push.');
       }
-      report(action === 'Commit' ? 'Committed.' : 'Pushed.', true);
+      report(action === 'commit' ? 'Committed.' : 'Pushed.', true);
     } catch (error) {
-      throw new Error((committed && action === 'Commit & push' ? 'Committed locally. Push did not complete. ' : '') + error.message);
+      throw new Error((committed && action === 'commit-and-push' ? 'Committed locally. Push did not complete. ' : '') + error.message);
     } finally {
       await releaseGeneration(operation);
       operations.delete(path);
@@ -247,13 +247,11 @@ function createProjectGitActions({ requestRPC }) {
       workerRequest(path, 'status-summary', { includeUntrackedFiles: true }),
       workerRequest(path, 'branch-ahead-count', { root: path }),
     ]);
-    const counts = [summary.stagedCount, summary.unstagedCount, summary.untrackedCount, ahead.commitsAhead];
-    if (!counts.every(count => Number.isInteger(count) && count >= 0)) {
+    const status = gitStatus.fromCounts(gitStatus.uncommittedCount(summary), gitStatus.unpushedCount(ahead));
+    if (status === null) {
       throw new Error('Git returned an incomplete repository status.');
     }
-    const dirty = summary.stagedCount + summary.unstagedCount + summary.untrackedCount > 0;
-    if (dirty) return ahead.commitsAhead > 0 ? 'uncommittedChangesAndUnpushedCommits' : 'uncommittedChanges';
-    return ahead.commitsAhead > 0 ? 'unpushedCommits' : 'clean';
+    return status;
   }
 
   function destroy() {

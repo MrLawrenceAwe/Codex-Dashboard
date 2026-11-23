@@ -171,7 +171,7 @@ private actor VerificationReportDevTools: DevToolsServing {
     func mainRendererTargets() async -> [DevToolsTarget] { [] }
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) async throws -> Bool { false }
     func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) async throws -> String? {
-        let prefix = "window.__codexDashboard.reviewRequest("
+        let prefix = "window.__codexDashboard?.requestAppServer?.("
         let request = try XCTUnwrap(JSONSerialization.jsonObject(
             with: Data(expression.dropFirst(prefix.count).dropLast().utf8)) as? [String: Any])
         let params = try XCTUnwrap(request["params"] as? [String: Any])

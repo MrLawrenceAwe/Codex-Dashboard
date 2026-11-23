@@ -136,7 +136,7 @@ private actor ReviewBridgeDevTools: DevToolsServing {
         return true
     }
     func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) -> String? {
-        let prefix = "window.__codexDashboard.reviewRequest("
+        let prefix = "window.__codexDashboard?.requestAppServer?.("
         if let unloadedThreadID, expression.hasPrefix(prefix) {
             let data = Data(expression.dropFirst(prefix.count).dropLast().utf8)
             let request = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

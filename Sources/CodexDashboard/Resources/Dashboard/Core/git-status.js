@@ -1,0 +1,26 @@
+const gitStatus = (() => {
+  const isCount = value => Number.isInteger(value) && value >= 0;
+  const changedAndUnpushed = 'uncommittedChangesAndUnpushedCommits';
+
+  function uncommittedCount(summary) {
+    if (summary?.type !== 'success') return null;
+    const counts = [summary.stagedCount, summary.unstagedCount, summary.untrackedCount];
+    return counts.every(isCount) ? counts.reduce((total, count) => total + count, 0) : null;
+  }
+
+  function unpushedCount(summary) {
+    return isCount(summary?.commitsAhead) ? summary.commitsAhead : null;
+  }
+
+  function fromCounts(uncommitted, unpushed) {
+    if (uncommitted === null || unpushed === null) return null;
+    if (uncommitted > 0) return unpushed > 0 ? changedAndUnpushed : 'uncommittedChanges';
+    return unpushed > 0 ? 'unpushedCommits' : 'clean';
+  }
+
+  const hasUncommittedChanges = status => status === 'uncommittedChanges' || status === changedAndUnpushed;
+  const hasUnpushedCommits = status => status === 'unpushedCommits' || status === changedAndUnpushed;
+  const isKnown = status => status === 'clean' || hasUncommittedChanges(status) || hasUnpushedCommits(status);
+
+  return { uncommittedCount, unpushedCount, fromCounts, hasUncommittedChanges, hasUnpushedCommits, isKnown };
+})();

@@ -1151,9 +1151,9 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
             window.dispatchEvent(new MessageEvent('message',{data:{type:'mcp-response',hostId:'remote',message:{id:request.request.id,result:{wrong:true}}}}));
             window.dispatchEvent(new MessageEvent('message',{data:{type:'mcp-response',hostId:'local',message:{id:request.request.id,result:{method:request.request.method,host:request.hostId}}}}));
           }};
-          const response = JSON.parse(await window.__codexDashboard.reviewRequest({method:'project/list',params:{limit:100}}));
-          const interrupted = JSON.parse(await window.__codexDashboard.reviewRequest({method:'turn/interrupt',params:{threadId:'thread',turnId:'turn'}}));
-          const rejected = JSON.parse(await window.__codexDashboard.reviewRequest({method:'thread/archive',params:{}}));
+          const response = JSON.parse(await window.__codexDashboard.requestAppServer({method:'project/list',params:{limit:100}}));
+          const interrupted = JSON.parse(await window.__codexDashboard.requestAppServer({method:'turn/interrupt',params:{threadId:'thread',turnId:'turn'}}));
+          const rejected = JSON.parse(await window.__codexDashboard.requestAppServer({method:'thread/archive',params:{}}));
           return [response.result.method,response.result.host,interrupted.result.method,!!rejected.error];
         })()
         """) as? [AnyHashable]
@@ -1166,7 +1166,7 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
         (async () => {
           let sent = 0;
           window.electronBridge = {sendMessageFromView: async () => {sent += 1;}};
-          const response = window.__codexDashboard.reviewRequest({method:'thread/start',params:{}});
+          const response = window.__codexDashboard.requestAppServer({method:'thread/start',params:{}});
           await Promise.resolve();
           window.__codexDashboard.destroy();
           return [sent,!!JSON.parse(await response).error,document.querySelector('[data-review-loop]') === null];

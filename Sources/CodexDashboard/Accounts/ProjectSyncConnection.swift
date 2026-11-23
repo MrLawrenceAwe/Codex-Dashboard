@@ -14,8 +14,7 @@ final class ProjectSyncConnection {
 
     func request(_ method: String, _ params: [String: Any]) async throws -> Data {
         guard let target = await client.mainRendererTargets().first else { throw DashboardError.rendererTimedOut }
-        let input = try JSONSerialization.data(withJSONObject: ["method": method, "params": params])
-        let script = "window.__codexDashboard?.projectRequest?.(\(String(decoding: input, as: UTF8.self))) ?? null"
+        let script = try RendererScript.appServerRequest(method: method, params: params)
         guard let response = try await client.evaluateString(script, in: target, timeout: .seconds(23)) else {
             throw DashboardError.synchronizationFailed("The project connection is not ready.")
         }
@@ -52,8 +51,8 @@ final class ProjectSyncConnection {
 
     func setPresentation(order: [String], pinned: [String], snapshot: [CodexProject], removing: Set<String> = []) async throws {
         let current = try await presentation(projects: snapshot)
-        let rawOrder = current.merging(localIDs: order, into: current.rawOrder, removing: removing)
-        let rawPinned = current.merging(localIDs: pinned, into: current.rawPinned, removing: removing)
+        let rawOrder = current.merging(appServerProjectIDs: order, into: current.rawOrder, removing: removing)
+        let rawPinned = current.merging(appServerProjectIDs: pinned, into: current.rawPinned, removing: removing)
         guard current.rawOrder != rawOrder || current.rawPinned != rawPinned else { return }
         let request: [String: [String]] = [
             "order": current.rawOrder == rawOrder ? [] : rawOrder,
@@ -81,12 +80,12 @@ final class ProjectSyncConnection {
     func refreshSidebar(snapshot: [CodexProject], removing: Set<String>) async throws {
         let presentation = try await presentation(projects: snapshot)
         let removedIDs = removing.reduce(into: removing.union(presentation.duplicateAliases)) {
-            $0.formUnion(presentation.inactiveAliasesByServer[$1] ?? [])
+            $0.formUnion(presentation.inactiveAliasesByAppServerProjectID[$1] ?? [])
         }
         let projects: [[String: Any]] = snapshot.compactMap { project in
-            let localID = presentation.legacyByServer[project.id] ?? project.id
+            let sidebarProjectID = presentation.sidebarProjectID(for: project.id)
             let folders = project.roots.map(\.path)
-            return ["id": localID, "name": project.name, "rootPaths": folders]
+            return ["id": sidebarProjectID, "name": project.name, "rootPaths": folders]
         }
         let deletions = removedIDs
         guard !projects.isEmpty || !deletions.isEmpty else { return }
@@ -177,7 +176,4 @@ final class ProjectSyncConnection {
             "roots": value.roots.map { ["path": $0.path] }, "metadata": metadata])
     }
     func delete(localID: String) async throws { _ = try await request("project/delete", ["projectId": localID]) }
-    func move(localID: String, before: String?) async throws {
-        _ = try await request("project/move", ["projectId": localID, "beforeProjectId": before as Any? ?? NSNull()])
-    }
 }

@@ -92,17 +92,11 @@ function createPushControls() {
   }
 
   function checkBranchAhead(path) {
-    return checkGitStatus('branch-ahead-count', { root: path }, value =>
-      Number.isInteger(value?.commitsAhead) && value.commitsAhead >= 0 ? value.commitsAhead : null);
+    return checkGitStatus('branch-ahead-count', { root: path }, gitStatus.unpushedCount);
   }
 
   function checkWorkingTree(path) {
-    return checkGitStatus('status-summary', { cwd: path, includeUntrackedFiles: true }, value => {
-      if (value?.type !== 'success'
-        || ![value.stagedCount, value.unstagedCount, value.untrackedCount].every(count =>
-          Number.isInteger(count) && count >= 0)) return null;
-      return value.stagedCount + value.unstagedCount + value.untrackedCount;
-    });
+    return checkGitStatus('status-summary', { cwd: path, includeUntrackedFiles: true }, gitStatus.uncommittedCount);
   }
 
   function requestRemote(path, hostConfig, dialogGeneration) {
