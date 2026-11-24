@@ -87,7 +87,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             <div id="composer"><textarea></textarea></div>
             <div hidden><button id="other-git" aria-label="Git actions"></button></div>
             <div hidden><button id="current-git" aria-label="Git actions" aria-controls="git-menu"></button></div>
-            <div hidden data-summary-panel-variant="summary"><button id="checkout-actions" aria-label="Actions"></button></div>
+            <div hidden data-summary-panel-variant="summary"><button id="checkout-item" data-slot="thread-summary-panel-item-trigger">Branch unavailable</button></div>
           </main>
           <script>
             window.selected = 'current';
@@ -209,7 +209,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                 child: { memoizedProps: { deferQueries: true }, child: { updateQueue: { lastEffect: effect } } },
                 return: scope
               };
-              document.getElementById('checkout-actions').__reactFiber$test = { return: summary };
+              document.getElementById('checkout-item').__reactFiber$test = { return: summary };
               git.remove();
               const observer = new MutationObserver(() => {
                 // Reuse the native commit-dialog fixture without exposing a Git menu trigger.

@@ -588,9 +588,11 @@ const codexUIContracts = (() => {
       const workflowRunning = containsMessage(menu.children, ['localConversation.gitActions.cancelWorkflow']);
       return { threadID: scope.conversationId, path: scope.target.root, hostID: scope.target.hostId, trigger, menu, workflowRunning };
     }
-    // The summary still registers the native Git command when Git-based diffs
-    // are disabled, but omits the Git menu from the checkout section.
-    for (const button of document.querySelectorAll('[data-summary-panel-variant] button[aria-label="Actions"]')) {
+    // The checkout row stays mounted when the summary defers its Git queries
+    // and omits the Git menu. Find the registered command from that row.
+    for (const button of document.querySelectorAll(
+      '[data-summary-panel-variant] button[data-slot="thread-summary-panel-item-trigger"]',
+    )) {
       const ancestors = [...parentFibers(button)];
       const scope = ancestors.map(fiber => fiber.memoizedProps)
         .find(props => isSelectedScope(props) && props.deferQueries === true);
