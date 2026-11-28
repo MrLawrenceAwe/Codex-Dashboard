@@ -93,22 +93,20 @@ final class AccountWindowDashboards {
                 writeStatus(profile: profile, state: "unavailable", detail: error.localizedDescription)
             }
         }
-        var endpoints: [(id: String, home: URL, port: @Sendable () -> Int)] = [
-            ("main", CodexConfiguration.codexDirectory, { CodexConfiguration.devToolsPort })
+        var endpoints: [ProjectSyncConnection.Endpoint] = [
+            .init(id: "main", home: CodexConfiguration.codexDirectory, port: CodexConfiguration.devToolsPort)
         ]
         for (id, entry) in entries where !id.managed && !entry.coordinator.isPerformingAction {
-            let port = entry.context.port
-            let replicaID = id.accountID.uuidString
-            let stateHome = entry.context.profile.codexHome
-            endpoints.append((replicaID, stateHome, { port.port }))
+            endpoints.append(.init(id: id.accountID.uuidString, home: entry.context.profile.codexHome,
+                                   port: entry.context.port.port))
         }
-        if endpoints.count > 1 { await projectSync?.synchronize(endpoints: endpoints) }
+        await projectSync?.synchronize(endpoints: endpoints)
         let managed = entries.filter { $0.key.managed && !$0.value.coordinator.isPerformingAction }
             .sorted { $0.key.accountID.uuidString < $1.key.accountID.uuidString }
         let managedHome = workspace.server.appendingPathComponent("owner")
         let managedEndpoints = managed.map { window in
-            ManagedProjectSidebarMirror.Endpoint(id: window.key.accountID.uuidString, home: managedHome,
-                                                 port: window.value.context.port.port)
+            ProjectSyncConnection.Endpoint(id: window.key.accountID.uuidString, home: managedHome,
+                                           port: window.value.context.port.port)
         }
         await managedSidebarMirror?.synchronize(endpoints: managedEndpoints)
         for (id, entry) in entries {

@@ -46,6 +46,14 @@ final class ChatHandoffServerTests: XCTestCase {
                 if (object["id"] as? Int) == id { return object }
             }
         }
+
+        func interrupt(threadID: String = "same", startResponse: [String: Any]) async throws {
+            let result = try XCTUnwrap(startResponse["result"] as? [String: Any])
+            let turn = try XCTUnwrap(result["turn"] as? [String: Any])
+            let turnID = try XCTUnwrap(turn["id"] as? String)
+            let response = try await call("turn/interrupt", ["threadId": threadID, "turnId": turnID])
+            XCTAssertNil(response["error"])
+        }
     }
 
     private func makeServer(readTimeout: Duration = .seconds(60)) throws -> ChatHandoffServer {
@@ -99,10 +107,10 @@ final class ChatHandoffServerTests: XCTestCase {
         XCTAssertNil(settings["error"])
         let write = try await b.call("config/batchWrite")
         XCTAssertNotNil(write["error"])
-        _ = try await a.call("turn/interrupt", ["threadId": "same", "turnId": "A"])
+        try await a.interrupt(startResponse: first)
         let second = try await b.call("turn/start", ["threadId": "same"])
         XCTAssertEqual((second["result"] as? [String: Any])?["account"] as? String, "B")
-        _ = try await b.call("turn/interrupt", ["threadId": "same", "turnId": "B"])
+        try await b.interrupt(startResponse: second)
         let aFile = windows[0].home.appendingPathComponent("auth.json")
         let originalA = try Data(contentsOf: aFile)
         try Data(contentsOf: windows[1].home.appendingPathComponent("auth.json")).write(to: aFile)
@@ -111,7 +119,7 @@ final class ChatHandoffServerTests: XCTestCase {
         try originalA.write(to: aFile)
         let third = try await a.call("turn/start", ["threadId": "same"])
         XCTAssertEqual((third["result"] as? [String: Any])?["account"] as? String, "A")
-        _ = try await a.call("turn/interrupt", ["threadId": "same", "turnId": "A"])
+        try await a.interrupt(startResponse: third)
         XCTAssertFalse(a.notifications.contains("account/updated"))
         XCTAssertFalse(b.notifications.contains("account/updated"))
 
@@ -127,10 +135,10 @@ final class ChatHandoffServerTests: XCTestCase {
         XCTAssertNil(initialized["error"])
         let switchedTurn = try await switched.call("turn/start", ["threadId": "same"])
         XCTAssertEqual((switchedTurn["result"] as? [String: Any])?["account"] as? String, "B")
-        _ = try await switched.call("turn/interrupt", ["threadId": "same", "turnId": "B"])
+        try await switched.interrupt(startResponse: switchedTurn)
         let separateTurn = try await b.call("turn/start", ["threadId": "same"])
         XCTAssertEqual((separateTurn["result"] as? [String: Any])?["account"] as? String, "B")
-        _ = try await b.call("turn/interrupt", ["threadId": "same", "turnId": "B"])
+        try await b.interrupt(startResponse: separateTurn)
         // A second broker cannot acquire the same history while its owner lives.
         let duplicate = ChatHandoffServer(configuration: server.configuration)
         do { _ = try await duplicate.start(); XCTFail("Two owners were admitted") } catch {}
@@ -167,7 +175,7 @@ final class ChatHandoffServerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: history.appendingPathComponent("writers").path))
         let firstTurn = try await a.call("turn/start", ["threadId": threadID])
         XCTAssertEqual((firstTurn["result"] as? [String: Any])?["account"] as? String, "A")
-        _ = try await a.call("turn/interrupt")
+        try await a.interrupt(threadID: threadID, startResponse: firstTurn)
         try await server.shutdown()
     }
 
@@ -189,8 +197,7 @@ final class ChatHandoffServerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: server.readyFile.path))
         let nextRead = try await b.call("thread/list")
         XCTAssertNil(nextRead["error"])
-        let interrupted = try await a.call("turn/interrupt")
-        XCTAssertNil(interrupted["error"])
+        try await a.interrupt(startResponse: turn)
         XCTAssertTrue(a.notifications.contains("turn/completed"))
         try await server.shutdown()
     }
@@ -204,7 +211,7 @@ final class ChatHandoffServerTests: XCTestCase {
         let other = Client(endpoints[1])
         defer { original.socket.cancel(); other.socket.cancel() }
         _ = try await original.call("initialize")
-        _ = try await original.call("turn/start", ["threadId": "same"])
+        let turn = try await original.call("turn/start", ["threadId": "same"])
         XCTAssertEqual(original.approvals, 1)
         original.socket.cancel(with: .goingAway, reason: nil)
 
@@ -231,7 +238,7 @@ final class ChatHandoffServerTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(reconnected.approvals, 1)
-        _ = try await reconnected.call("turn/interrupt")
+        try await reconnected.interrupt(startResponse: turn)
         try await server.shutdown()
         XCTAssertEqual(try String(contentsOf: history.appendingPathComponent("approvals"), encoding: .utf8), "A\n")
     }
@@ -369,7 +376,9 @@ final class ChatHandoffServerTests: XCTestCase {
         let busy = try await client.call("dashboard/status")["result"] as? [String: Any]
         XCTAssertEqual(busy?["healthy"] as? Bool, true)
         XCTAssertEqual(busy?["safeToStop"] as? Bool, false)
-        _ = try await client.call("dashboard/interrupt")
+        let interrupted = try await client.call("dashboard/interrupt")
+        XCTAssertNil(interrupted["error"])
+        XCTAssertEqual((interrupted["result"] as? [String: Any])?["stopped"] as? Bool, true)
         let idle = try await client.call("dashboard/status")["result"] as? [String: Any]
         XCTAssertEqual(idle?["safeToStop"] as? Bool, true)
     }
@@ -418,11 +427,16 @@ for line in sys.stdin:
   result={'data':[]}
  elif m=='turn/start':
   with (history/'writers').open('a') as f:f.write(account+'\n')
+  active_thread=r['params']['threadId']
   active=str(uuid.uuid4())
-  send({'method':'turn/started','params':{'turn':{'id':active}}})
-  send({'id':1,'method':'item/commandExecution/requestApproval','params':{'threadId':'same','turnId':active}})
+  send({'method':'turn/started','params':{'threadId':active_thread,'turn':{'id':active}}})
+  send({'id':1,'method':'item/commandExecution/requestApproval','params':{'threadId':active_thread,'turnId':active}})
   result={'turn':{'id':active},'account':account}
- elif m=='turn/interrupt': send({'method':'turn/completed','params':{'turn':{'id':active}}})
+ elif m=='turn/interrupt':
+  if r['params']!={'threadId':active_thread,'turnId':active}:
+   send({'id':i,'error':{'code':-32600,'message':'Expected active threadId and turnId'}})
+   continue
+  send({'method':'turn/completed','params':{'threadId':active_thread,'turn':{'id':active}}})
  if i is not None:send({'id':i,'result':result})
 """#
 }

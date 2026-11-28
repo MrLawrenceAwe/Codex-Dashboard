@@ -11,8 +11,10 @@ final class SharedProjectLiveTests: XCTestCase {
               let profileID = UUID(uuidString: rawID) else {
             throw XCTSkip("Opt in with CODEX_DASHBOARD_LIVE_PROJECT_SYNC=1 and CODEX_DASHBOARD_ACCOUNT_PORT.")
         }
-        let main = ProjectSyncConnection(id: "main-test", home: CodexConfiguration.codexDirectory, port: { CodexConfiguration.devToolsPort })
-        let other = ProjectSyncConnection(id: "other-test", home: AccountWindowProfile(accountID: profileID).codexHome, port: { port })
+        let main = ProjectSyncConnection(endpoint: .init(id: "main-test", home: CodexConfiguration.codexDirectory,
+                                                         port: CodexConfiguration.devToolsPort))
+        let other = ProjectSyncConnection(endpoint: .init(id: "other-test", home: AccountWindowProfile(accountID: profileID).codexHome,
+                                                          port: port))
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("Dashboard-project-sync-test-\(UUID())")
         try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: path) }

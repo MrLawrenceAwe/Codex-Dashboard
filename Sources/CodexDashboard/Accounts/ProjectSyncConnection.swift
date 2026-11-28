@@ -2,13 +2,19 @@ import Foundation
 
 @MainActor
 final class ProjectSyncConnection {
-    let id: String
+    struct Endpoint: Equatable {
+        let id: String
+        let home: URL
+        let port: Int
+    }
+
+    let endpoint: Endpoint
+    var id: String { endpoint.id }
     let client: DevToolsClient
-    let home: URL
-    init(id: String, home: URL, port: @escaping @Sendable () -> Int) {
-        self.id = id
-        self.home = home
-        client = DevToolsClient(portProvider: port)
+    init(endpoint: Endpoint) {
+        self.endpoint = endpoint
+        let port = endpoint.port
+        client = DevToolsClient(portProvider: { port })
     }
     func disconnect() async { await client.disconnect() }
 
@@ -124,7 +130,7 @@ final class ProjectSyncConnection {
               let state = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else {
             throw DashboardError.synchronizationFailed("Codex’s live project presentation is unavailable.")
         }
-        return ProjectListPresentation.read(state: state, projects: projects, hostID: ProjectListPresentation.hostID(home: home))
+        return ProjectListPresentation.read(state: state, projects: projects, hostID: ProjectListPresentation.hostID(home: endpoint.home))
     }
 
     private func useNativeProjectServices(input: Data, body: String) async throws {

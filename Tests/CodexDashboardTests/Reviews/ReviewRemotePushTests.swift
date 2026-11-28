@@ -75,7 +75,7 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertEqual(published, previous)
     }
 
-    func testPushPublishesReportedFixWithoutLaterCommits() async throws {
+    func testPushPublishesReportedFixWhenVerifiedTreeIsIdentical() async throws {
         let (checkout, remote) = try await fixture()
         let checkpoint = ReviewWorkspaceCheckpoint()
         let publisher = ReviewGitPublisher(workspaceCheckpoint: checkpoint)
@@ -88,6 +88,44 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertEqual(pushed, fix.revision)
         let local = try await checkpoint.workspace(at: checkout)
         XCTAssertEqual(local, current)
+    }
+
+    func testPushBlocksUnverifiedFixTreeAndAcceptsManuallyPublishedVerifiedHead() async throws {
+        let (checkout, remote) = try await fixture()
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        let remoteBefore = try await git(["rev-parse", "refs/heads/main"], at: remote)
+        let file = URL(fileURLWithPath: checkout).appendingPathComponent("behavior.txt")
+        let checkpoint = ReviewWorkspaceCheckpoint()
+        let publisher = ReviewGitPublisher(workspaceCheckpoint: checkpoint)
+        try Data("still broken\n".utf8).write(to: file)
+        _ = try await git(["add", "behavior.txt"], at: checkout)
+        _ = try await git(["commit", "-m", "Incomplete fix"], at: checkout)
+        let fix = try await checkpoint.workspace(at: checkout)
+        try Data("fixed\n".utf8).write(to: file)
+        _ = try await git(["commit", "-am", "Complete fix"], at: checkout)
+        let verified = try await checkpoint.workspace(at: checkout)
+
+        for alreadyPublished in [false, true] {
+            do {
+                _ = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: verified)
+                XCTFail("The reported fix does not contain the verified tree")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains("differs from the verified checkout"))
+            }
+            let published = try await git(["rev-parse", "refs/heads/main"], at: remote)
+            XCTAssertEqual(published, alreadyPublished ? fix.revision : remoteBefore)
+            if !alreadyPublished {
+                _ = try await git(["push", "origin", "\(fix.revision):refs/heads/main"], at: checkout)
+            }
+        }
+
+        _ = try await git(["push", "origin", "HEAD:refs/heads/main"], at: checkout)
+        let outcome = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: verified)
+        let published = try await git(["rev-parse", "refs/heads/main"], at: remote)
+        let contents = try await git(["show", "refs/heads/main:behavior.txt"], at: remote)
+        XCTAssertEqual(outcome, .published)
+        XCTAssertEqual(published, verified.revision)
+        XCTAssertEqual(contents, "fixed")
     }
 
     func testPushRecognizesFixAlreadyPublishedInLaterRemoteHistory() async throws {

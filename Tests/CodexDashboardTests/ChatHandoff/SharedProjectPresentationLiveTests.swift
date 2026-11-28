@@ -14,13 +14,10 @@ final class SharedProjectPresentationLiveTests: XCTestCase {
         // This profile deliberately disagrees with the live native presentation.
         try Data("{}".utf8).write(to: temporary.appendingPathComponent(".codex-global-state.json"))
         let mirror = ManagedProjectSidebarMirror()
-        var endpoints: [ManagedProjectSidebarMirror.Endpoint] = []
-        var connections: [ProjectSyncConnection] = []
-        for (index, port) in ports.enumerated() {
-            let id = "window-\(index)"
-            endpoints.append(.init(id: id, home: temporary, port: port))
-            connections.append(ProjectSyncConnection(id: id, home: temporary, port: { port }))
+        let endpoints = ports.enumerated().map { index, port in
+            ProjectSyncConnection.Endpoint(id: "window-\(index)", home: temporary, port: port)
         }
+        let connections = endpoints.map(ProjectSyncConnection.init(endpoint:))
         defer { Task { for connection in connections { await connection.disconnect() }; await mirror.disconnect() } }
         for connection in connections {
             let targets = await connection.client.mainRendererTargets()

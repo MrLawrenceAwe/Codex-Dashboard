@@ -17,13 +17,19 @@ final class SharedProjectSynchronizer {
         } else { catalog = SharedProjectCatalog() }
     }
 
-    func synchronize(endpoints: [(id: String, home: URL, port: @Sendable () -> Int)]) async {
+    func synchronize(endpoints: [ProjectSyncConnection.Endpoint]) async {
+        guard endpoints.count > 1 else {
+            await disconnect()
+            lastError = nil
+            return
+        }
         let live = Set(endpoints.map(\.id))
         for id in Array(connections.keys) where !live.contains(id) {
             if let removed = connections.removeValue(forKey: id) { await removed.disconnect() }
         }
-        for endpoint in endpoints where connections[endpoint.id] == nil {
-            connections[endpoint.id] = ProjectSyncConnection(id: endpoint.id, home: endpoint.home, port: endpoint.port)
+        for endpoint in endpoints where connections[endpoint.id]?.endpoint != endpoint {
+            if let previous = connections.removeValue(forKey: endpoint.id) { await previous.disconnect() }
+            connections[endpoint.id] = ProjectSyncConnection(endpoint: endpoint)
         }
         do {
             var snapshots: [String: [CodexProject]] = [:]
@@ -113,7 +119,8 @@ final class SharedProjectSynchronizer {
     }
 
     func disconnect() async {
-        for connection in connections.values { await connection.disconnect() }
+        let previous = connections.values
         connections.removeAll()
+        for connection in previous { await connection.disconnect() }
     }
 }

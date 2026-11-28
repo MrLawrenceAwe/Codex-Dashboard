@@ -53,6 +53,9 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         // Push only the verified commit to one branch, regardless of push.default,
         // followTags, mirror, or force settings. Git rejects non-fast-forward updates.
         do {
+            let verifiedCommit = expectedWorkspace.revision
+            let verifiedTree = try await tree(of: verifiedCommit, at: path)
+            let fixTree = commit == verifiedCommit ? verifiedTree : try await tree(of: commit, at: path)
             let fetchURL = try await remoteURLs(["remote", "get-url", "--", remote], at: path).first
             let pushURLs = try await remoteURLs(["remote", "get-url", "--push", "--all", "--", remote], at: path)
             guard !pushURLs.isEmpty else { throw ReviewLoopError("The remote has no push destination.") }
@@ -64,21 +67,22 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                 var revision = commit
                 if let remoteCommit = try await remoteRevision(destination, from: fetchTarget, at: path, checkActive: checkActive) {
                     if try await workspaceCheckpoint.isAncestor(commit, of: remoteCommit, at: path),
-                       try await hasVerifiedTree(remoteCommit, fix: commit, head: expectedWorkspace.revision, at: path) {
+                       try await tree(of: remoteCommit, at: path) == verifiedTree {
                         continue
                     }
                     if !(try await workspaceCheckpoint.isAncestor(remoteCommit, of: commit, at: path)) {
-                        guard try await workspaceCheckpoint.isAncestor(remoteCommit, of: expectedWorkspace.revision, at: path) else {
+                        guard try await workspaceCheckpoint.isAncestor(remoteCommit, of: verifiedCommit, at: path) else {
                             guard try await workspaceCheckpoint.workspace(at: path) == expectedWorkspace else {
                                 throw ReviewLoopError("The checkout changed during remote synchronization.")
                             }
                             try await mergeRemote(remoteCommit, at: path, checkActive: checkActive)
                             return .verificationRequired(try await workspaceCheckpoint.workspace(at: path))
                         }
-                        // The current HEAD has been reverified by the coordinator and includes
-                        // both histories. Publish it rather than retrying the pre-merge fix.
-                        revision = expectedWorkspace.revision
+                        revision = verifiedCommit
                     }
+                }
+                guard revision == verifiedCommit || fixTree == verifiedTree else {
+                    throw ReviewLoopError("The reported fix commit differs from the verified checkout. Review the later commits, push the verified HEAD if intended, then resume.")
                 }
                 updates.append((pushTarget, revision))
             }
@@ -108,15 +112,8 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         return .published
     }
 
-    private func hasVerifiedTree(_ remote: String, fix: String, head: String, at path: String) async throws -> Bool {
-        if remote == fix || remote == head { return true }
-        // A descendant can revert the fix. Skip only a tree we have already verified.
-        let remoteTree = try await ReviewGitCommand.output(["rev-parse", "\(remote)^{tree}"], at: path)
-        let fixTree = try await ReviewGitCommand.output(["rev-parse", "\(fix)^{tree}"], at: path)
-        if remoteTree == fixTree { return true }
-        guard head != fix else { return false }
-        let headTree = try await ReviewGitCommand.output(["rev-parse", "\(head)^{tree}"], at: path)
-        return remoteTree == headTree
+    private func tree(of revision: String, at path: String) async throws -> String {
+        try await ReviewGitCommand.output(["rev-parse", "\(revision)^{tree}"], at: path)
     }
 
     private func remoteURLs(_ arguments: [String], at path: String) async throws -> [String] {

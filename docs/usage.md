@@ -328,9 +328,11 @@ advanced and still contains the reported fix commit, the loop runs a read-only
 verification of the original findings in the same chat. It completes the round only
 when verification reports no remaining findings and HEAD is unchanged. A new HEAD
 requires a new verification. The result records both the original fix commit and
-the verified HEAD, which becomes the starting point for the next round. Remote push publishes only the reported
-fix commit, excluding later commits unless publishing the reverified HEAD is needed
-to preserve the remote history. Rewritten history, branch or checkout changes,
+the verified HEAD, which becomes the starting point for the next round. Remote push
+publishes the reported fix commit if its tree matches the verified HEAD. If the remote
+history requires publishing the reverified HEAD, Dashboard publishes it. Otherwise,
+when later commits change the verified tree, the loop pauses publication so you can
+inspect and push the verified HEAD yourself before resuming. Rewritten history, branch or checkout changes,
 uncommitted work, and changes after an all-withdrawn report still require attention.
 Resume retries a blocked checkpoint without repeating the completed fix task.
 

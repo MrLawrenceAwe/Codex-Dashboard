@@ -66,7 +66,8 @@ final class ChatHandoffServer {
     private var ownerCredential: Data?
     private var turnClient: UUID?
     private var turnWindow: Window?
-    private var runningThreadIDs: Set<String> = []
+    private var runningTurnThreads: [String: String] = [:]
+    private var interruptingForRecovery = false
     private var loadedThreads: [String: Bool] = [:] // Value indicates an ephemeral thread.
     private var newThreadRollouts: [String: String] = [:]
     private var initializeResult: [String: Any]?
@@ -244,8 +245,40 @@ final class ChatHandoffServer {
     private func finishTurnRouting() {
         turnClient = nil
         turnWindow = nil
-        runningThreadIDs.removeAll()
+        runningTurnThreads.removeAll()
         approvals.removeAll()
+    }
+
+    private func observeTurn(_ method: String, params: [String: Any], threadID: String?) {
+        policy.observe(method: method, params: params)
+        guard let turn = params["turn"] as? [String: Any], let turnID = turn["id"] as? String else { return }
+        if method == "turn/started", policy.runningTurns.contains(turnID), let threadID {
+            runningTurnThreads[turnID] = threadID
+        } else if method == "turn/completed" {
+            runningTurnThreads.removeValue(forKey: turnID)
+        }
+    }
+
+    private func interruptForRecovery() async throws {
+        guard !interruptingForRecovery else { throw ChatHandoffError.busy }
+        interruptingForRecovery = true
+        defer { interruptingForRecovery = false }
+
+        let deadline = SuspendingClock.now + .seconds(10)
+        var interrupted: Set<String> = []
+        while !policy.isIdle, SuspendingClock.now < deadline {
+            if let (turnID, threadID) = runningTurnThreads.first(where: { !interrupted.contains($0.key) }) {
+                interrupted.insert(turnID)
+                do {
+                    _ = try await call("turn/interrupt", params: ["threadId": threadID, "turnId": turnID], readOnly: true)
+                } catch where !policy.runningTurns.contains(turnID) {
+                    // The turn finished before the interrupt reached the writer.
+                }
+            } else {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        guard policy.isIdle else { throw ChatHandoffError.busy }
     }
 
     private func send(_ object: [String: Any], to id: UUID) {
@@ -281,12 +314,7 @@ final class ChatHandoffServer {
         }
         if method == "dashboard/interrupt" {
             do {
-                for threadID in Array(runningThreadIDs) {
-                    _ = try await call("turn/interrupt", params: ["threadId": threadID], readOnly: true)
-                }
-                let deadline = SuspendingClock.now + .seconds(10)
-                while !policy.isIdle, SuspendingClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
-                guard policy.isIdle else { throw ChatHandoffError.busy }
+                try await interruptForRecovery()
                 send(["id": requestID, "result": ["stopped": true]], to: id)
             } catch {
                 send(["id": requestID, "error": ["code": -32001, "message": error.localizedDescription]], to: id)
@@ -324,11 +352,10 @@ final class ChatHandoffServer {
             let startsTurn = method == "turn/start" || method == "review/start"
             if startsTurn || method == "thread/start" { _ = try credential(client.window) }
             if startsTurn {
-                guard forwarding == 0 else { throw ChatHandoffError.busy }
+                guard forwarding == 0, !interruptingForRecovery else { throw ChatHandoffError.busy }
                 try policy.beginTurn()
                 turnWindow = client.window
                 turnClient = id
-                if let threadID = params["threadId"] as? String { runningThreadIDs.insert(threadID) }
             } else if !policy.isIdle {
                 guard !policy.switching && (reads || method == "turn/interrupt" || (method == "turn/steer" && turnClient == id)) else { throw ChatHandoffError.busy }
             }
@@ -354,7 +381,10 @@ final class ChatHandoffServer {
             defer { forwarding -= 1 }
             if startsTurn { trace("turn.admitted window=" + client.window.id) }
             let result = try await call(method, params: params, readOnly: reads)
-            if startsTurn { policy.observe(method: "turn/started", params: result) }
+            if startsTurn {
+                let threadID = result["reviewThreadId"] as? String ?? params["threadId"] as? String
+                observeTurn("turn/started", params: result, threadID: threadID)
+            }
             if ["thread/resume", "thread/start"].contains(method), let thread = result["thread"] as? [String: Any], let threadID = thread["id"] as? String {
                 let ephemeral = thread["ephemeral"] as? Bool ?? (params["ephemeral"] as? Bool == true)
                 loadedThreads[threadID] = ephemeral
@@ -593,8 +623,7 @@ final class ChatHandoffServer {
                 }
                 if !method.hasSuffix("/delta") { trace("notification " + ChatHandoffDiagnostics.method(method)) }
                 let parameters = object["params"] as? [String: Any] ?? [:]
-                if method == "turn/started", let threadID = parameters["threadId"] as? String { runningThreadIDs.insert(threadID) }
-                policy.observe(method: method, params: parameters)
+                observeTurn(method, params: parameters, threadID: parameters["threadId"] as? String)
                 if method == "turn/completed", policy.isIdle { finishTurnRouting() }
                 // Restarting the private writer changes its global account, but
                 // never changes a desktop client's sign-in. Forwarding this
