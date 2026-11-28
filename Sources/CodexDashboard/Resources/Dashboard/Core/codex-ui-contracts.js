@@ -549,16 +549,15 @@ const codexUIContracts = (() => {
       return [...document.querySelectorAll('[data-app-shell-header-slot="end"] [data-app-shell-header-slot-content]')]
         .find(element => isVisible(element) && !element.closest('[aria-hidden="true"], [inert]')) || null;
     }
-    const buttons = document.querySelectorAll(
-      'button[aria-label="Toggle summary"], button[aria-label="Toggle pinned summary"]',
-    );
+    const buttons = document.querySelectorAll('button[data-thread-summary-panel-toggle]');
     for (const button of buttons) {
       const header = button.closest(chatHeaderSelector);
       if (!header || !isVisible(button) || button.closest('[aria-hidden="true"], [inert]')) continue;
       const slot = button.closest('[data-app-shell-header-slot-content]');
       if (slot && header.contains(slot)) return slot;
-      const focusArea = button.closest('[data-app-shell-focus-area]');
-      return focusArea && header.contains(focusArea) ? focusArea.parentElement : button.parentElement;
+      const controlGroup = button.closest('[data-control-group]');
+      return controlGroup && controlGroup !== header && header.contains(controlGroup)
+        ? controlGroup.parentElement : button.parentElement;
     }
     return null;
   }

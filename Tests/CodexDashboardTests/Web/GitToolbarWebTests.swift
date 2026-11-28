@@ -28,6 +28,8 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         [...document.querySelectorAll('#header-actions .dashboard-git-toolbar button')].map(button => button.textContent)
         """) as? [String]
         XCTAssertEqual(labels, ["Commit", "Commit & push", "Push"])
+        let compatibility = try await webView.evaluateJavaScript("window.__codexDashboard.readGitToolbar()") as? String
+        XCTAssertEqual(compatibility, "compatible")
     }
 
     func testLegacyFolderGroupedChatShowsGitActionsWithoutExplicitProjectID() async throws {
@@ -82,7 +84,8 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
           <aside><nav><div class="sidebar-item"><button>New chat</button></div></nav></aside>
           <main>
             <div data-app-shell-header-toolbar><div>Chat title</div><div id="header-actions">
-              <div data-app-shell-focus-area="main"><button aria-label="\(pinnedSummary ? "Toggle pinned summary" : "Toggle summary")">…</button></div>
+              <div data-control-group><button data-thread-summary-panel-toggle="true"
+                aria-label="Summary" aria-pressed="\(pinnedSummary)">…</button></div>
             </div></div>
             <div id="composer"><textarea></textarea></div>
             <div hidden><button id="other-git" aria-label="Git actions"></button></div>
@@ -276,7 +279,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
           const old = document.getElementById('header-actions');
           const next = document.createElement('div'); next.id = 'header-actions';
           next.setAttribute('data-app-shell-header-slot-content', 'end');
-          next.innerHTML = '<div><button aria-label="Toggle summary">…</button></div>';
+          next.innerHTML = '<div data-control-group><button data-thread-summary-panel-toggle="true" aria-label="Summary">…</button></div>';
           const slot = document.createElement('div');
           slot.setAttribute('data-app-shell-header-slot', 'end');
           slot.append(next);
