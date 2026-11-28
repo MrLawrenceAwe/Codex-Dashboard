@@ -54,13 +54,7 @@ enum CodexDashboardMain {
             do {
                 let configuration = try JSONDecoder().decode(ChatHandoffServer.Configuration.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
                 let server = ChatHandoffServer(configuration: configuration)
-                let endpoints = try await server.start()
-                let data = try JSONEncoder().encode(endpoints)
-                for name in ["connections.json", "ready.json"] {
-                    let file = configuration.root.appendingPathComponent(name)
-                    try data.write(to: file, options: .atomic)
-                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-                }
+                try await server.start()
                 server.handleTermination()
                 while true { try await Task.sleep(for: .seconds(60)) }
             } catch {

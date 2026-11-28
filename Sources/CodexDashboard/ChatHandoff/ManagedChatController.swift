@@ -17,9 +17,9 @@ final class ManagedChatController {
         let lease = try await ManagedChatLease.acquire(workspace.root)
         defer { withExtendedLifetime(lease) {} }
         await accounts.refreshState()
-        guard !accounts.savedAccounts.isEmpty else { throw ManagedChatError.noAccounts }
-        try await ensureServer(accounts: accounts)
-        for account in accounts.savedAccounts { try await openPreparedWindow(account.id) }
+        let saved = accounts.savedAccounts
+        try await ensureServer(for: saved, accounts: accounts)
+        for account in saved { try await openPreparedWindow(account.id) }
     }
 
     func open(_ accountID: UUID, accounts: AccountCoordinator) async throws {
@@ -29,7 +29,10 @@ final class ManagedChatController {
         let lease = try await ManagedChatLease.acquire(workspace.root)
         defer { withExtendedLifetime(lease) {} }
         await accounts.refreshState()
-        try await ensureServer(accounts: accounts)
+        guard let account = accounts.savedAccounts.first(where: { $0.id == accountID }) else {
+            throw CodexAccountError.accountNotFound
+        }
+        try await ensureServer(for: [account], accounts: accounts)
         try await openPreparedWindow(accountID)
     }
 
@@ -65,8 +68,9 @@ final class ManagedChatController {
             for _ in 0..<150 where workspace.ownerPID != nil { try await Task.sleep(for: .milliseconds(100)) }
             guard workspace.ownerPID == nil else { throw ManagedChatError.ownership }
         }
-        try await ensureServer(accounts: accounts)
-        for id in openIDs { try await openPreparedWindow(id) }
+        let saved = accounts.savedAccounts
+        try await ensureServer(for: saved, accounts: accounts)
+        for id in openIDs where saved.contains(where: { $0.id == id }) { try await openPreparedWindow(id) }
     }
 
     private func control() throws -> ManagedChatRPC {
@@ -74,11 +78,20 @@ final class ManagedChatController {
         return ManagedChatRPC(endpoint: endpoint)
     }
 
-    private func ensureServer(accounts: AccountCoordinator) async throws {
+    private func ensureServer(for saved: [SavedAccount], accounts: AccountCoordinator) async throws {
+        guard !saved.isEmpty else { throw ManagedChatError.noAccounts }
         if workspace.brokerPID != nil {
-            let data = try await control().request("dashboard/status")
+            let rpc = try control()
+            let data = try await rpc.request("dashboard/status")
             struct Status: Decodable { struct Value: Decodable { let healthy: Bool }; let result: Value }
             guard try JSONDecoder().decode(Status.self, from: data).result.healthy else { throw ManagedChatError.needsRecovery }
+            let registeredIDs = Set(try workspace.endpoints(ready: true).map(\.id))
+            for account in saved where !registeredIDs.contains(account.id.uuidString.lowercased()) {
+                let identity = try await prepareProfile(for: account, accounts: accounts)
+                _ = try await rpc.request("dashboard/register-window", params: [
+                    "accountId": account.id.uuidString, "accountIdentifier": identity,
+                ])
+            }
             try await seedProjects()
             return
         }
@@ -93,15 +106,11 @@ final class ManagedChatController {
             try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }
         var windows: [ChatHandoffServer.Window] = []
-        for account in accounts.savedAccounts {
-            guard let identity = account.codexAccountID else { continue }
-            let profile = workspace.profile(account.id)
-            let credential = profile.isInitialized ? nil : try await accounts.credentialForSeparateWindow(account.id)
-            try profile.prepare(credential: credential, expectedAccountID: identity)
-            windows.append(.init(id: account.id.uuidString.lowercased(), home: profile.codexHome,
+        for account in saved {
+            let identity = try await prepareProfile(for: account, accounts: accounts)
+            windows.append(.init(id: account.id.uuidString.lowercased(), home: workspace.profile(account.id).codexHome,
                                  accountIdentifier: identity, token: UUID().uuidString))
         }
-        guard !windows.isEmpty else { throw ManagedChatError.noAccounts }
         let configuration = ChatHandoffServer.Configuration(root: workspace.server, historyHome: workspace.history,
                                                             executable: CodexConfiguration.codexExecutableURL, windows: windows)
         try JSONEncoder().encode(configuration).write(to: workspace.configuration, options: .atomic)
@@ -130,6 +139,14 @@ final class ManagedChatController {
         // The child owns the lock and its PID file. Leave uncertain work in place
         // for explicit recovery rather than spawning another writer.
         throw ManagedChatError.startup
+    }
+
+    private func prepareProfile(for account: SavedAccount, accounts: AccountCoordinator) async throws -> String {
+        guard let identity = account.codexAccountID else { throw CodexAccountError.accountIdentityUnavailable }
+        let profile = workspace.profile(account.id)
+        let credential = profile.isInitialized ? nil : try await accounts.credentialForSeparateWindow(account.id)
+        try profile.prepare(credential: credential, expectedAccountID: identity)
+        return identity
     }
 
     private func seedProjects() async throws {

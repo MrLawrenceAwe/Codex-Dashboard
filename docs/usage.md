@@ -108,7 +108,8 @@ the list. Do not commit, export, or manually copy `~/.codex/auth.json`.
 Choose **Open shared chat window** on a saved account or **Shared Chat Windows →
 Open shared account windows** in the Dashboard menu bar. Each managed window
 uses its selected account. Managed windows share an isolated chat history and
-run one turn at a time.
+run one turn at a time. Opening a shared window for a newly saved account adds
+it to the running broker without interrupting other windows.
 
 Use **Recover shared windows** to restart the managed connection and reopen its
 windows when it is safe to stop. If a turn must be interrupted, use **Stop
@@ -329,8 +330,10 @@ verification of the original findings in the same chat. It completes the round o
 when verification reports no remaining findings and HEAD is unchanged. A new HEAD
 requires a new verification. The result records both the original fix commit and
 the verified HEAD, which becomes the starting point for the next round. Remote push
-publishes the reported fix commit if its tree matches the verified HEAD. If the remote
-history requires publishing the reverified HEAD, Dashboard publishes it. Otherwise,
+publishes the reported fix commit if its tree matches the verified HEAD and the
+destination can accept it. If a destination requires the reverified HEAD and its
+tree differs from the reported fix, Dashboard uses the reverified HEAD for every
+destination that still needs an update. For unrelated later changes,
 when later commits change the verified tree, the loop pauses publication so you can
 inspect and push the verified HEAD yourself before resuming. Rewritten history, branch or checkout changes,
 uncommitted work, and changes after an all-withdrawn report still require attention.

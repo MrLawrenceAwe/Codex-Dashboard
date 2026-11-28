@@ -49,7 +49,8 @@ final class ChatHandoffServer {
     }
     let configuration: Configuration
     private let readTimeout: Duration
-    private var listeners: [NWListener] = []
+    private var registrations: [(window: Window, listener: NWListener, endpoint: Endpoint)] = []
+    private var registeringWindow = false
     private var clients: [UUID: Client] = [:]
     private var initializedClients: Set<UUID> = []
     private var owner: Process?
@@ -85,6 +86,7 @@ final class ChatHandoffServer {
     var ownerHome: URL { configuration.root.appendingPathComponent("owner") }
     var readyFile: URL { configuration.root.appendingPathComponent("ready.json") }
 
+    @discardableResult
     func start() async throws -> [Endpoint] {
         let native = FileSystemPath.canonicalPath(CodexConfiguration.codexDirectory.path)
         let isolatedPaths = [configuration.root, configuration.historyHome,
@@ -128,48 +130,103 @@ final class ChatHandoffServer {
             guard let first = configuration.windows.first else { throw ChatHandoffError.identity }
             trace("startup.initialize")
             try await select(first)
-            var endpoints: [Endpoint] = []
             for window in configuration.windows {
-                let options = NWProtocolWebSocket.Options()
-                options.autoReplyPing = true
-                // Each window has a private loopback endpoint and bearer credential.
-                options.setClientRequestHandler(.main) { _, headers in
-                    let expected = "Basic " + Data("dashboard:\(window.token)".utf8).base64EncodedString()
-                    let authenticated = headers.contains { $0.name.lowercased() == "authorization" && $0.value == expected }
-                    return .init(status: authenticated ? .accept : .reject, subprotocol: nil)
-                }
-                let parameters = NWParameters.tcp
-                parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-                parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
-                let listener = try NWListener(using: parameters)
-                listener.newConnectionHandler = { [weak self] connection in
-                    Task { @MainActor in self?.accept(connection, window: window) }
-                }
-                let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
-                    let completion = ListenerCompletion(continuation)
-                    listener.stateUpdateHandler = { state in
-                        Task { @MainActor in
-                            switch state {
-                            case .ready:
-                                guard let continuation = completion.take() else { return }
-                                continuation.resume(returning: listener.port!.rawValue)
-                            case .failed(let error): completion.take()?.resume(throwing: error)
-                            default: break
-                            }
-                        }
-                    }
-                    listener.start(queue: .main)
-                }
-                listeners.append(listener)
-                // Store endpoint URLs only in the private activation file; never log them.
-                endpoints.append(Endpoint(id: window.id, url: "ws://dashboard:\(window.token)@127.0.0.1:\(port)",
-                                          supportsAccountSwitch: window.id == "main"))
+                let (listener, endpoint) = try await listen(for: window)
+                registrations.append((window, listener, endpoint))
             }
+            let endpoints = registrations.map(\.endpoint)
+            guard !failed else { throw ChatHandoffError.disconnected }
+            try writeEndpoints(endpoints, to: configuration.root.appendingPathComponent("connections.json"))
+            try writeEndpoints(endpoints, to: readyFile)
             trace("startup.ready")
             return endpoints
         } catch {
             trace("startup.failed")
             try? await shutdown()
+            throw error
+        }
+    }
+
+    private func listen(for window: Window) async throws -> (NWListener, Endpoint) {
+        let options = NWProtocolWebSocket.Options()
+        options.autoReplyPing = true
+        // Each window has a private loopback endpoint and bearer credential.
+        options.setClientRequestHandler(.main) { _, headers in
+            let expected = "Basic " + Data("dashboard:\(window.token)".utf8).base64EncodedString()
+            let authenticated = headers.contains { $0.name.lowercased() == "authorization" && $0.value == expected }
+            return .init(status: authenticated ? .accept : .reject, subprotocol: nil)
+        }
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
+        let listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            Task { @MainActor in self?.accept(connection, window: window) }
+        }
+        do {
+            let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+                let completion = ListenerCompletion(continuation)
+                listener.stateUpdateHandler = { [weak listener] state in
+                    Task { @MainActor in
+                        switch state {
+                        case .ready:
+                            guard let continuation = completion.take() else { return }
+                            if let port = listener?.port { continuation.resume(returning: port.rawValue) }
+                            else { continuation.resume(throwing: ChatHandoffError.disconnected) }
+                        case .failed(let error): completion.take()?.resume(throwing: error)
+                        case .cancelled: completion.take()?.resume(throwing: ChatHandoffError.disconnected)
+                        default: break
+                        }
+                    }
+                }
+                listener.start(queue: .main)
+            }
+            return (listener, Endpoint(id: window.id, url: "ws://dashboard:\(window.token)@127.0.0.1:\(port)",
+                                       supportsAccountSwitch: window.id == "main"))
+        } catch {
+            listener.cancel()
+            throw error
+        }
+    }
+
+    private func writeEndpoints(_ endpoints: [Endpoint], to file: URL) throws {
+        // Endpoint URLs contain bearer credentials. They stay in the private workspace.
+        let temporary = file.deletingLastPathComponent().appendingPathComponent(".endpoints-\(UUID()).tmp")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try JSONEncoder().encode(endpoints).write(to: temporary)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
+        guard Darwin.rename(temporary.path, file.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+
+    private func registerWindow(accountID: UUID, identity: String) async throws {
+        guard !registeringWindow else { throw ChatHandoffError.busy }
+        let id = accountID.uuidString.lowercased()
+        if let existing = registrations.first(where: { $0.window.id == id }) {
+            guard existing.window.accountIdentifier == identity else { throw ChatHandoffError.identity }
+            return
+        }
+        let workspace = ManagedChatWorkspace(root: FileSystemPath.canonicalURL(configuration.root.deletingLastPathComponent().path))
+        let home = workspace.profile(accountID).codexHome
+        let auth = home.appendingPathComponent("auth.json")
+        guard FileSystemPath.canonicalPath(auth.path) == auth.standardizedFileURL.path,
+              try FileManager.default.attributesOfItem(atPath: auth.path)[.type] as? FileAttributeType == .typeRegular else {
+            throw ChatHandoffError.identity
+        }
+        let window = Window(id: id, home: home, accountIdentifier: identity, token: UUID().uuidString)
+        _ = try credential(window)
+        registeringWindow = true
+        defer { registeringWindow = false }
+
+        let (listener, endpoint) = try await listen(for: window)
+        do {
+            guard !failed, !shuttingDown else { throw ChatHandoffError.disconnected }
+            // Recovery retains the original control endpoint in connections.json.
+            try writeEndpoints(registrations.map(\.endpoint) + [endpoint], to: readyFile)
+            registrations.append((window, listener, endpoint))
+        } catch {
+            listener.cancel()
             throw error
         }
     }
@@ -199,7 +256,7 @@ final class ChatHandoffServer {
         guard window.id == "main",
               let data = try? Data(contentsOf: window.home.appendingPathComponent("auth.json")),
               let identity = AccountIdentityDecoder.identity(in: data),
-              configuration.windows.contains(where: { $0.accountIdentifier == identity.identifier }) else { return window }
+              registrations.contains(where: { $0.window.accountIdentifier == identity.identifier }) else { return window }
         return Window(id: window.id, home: window.home, accountIdentifier: identity.identifier, token: window.token)
     }
 
@@ -325,6 +382,16 @@ final class ChatHandoffServer {
         do {
             guard !failed, !shuttingDown else { throw ChatHandoffError.disconnected }
             var params = request["params"] as? [String: Any] ?? [:]
+            if method == "dashboard/register-window" {
+                guard client.window.id == configuration.windows.first?.id,
+                      let accountID = (params["accountId"] as? String).flatMap(UUID.init(uuidString:)),
+                      let identity = params["accountIdentifier"] as? String, !identity.isEmpty else {
+                    throw ChatHandoffError.identity
+                }
+                try await registerWindow(accountID: accountID, identity: identity)
+                send(["id": requestID, "result": [:]], to: id)
+                return
+            }
             if method == "initialize" {
                 _ = try credential(client.window)
                 if initializeResult == nil { try await waitForTransition() }
@@ -660,7 +727,8 @@ final class ChatHandoffServer {
         do { try await stopOwner() }
         catch { shuttingDown = false; throw error }
         try? FileManager.default.removeItem(at: readyFile)
-        for listener in listeners { listener.cancel() }
+        for registration in registrations { registration.listener.cancel() }
+        registrations.removeAll()
         for client in clients.values { client.connection.cancel() }
         clients.removeAll()
         initializedClients.removeAll()

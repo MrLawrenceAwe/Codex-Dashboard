@@ -60,6 +60,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             let pushURLs = try await remoteURLs(["remote", "get-url", "--push", "--all", "--", remote], at: path)
             guard !pushURLs.isEmpty else { throw ReviewLoopError("The remote has no push destination.") }
             var updates: [(target: String, revision: String)] = []
+            var remoteRequiresVerifiedHead = false
             for url in pushURLs {
                 try await checkActive()
                 let fetchTarget = url == fetchURL ? remote : url
@@ -68,6 +69,11 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                 if let remoteCommit = try await remoteRevision(destination, from: fetchTarget, at: path, checkActive: checkActive) {
                     if try await workspaceCheckpoint.isAncestor(commit, of: remoteCommit, at: path),
                        try await tree(of: remoteCommit, at: path) == verifiedTree {
+                        // A previous attempt may already have updated this destination.
+                        if fixTree != verifiedTree,
+                           try await workspaceCheckpoint.isAncestor(verifiedCommit, of: remoteCommit, at: path) {
+                            remoteRequiresVerifiedHead = true
+                        }
                         continue
                     }
                     if !(try await workspaceCheckpoint.isAncestor(remoteCommit, of: commit, at: path)) {
@@ -78,21 +84,23 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                             try await mergeRemote(remoteCommit, at: path, checkActive: checkActive)
                             return .verificationRequired(try await workspaceCheckpoint.workspace(at: path))
                         }
+                        remoteRequiresVerifiedHead = true
                         revision = verifiedCommit
                     }
                 }
-                guard revision == verifiedCommit || fixTree == verifiedTree else {
-                    throw ReviewLoopError("The reported fix commit differs from the verified checkout. Review the later commits, push the verified HEAD if intended, then resume.")
-                }
                 updates.append((pushTarget, revision))
+            }
+            if !updates.isEmpty, fixTree != verifiedTree, !remoteRequiresVerifiedHead {
+                throw ReviewLoopError("The reported fix commit differs from the verified checkout. Review the later commits, push the verified HEAD if intended, then resume.")
             }
             for update in updates {
                 guard try await workspaceCheckpoint.workspace(at: path) == expectedWorkspace else {
                     throw ReviewLoopError("The checkout changed during remote synchronization.")
                 }
+                let revision = fixTree == verifiedTree ? update.revision : verifiedCommit
                 let result = try await runMutation(
                     ["push", "--no-force", "--no-mirror", "--no-follow-tags", "--recurse-submodules=no",
-                     "--", update.target, update.revision + ":" + destination],
+                     "--", update.target, revision + ":" + destination],
                     at: path, timeout: 60, checkActive: checkActive)
                 guard result.terminationStatus == 0 else {
                     throw ReviewLoopError(String(decoding: result.standardError, as: UTF8.self)

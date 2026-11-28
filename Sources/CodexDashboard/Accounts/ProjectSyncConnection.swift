@@ -10,11 +10,11 @@ final class ProjectSyncConnection {
 
     let endpoint: Endpoint
     var id: String { endpoint.id }
-    let client: DevToolsClient
-    init(endpoint: Endpoint) {
+    let client: any DevToolsServing
+    init(endpoint: Endpoint, client: (any DevToolsServing)? = nil) {
         self.endpoint = endpoint
         let port = endpoint.port
-        client = DevToolsClient(portProvider: { port })
+        self.client = client ?? DevToolsClient(portProvider: { port })
     }
     func disconnect() async { await client.disconnect() }
 
@@ -32,6 +32,10 @@ final class ProjectSyncConnection {
     }
 
     func snapshot() async throws -> [CodexProject] {
+        try await snapshotWithPresentation().projects
+    }
+
+    func snapshotWithPresentation() async throws -> (projects: [CodexProject], presentation: ProjectListPresentation) {
         struct Page: Decodable {
             struct Result: Decodable { let data: [CodexProject]; let nextCursor: String? }
             let result: Result
@@ -48,32 +52,51 @@ final class ProjectSyncConnection {
         let presentation = try await presentation(projects: local)
         let byID = Dictionary(uniqueKeysWithValues: local.map { ($0.id, $0) })
         let known = Set(presentation.orderedAppServerProjectIDs)
-        return presentation.orderedAppServerProjectIDs.compactMap { byID[$0] } + local.filter { !known.contains($0.id) }
+        let ordered = presentation.orderedAppServerProjectIDs.compactMap { byID[$0] } + local.filter { !known.contains($0.id) }
+        return (ordered, presentation)
     }
 
     func pinned(in snapshot: [CodexProject]) async throws -> [String] {
         try await presentation(projects: snapshot).pinnedAppServerProjectIDs
     }
 
-    func setPresentation(order: [String], pinned: [String], snapshot: [CodexProject], removingAppServerProjectIDs: Set<String> = []) async throws {
+    @discardableResult
+    func setPresentation(order: [String], pinned: [String], snapshot: [CodexProject],
+                         removingAppServerProjectIDs: Set<String> = [],
+                         observedSidebarPins: [String]? = nil) async throws -> Bool {
         let current = try await presentation(projects: snapshot)
+        if let observedSidebarPins, current.sidebarPinnedIDs != observedSidebarPins { return false }
         let sidebarOrderIDs = current.merging(appServerProjectIDs: order, into: current.sidebarOrderIDs, removingAppServerProjectIDs: removingAppServerProjectIDs)
         let sidebarPinnedIDs = current.merging(appServerProjectIDs: pinned, into: current.sidebarPinnedIDs, removingAppServerProjectIDs: removingAppServerProjectIDs)
         let updateOrder = current.sidebarOrderIDs != sidebarOrderIDs
         let updatePins = current.sidebarPinnedIDs != sidebarPinnedIDs
-        guard updateOrder || updatePins else { return }
-        let data = try JSONSerialization.data(withJSONObject: ["order": sidebarOrderIDs, "pinned": sidebarPinnedIDs])
-        try await useNativeProjectServices(input: data, body: """
-          if (\(updateOrder) && typeof services.projects?.setProjectOrder !== 'function') return false;
-          if (\(updatePins) && typeof services.projectPresentation?.setPinnedProjects !== 'function') return false;
+        guard updateOrder || updatePins else { return true }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "order": sidebarOrderIDs, "pinned": sidebarPinnedIDs,
+            "observedPins": observedSidebarPins.map { $0 as Any } ?? NSNull(),
+        ])
+        let result = try await useNativeProjectServices(input: data, body: """
+          if (\(updateOrder) && typeof services.projects?.setProjectOrder !== 'function') return null;
+          if (\(updatePins) && typeof services.projectPresentation?.setPinnedProjects !== 'function') return null;
+          if (\(updatePins)) {
+            if (request.observedPins !== null) {
+              const current = (await services.applicationState.read('pinned-project-ids'))?.value ?? [];
+              if (JSON.stringify(current) !== JSON.stringify(request.observedPins)) return 'deferred';
+            }
+            await services.projectPresentation.setPinnedProjects(request.pinned);
+          }
           if (\(updateOrder)) await services.projects.setProjectOrder(request.order);
-          if (\(updatePins)) await services.projectPresentation.setPinnedProjects(request.pinned);
-          return true;
+          return 'applied';
         """)
+        if result == "deferred" { return false }
+        guard result == "applied" else {
+            throw DashboardError.synchronizationFailed("Codex’s native project controls are unavailable.")
+        }
         let deadline = ContinuousClock.now + .seconds(3)
         repeat {
             let saved = try await presentation(projects: snapshot)
-            if saved.sidebarOrderIDs == sidebarOrderIDs && saved.sidebarPinnedIDs == sidebarPinnedIDs { return }
+            if (!updateOrder || saved.sidebarOrderIDs == sidebarOrderIDs),
+               (!updatePins || saved.sidebarPinnedIDs == sidebarPinnedIDs) { return true }
             try await Task.sleep(for: .milliseconds(50))
         } while ContinuousClock.now < deadline
         throw DashboardError.synchronizationFailed("Codex did not confirm the shared project order and pins.")
@@ -91,9 +114,9 @@ final class ProjectSyncConnection {
         }
         guard !projects.isEmpty || !removedSidebarIDs.isEmpty else { return }
         let data = try JSONSerialization.data(withJSONObject: ["projects": projects, "removed": Array(removedSidebarIDs)])
-        try await useNativeProjectServices(input: data, body: """
+        let result = try await useNativeProjectServices(input: data, body: """
           if (typeof services.applicationState?.write !== 'function' ||
-              typeof services.projectCatalog?.readLocalProjects !== 'function') return false;
+              typeof services.projectCatalog?.readLocalProjects !== 'function') return null;
           const current = await services.projectCatalog.readLocalProjects() ?? {};
           const next = { ...current };
           let changed = false;
@@ -111,34 +134,34 @@ final class ProjectSyncConnection {
               ...existing, ...project, createdAt: existing?.createdAt ?? Date.now(), updatedAt: Date.now()
             };
           }
-          if (!changed) return true;
+          if (!changed) return 'applied';
           const result = await services.applicationState.write('local-projects', next);
-          return result?.success === true;
+          return result?.success === true ? 'applied' : null;
         """)
+        guard result == "applied" else {
+            throw DashboardError.synchronizationFailed("Codex’s native project controls are unavailable.")
+        }
     }
 
     private func presentation(projects: [CodexProject]) async throws -> ProjectListPresentation {
-        guard let target = await client.mainRendererTargets().first else { throw DashboardError.rendererTimedOut }
         let input = try JSONSerialization.data(withJSONObject: ["project-order", "pinned-project-ids", "app-server-project-id-by-legacy-project-id-by-host"])
-        let script = Self.nativeProjectServicesExpression(input: input, body: """
+        let raw = try await useNativeProjectServices(input: input, timeout: .seconds(10), body: """
           const values = await Promise.all(request.map(key => services.applicationState.read(key)));
           const state = Object.fromEntries(request.map((key, i) => [key, values[i]?.value]));
           state['local-projects'] = await services.projectCatalog.readLocalProjects() ?? {};
           return JSON.stringify(state);
         """)
-        guard let raw = try await client.evaluateString(script, in: target, timeout: .seconds(10)),
+        guard let raw,
               let state = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else {
             throw DashboardError.synchronizationFailed("Codex’s live project presentation is unavailable.")
         }
         return ProjectListPresentation.read(state: state, projects: projects, hostID: ProjectListPresentation.hostID(home: endpoint.home))
     }
 
-    private func useNativeProjectServices(input: Data, body: String) async throws {
+    private func useNativeProjectServices(input: Data, timeout: Duration = .seconds(4), body: String) async throws -> String? {
         guard let target = await client.mainRendererTargets().first else { throw DashboardError.rendererTimedOut }
         let script = Self.nativeProjectServicesExpression(input: input, body: body)
-        guard try await client.evaluateBoolean(script, in: target) else {
-            throw DashboardError.synchronizationFailed("Codex’s native project controls are unavailable.")
-        }
+        return try await client.evaluateString(script, in: target, timeout: timeout)
     }
 
     private static func nativeProjectServicesExpression(input: Data, body: String) -> String {
@@ -149,15 +172,15 @@ final class ProjectSyncConnection {
           // script and uses different module IDs across desktop builds.
           const entry = [...document.scripts].reverse().find(script =>
             script.type === 'module' && script.src.startsWith(location.origin + '/assets/'));
-          if (!entry) return false;
+          if (!entry) return null;
           const runtime = (await import(entry.src)).__webpack_require__;
-          if (!runtime?.m) return false;
+          if (!runtime?.m) return null;
           const moduleID = Object.keys(runtime.m).find(id => {
             const factory = String(runtime.m[id]);
             return factory.includes('setAppServices:') && factory.includes('appServices:');
           });
           const services = moduleID && runtime(moduleID).appServices;
-          if (!services) return false;
+          if (!services) return null;
           \(body)
         })()
         """

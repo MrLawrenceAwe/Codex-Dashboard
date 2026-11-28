@@ -32,10 +32,11 @@ final class SharedProjectSynchronizer {
             connections[endpoint.id] = ProjectSyncConnection(endpoint: endpoint)
         }
         do {
-            var snapshots: [String: [CodexProject]] = [:]
+            var snapshots: [String: (projects: [CodexProject], presentation: ProjectListPresentation)] = [:]
             var readError: String?
             for endpoint in endpoints {
-                do { snapshots[endpoint.id] = try await connections[endpoint.id]?.snapshot() }
+                guard let connection = connections[endpoint.id] else { continue }
+                do { snapshots[endpoint.id] = try await connection.snapshotWithPresentation() }
                 catch { readError = error.localizedDescription }
             }
             guard catalog.replicas["main"] != nil || snapshots["main"] != nil else {
@@ -44,23 +45,27 @@ final class SharedProjectSynchronizer {
             }
             let order = snapshots.keys.sorted { ($0 == "main" ? 0 : 1, $0) < ($1 == "main" ? 0 : 1, $1) }
             for id in order {
-                guard let snapshot = snapshots[id], let connection = connections[id] else { continue }
-                catalog.observe(replicaID: id, snapshot: snapshot)
-                catalog.observePinned(replicaID: id, appServerProjectIDs: try await connection.pinned(in: snapshot))
+                guard let snapshot = snapshots[id] else { continue }
+                catalog.observe(replicaID: id, snapshot: snapshot.projects)
+                catalog.observePinned(replicaID: id, appServerProjectIDs: snapshot.presentation.pinnedAppServerProjectIDs)
             }
             // Persist the merged intent before writes. Create requests are
             // idempotent and carry the shared ID for recovery after interruption.
             try save()
             for id in order {
                 guard let connection = connections[id], let snapshot = snapshots[id] else { continue }
-                do { try await apply(to: connection, snapshot: snapshot) }
+                do {
+                    try await apply(to: connection, snapshot: snapshot.projects,
+                                    observedSidebarPins: snapshot.presentation.sidebarPinnedIDs)
+                }
                 catch { readError = error.localizedDescription }
             }
             lastError = readError
         } catch { lastError = error.localizedDescription }
     }
 
-    private func apply(to connection: ProjectSyncConnection, snapshot: [CodexProject]) async throws {
+    private func apply(to connection: ProjectSyncConnection, snapshot: [CodexProject],
+                       observedSidebarPins: [String]) async throws {
         let id = connection.id
         guard let replica = catalog.replicas[id] else { return }
         // Do not overwrite edits made while other windows were being read.
@@ -103,7 +108,10 @@ final class SharedProjectSynchronizer {
         let desiredPinned = catalog.pinned.compactMap { appServerIDBySharedID[$0] }
         let removed = catalog.replicas[id]?.retiredAppServerProjectIDs ?? []
         try await connection.refreshSidebar(snapshot: actual, removingAppServerProjectIDs: removed)
-        try await connection.setPresentation(order: desired, pinned: desiredPinned, snapshot: actual, removingAppServerProjectIDs: removed)
+        guard try await connection.setPresentation(order: desired, pinned: desiredPinned, snapshot: actual,
+                                                   removingAppServerProjectIDs: removed, observedSidebarPins: observedSidebarPins) else {
+            return // Observe the edit on the next pass before acknowledging presentation.
+        }
         catalog.acknowledgePresentation(replicaID: id, order: desired, pinned: desiredPinned)
         try save()
     }

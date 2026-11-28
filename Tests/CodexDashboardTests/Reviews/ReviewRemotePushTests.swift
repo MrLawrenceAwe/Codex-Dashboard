@@ -305,6 +305,38 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertTrue(hasRemote)
     }
 
+    func testVerifiedRemoteMergePublishesToBothPushURLs() async throws {
+        let (checkout, remote) = try await fixture()
+        let root = URL(fileURLWithPath: remote).deletingLastPathComponent()
+        let second = root.appendingPathComponent("second.git").path
+        _ = try await git(["init", "--bare", second], at: root.path)
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        _ = try await git(["push", second, "main"], at: checkout)
+        _ = try await git(["remote", "set-url", "--add", "--push", "origin", remote], at: checkout)
+        _ = try await git(["remote", "set-url", "--add", "--push", "origin", second], at: checkout)
+        let other = try await otherCheckout(second)
+        try Data("remote".utf8).write(to: URL(fileURLWithPath: other).appendingPathComponent("remote.txt"))
+        _ = try await git(["add", "remote.txt"], at: other)
+        _ = try await git(["commit", "-m", "Remote work"], at: other)
+        _ = try await git(["push", "origin", "main"], at: other)
+        try Data("fix".utf8).write(to: URL(fileURLWithPath: checkout).appendingPathComponent("fix.txt"))
+        _ = try await git(["add", "fix.txt"], at: checkout)
+        _ = try await git(["commit", "-m", "Fix"], at: checkout)
+        let checkpoint = ReviewWorkspaceCheckpoint()
+        let publisher = ReviewGitPublisher(workspaceCheckpoint: checkpoint)
+        let fix = try await checkpoint.workspace(at: checkout)
+        let outcome = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: fix)
+        guard case let .verificationRequired(merged) = outcome else {
+            return XCTFail("Expected the divergent destination to require merge verification")
+        }
+        let published = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: merged)
+        XCTAssertEqual(published, .published)
+        for destination in [remote, second] {
+            let head = try await git(["rev-parse", "refs/heads/main"], at: destination)
+            XCTAssertEqual(head, merged.revision)
+        }
+    }
+
     func testConflictingRemoteMergeAbortsAndLeavesBothBranchesUntouched() async throws {
         let (checkout, remote) = try await fixture()
         let file = URL(fileURLWithPath: checkout).appendingPathComponent("shared.txt")

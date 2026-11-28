@@ -383,6 +383,45 @@ final class ChatHandoffServerTests: XCTestCase {
         XCTAssertEqual(idle?["safeToStop"] as? Bool, true)
     }
 
+    func testRegistersNewAccountWithoutInterruptingActiveTurn() async throws {
+        let server = try makeServer()
+        let history = server.configuration.historyHome
+        let workspace = ManagedChatWorkspace(root: history.deletingLastPathComponent())
+        defer { Task { try? await server.shutdown(); try? FileManager.default.removeItem(at: workspace.root) } }
+        let endpoints = try await server.start()
+        let first = Client(endpoints[0])
+        defer { first.socket.cancel() }
+        _ = try await first.call("initialize")
+        let started = try await first.call("turn/start", ["threadId": "same"])
+        XCTAssertNil(started["error"])
+
+        let accountID = UUID()
+        try workspace.profile(accountID).prepare(
+            credential: testAccountCredential(accountID: "C", name: "Third"), expectedAccountID: "C")
+        let params = ["accountId": accountID.uuidString, "accountIdentifier": "C"]
+        let rpc = ManagedChatRPC(endpoint: endpoints[0])
+        _ = try await rpc.request("dashboard/register-window", params: params)
+        let newID = accountID.uuidString.lowercased()
+        let registered = try JSONDecoder().decode([ChatHandoffServer.Endpoint].self, from: Data(contentsOf: server.readyFile))
+        let endpoint = try XCTUnwrap(registered.first { $0.id == newID })
+        XCTAssertEqual(registered.dropLast().map(\.url), endpoints.map(\.url))
+        _ = try await rpc.request("dashboard/register-window", params: params)
+        let retried = try JSONDecoder().decode([ChatHandoffServer.Endpoint].self, from: Data(contentsOf: server.readyFile))
+        XCTAssertEqual(retried.map(\.url), registered.map(\.url))
+
+        let newClient = Client(endpoint)
+        defer { newClient.socket.cancel() }
+        let initialized = try await newClient.call("initialize")
+        XCTAssertNil(initialized["error"])
+        let overlap = try await newClient.call("turn/start", ["threadId": "same"])
+        XCTAssertNotNil(overlap["error"])
+        try await first.interrupt(startResponse: started)
+        let next = try await newClient.call("turn/start", ["threadId": "same"])
+        XCTAssertEqual((next["result"] as? [String: Any])?["account"] as? String, "C")
+        try await newClient.interrupt(startResponse: next)
+        try await server.shutdown()
+    }
+
     private static let fakeServer = #"""
 #!/usr/bin/env python3
 import os,json,sys,pathlib,uuid

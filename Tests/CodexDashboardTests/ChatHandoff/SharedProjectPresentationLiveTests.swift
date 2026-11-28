@@ -17,7 +17,7 @@ final class SharedProjectPresentationLiveTests: XCTestCase {
         let endpoints = ports.enumerated().map { index, port in
             ProjectSyncConnection.Endpoint(id: "window-\(index)", home: temporary, port: port)
         }
-        let connections = endpoints.map(ProjectSyncConnection.init(endpoint:))
+        let connections = endpoints.map { ProjectSyncConnection(endpoint: $0) }
         defer { Task { for connection in connections { await connection.disconnect() }; await mirror.disconnect() } }
         for connection in connections {
             let targets = await connection.client.mainRendererTargets()
