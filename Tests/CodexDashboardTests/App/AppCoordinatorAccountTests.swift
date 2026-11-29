@@ -410,7 +410,7 @@ extension AppCoordinatorTests {
         )
     }
 
-    func testSuccessfulCredentialSwitchIsNotRolledBackWhenDashboardMountFails() async throws {
+    func testSuccessfulCredentialSwitchKeepsReconnectMessageUntilDashboardMounts() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AppCoordinatorSwitchTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -433,7 +433,9 @@ extension AppCoordinatorTests {
         let mumCredential = testAccountCredential(accountID: "account-mum", name: "Mum")
         try mumCredential.write(to: authenticationURL)
         _ = try accountManager.saveCurrentAccount()
-        let runtime = StubDashboardRuntime(synchronizationError: AccountTestError.mountFailed)
+        let runtime = StubDashboardRuntime(
+            maintainsDashboard: true, synchronizationError: AccountTestError.mountFailed
+        )
         let catalogProvider = SequencedCatalogProvider(catalogs: [
             ThreadCatalog(threads: [], totalThreadCount: 0),
         ])
@@ -456,10 +458,26 @@ extension AppCoordinatorTests {
         let catalogRequestCount = await catalogProvider.requestCount
         XCTAssertEqual(catalogRequestCount, 1)
         XCTAssertEqual(coordinator.connectionState, .rendererAvailable)
-        XCTAssertEqual(
-            coordinator.accounts.statusMessage,
-            "Switched to Lawrence. The dashboard will reconnect when Codex is ready."
-        )
+        let reconnectMessage = "Switched to Lawrence. The dashboard will reconnect when Codex is ready."
+        XCTAssertEqual(coordinator.accounts.statusMessage, reconnectMessage)
+
+        await coordinator.synchronizeRuntime()
+
+        XCTAssertEqual(coordinator.accounts.statusMessage, reconnectMessage)
+
+        runtime.synchronizationError = nil
+        await coordinator.synchronizeRuntime()
+
+        XCTAssertEqual(coordinator.connectionState, .dashboardMounted)
+        XCTAssertNil(coordinator.accounts.statusMessage)
+        let popover = try XCTUnwrap(runtime.lastAccountPopoverSnapshot)
+        XCTAssertNil(popover.statusMessage)
+
+        let otherMessage = "Could not update usage."
+        coordinator.accounts.setStatusMessage(otherMessage)
+        await coordinator.synchronizeRuntime()
+
+        XCTAssertEqual(coordinator.accounts.statusMessage, otherMessage)
     }
 
     func testAccountSwitchRefreshesTaskStateBeforeRestartingCodex() async throws {

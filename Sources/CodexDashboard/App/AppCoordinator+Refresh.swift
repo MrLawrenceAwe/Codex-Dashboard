@@ -35,7 +35,8 @@ extension AppCoordinator {
         if dashboardRuntime.maintainsDashboard, !targets.isEmpty {
             do {
                 try await publishSnapshot(to: targets, using: dashboardRuntime)
-                recordSuccessfulDashboardMount()
+                guard !Task.isCancelled, !isPerformingAction, dashboardRuntime.maintainsDashboard else { return }
+                await recordSuccessfulDashboardMount()
             } catch {
                 guard !Task.isCancelled, dashboardRuntime.maintainsDashboard else { return }
                 setFailure(

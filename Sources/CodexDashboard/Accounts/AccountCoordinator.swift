@@ -10,12 +10,29 @@ enum UsageRefreshAuthorization: Equatable {
 final class AccountCoordinator: ObservableObject {
     @Published private(set) var savedAccounts: [SavedAccount] = []
     @Published private(set) var activeSavedAccountID: UUID?
-    @Published private(set) var statusMessage: String?
+    @Published private var status: Status?
     @Published private(set) var usageByAccountID: [UUID: CodexAccountUsageSnapshot] = [:]
     @Published private(set) var activeUsageStatus: CodexAccountUsageStatus = .unavailable
     @Published private(set) var refreshingUsageAccountIDs: Set<UUID> = []
     @Published private(set) var usageErrorsByAccountID: [UUID: String] = [:]
     @Published private(set) var accountsRequiringSignIn: Set<UUID> = []
+
+    private enum Status {
+        case message(String)
+        case reconnectingAfterSwitch(accountName: String)
+    }
+
+    private(set) var statusMessage: String? {
+        get {
+            switch status {
+            case .message(let message): return message
+            case .reconnectingAfterSwitch(let accountName):
+                return "Switched to \(accountName). The dashboard will reconnect when Codex is ready."
+            case nil: return nil
+            }
+        }
+        set { status = newValue.map(Status.message) }
+    }
 
     let windowMode: AccountWindowMode
     private let manager: CodexAccountManager
@@ -182,6 +199,16 @@ final class AccountCoordinator: ObservableObject {
 
     func setStatusMessage(_ message: String?) {
         statusMessage = message
+    }
+
+    func showReconnectAfterSwitch() {
+        status = activeAccountName.map { .reconnectingAfterSwitch(accountName: $0) }
+    }
+
+    func clearReconnectAfterSwitch() -> Bool {
+        guard case .reconnectingAfterSwitch = status else { return false }
+        status = nil
+        return true
     }
 
     func restoreActiveUsageFromCache() {

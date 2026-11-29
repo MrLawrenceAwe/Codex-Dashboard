@@ -9,12 +9,15 @@ extension AppCoordinator {
     }
 
     /// A mounted renderer is not a successful recovery while warning checks remain.
-    func recordSuccessfulDashboardMount() {
+    func recordSuccessfulDashboardMount() async {
         updatePublished(\.connectionState, to: .dashboardMounted)
         updatePublished(\.connectionError, to: nil)
         updatePublished(\.connectionNotice, to: nil)
         if !dashboardHasCompatibilityWarning, compatibilityReport?.blockingCount ?? 0 == 0 {
             automaticRestartAttempts = 0
+        }
+        if accounts.clearReconnectAfterSwitch() {
+            await publishAccountPopoverSnapshot()
         }
     }
 

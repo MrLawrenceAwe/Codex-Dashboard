@@ -225,9 +225,7 @@ extension AppCoordinator {
             )
             connectionState = .dashboardMounted
         } catch {
-            accounts.setStatusMessage(accounts.activeAccountName.map {
-                "Switched to \($0). The dashboard will reconnect when Codex is ready."
-            })
+            accounts.showReconnectAfterSwitch()
             setFailure(error, lastKnownState: .rendererAvailable)
         }
     }
@@ -282,7 +280,7 @@ extension AppCoordinator {
         await publishAccountPopoverSnapshot()
     }
 
-    private func publishAccountPopoverSnapshot() async {
+    func publishAccountPopoverSnapshot() async {
         await dashboardRuntime?.synchronizeAccountPopover(
             accounts.popoverSnapshot(isBusy: isPerformingAction)
         )

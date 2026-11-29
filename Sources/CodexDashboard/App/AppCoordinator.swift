@@ -271,7 +271,7 @@ final class AppCoordinator: ObservableObject {
             )
             // Inspect the new renderer, not the checks captured before relaunch.
             await checkCompatibility()
-            recordSuccessfulDashboardMount()
+            await recordSuccessfulDashboardMount()
         } catch {
             setFailure(
                 error,
