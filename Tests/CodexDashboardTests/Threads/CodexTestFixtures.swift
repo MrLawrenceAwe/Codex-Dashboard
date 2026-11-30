@@ -87,6 +87,19 @@ enum CodexTestFixtures {
         return databaseURL
     }
 
+    static func makeGlobalStateDatabase(readState: String? = nil, testCase: XCTestCase) throws -> URL {
+        let schema = """
+            CREATE TABLE settings (
+                scope TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
+                PRIMARY KEY (scope, key)
+            ) WITHOUT ROWID;
+            """
+        let rows = readState.map {
+            "INSERT INTO settings VALUES ('global', 'electron-thread-read-state-v1', '\($0.replacingOccurrences(of: "'", with: "''"))');"
+        } ?? ""
+        return try makeDatabase(schema: schema, rows: rows, testCase: testCase)
+    }
+
     static func makeStateDatabase(
         now: Int64,
         additionalThreadCount: Int = 0,

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import SQLite3
 
 protocol UnreadThreadIDProviding: Sendable {
     func loadUnreadThreadIDs() async throws -> Set<String>
@@ -20,85 +21,67 @@ enum UnreadThreadIDError: LocalizedError {
 }
 
 actor CodexUnreadThreadIDProvider: UnreadThreadIDProviding {
-    private struct GlobalState: Decodable {
-        let threadReadState: ThreadReadState?
-
-        private enum CodingKeys: String, CodingKey {
-            case threadReadState = "electron-thread-read-state-v1"
-        }
-    }
-
     private struct ThreadReadState: Decodable {
         let unreadByIdentity: [String: [String: [String]]]
-
-        private enum CodingKeys: String, CodingKey {
-            case unreadByIdentity = "unreadByIdentity"
-        }
     }
 
-    private let stateURL: URL
+    private let databaseURL: URL
     private let executionHostKey: String
-    private let dataLoader: @Sendable (URL) throws -> Data
     private let identityKeyLoader: @Sendable () throws -> String?
-    private var cachedIdentityKey: String?
-    private var cachedSignature: FileSignature?
-    private var cachedUnreadThreadIDs: Set<String> = []
 
     init(
-        stateURL: URL = CodexConfiguration.globalStateURL,
+        databaseURL: URL = CodexConfiguration.globalStateDatabaseURL,
         executionHostKey: String = CodexUnreadThreadIDProvider.localExecutionHostKey(),
         identityKeyLoader: @escaping @Sendable () throws -> String? = {
             guard FileManager.default.fileExists(atPath: CodexConfiguration.authenticationURL.path)
             else { return nil }
             return try CodexUnreadThreadIDProvider.identityKey(from: Data(contentsOf: CodexConfiguration.authenticationURL))
-        },
-        dataLoader: @escaping @Sendable (URL) throws -> Data = {
-            try Data(contentsOf: $0, options: .mappedIfSafe)
         }
     ) {
-        self.stateURL = stateURL
+        self.databaseURL = databaseURL
         self.executionHostKey = executionHostKey
         self.identityKeyLoader = identityKeyLoader
-        self.dataLoader = dataLoader
     }
 
     func loadUnreadThreadIDs() throws -> Set<String> {
-        let signature: FileSignature
-        do {
-            signature = try FileSignature.read(at: stateURL)
-        } catch CocoaError.fileReadNoSuchFile {
-            throw UnreadThreadIDError.missingState(stateURL)
-        } catch {
-            throw UnreadThreadIDError.invalidState(stateURL)
-        }
         let identityKey = try identityKeyLoader()
-        if signature == cachedSignature && identityKey == cachedIdentityKey {
-            return cachedUnreadThreadIDs
-        }
-
-        do {
-            let data = try dataLoader(stateURL)
-            let unreadThreadIDs = try Self.decodeUnreadThreadIDs(from: data, identityKey: identityKey, executionHostKey: executionHostKey)
-            cachedSignature = signature
-            cachedIdentityKey = identityKey
-            cachedUnreadThreadIDs = unreadThreadIDs
-            return unreadThreadIDs
-        } catch {
-            if error is UnreadThreadIDError { throw error }
-            throw UnreadThreadIDError.invalidState(stateURL)
-        }
+        return try Self.readState(at: databaseURL, identityKey: identityKey, executionHostKey: executionHostKey) ?? []
     }
 
-    static func decodeUnreadThreadIDs(
-        from data: Data,
+    // A missing settings row is normal before Codex records any read state.
+    static func readState(
+        at databaseURL: URL,
         identityKey: String?,
         executionHostKey: String = localExecutionHostKey()
-    ) throws -> Set<String> {
-        let state = try JSONDecoder().decode(GlobalState.self, from: data)
-        guard let identityKey, let readState = state.threadReadState else { return [] }
-        // Read and mark-read must address the same execution host. Other local
-        // transports retain independent state even when they share thread storage.
-        return Set(readState.unreadByIdentity[identityKey]?[executionHostKey] ?? [])
+    ) throws -> Set<String>? {
+        guard FileManager.default.fileExists(atPath: databaseURL.path) else {
+            throw UnreadThreadIDError.missingState(databaseURL)
+        }
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        guard sqlite3_open_v2(databaseURL.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            throw UnreadThreadIDError.invalidState(databaseURL)
+        }
+        sqlite3_busy_timeout(database, 500)
+
+        let query = "SELECT value FROM settings WHERE scope = 'global' AND key = 'electron-thread-read-state-v1'"
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK else {
+            throw UnreadThreadIDError.invalidState(databaseURL)
+        }
+        let result = sqlite3_step(statement)
+        if result == SQLITE_DONE { return nil }
+        guard result == SQLITE_ROW, let bytes = sqlite3_column_text(statement, 0) else {
+            throw UnreadThreadIDError.invalidState(databaseURL)
+        }
+        let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))
+        guard let state = try? JSONDecoder().decode(ThreadReadState.self, from: data) else {
+            throw UnreadThreadIDError.invalidState(databaseURL)
+        }
+        guard let identityKey else { return [] }
+        // Other local transports retain independent state even when they share thread storage.
+        return Set(state.unreadByIdentity[identityKey]?[executionHostKey] ?? [])
     }
 
     // Codex hashes JSON [kind, hostId, websocketURL] for a local execution host.

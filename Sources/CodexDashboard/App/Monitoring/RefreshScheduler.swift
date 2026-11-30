@@ -97,7 +97,7 @@ final class RefreshScheduler {
         projectGitChanges?.start(refreshProjectGitStatuses: updateProjectGitStatuses)
         dataChanges?.start(
             catalogURL: codexHome.appendingPathComponent("state_5.sqlite"),
-            unreadStateURL: codexHome.appendingPathComponent(".codex-global-state.json"),
+            unreadStateURL: CodexConfiguration.globalStateDatabaseURL(in: codexHome),
             accountMetadataURL: CodexConfiguration.accountMetadataURL,
             authenticationURL: codexHome.appendingPathComponent("auth.json"),
             refreshCatalog: synchronizeDashboard,

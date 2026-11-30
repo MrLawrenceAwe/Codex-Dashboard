@@ -53,7 +53,11 @@ enum CodexConfiguration {
     static let reviewLoopURL = applicationSupportDirectory.appendingPathComponent("review-loop.json")
 
     static let stateDatabaseURL = codexDirectory.appendingPathComponent("state_5.sqlite")
-    static let globalStateURL = codexDirectory.appendingPathComponent(".codex-global-state.json")
+    static let globalStateDatabaseURL = globalStateDatabaseURL(in: codexDirectory)
+    static func globalStateDatabaseURL(in codexHome: URL) -> URL {
+        codexHome.appendingPathComponent(".codex-global-state.sqlite")
+    }
+
     static let authenticationURL = codexDirectory.appendingPathComponent("auth.json")
     static let accountMetadataURL = applicationSupportDirectory.appendingPathComponent("accounts.json")
     static let accountUsageCacheURL = applicationSupportDirectory

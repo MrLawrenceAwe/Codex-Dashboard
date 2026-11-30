@@ -7,13 +7,13 @@ final class LocalCodexCompatibilityCheckerTests: XCTestCase {
     func testFreshProfileDoesNotTreatMissingUnreadMarkersAsDrift() async throws {
         let database = try CodexTestFixtures.makeDatabase(
             schema: "CREATE TABLE threads (id TEXT, rollout_path TEXT, recency_at_ms INTEGER);", testCase: self)
-        let global = try makeGlobalState("{}")
+        let global = try CodexTestFixtures.makeGlobalStateDatabase(testCase: self)
         let checker = LocalCodexCompatibilityChecker(applicationURL: URL(fileURLWithPath: "/missing/Codex.app"),
-                                                     stateDatabaseURL: database, globalStateURL: global)
+                                                     stateDatabaseURL: database, globalStateDatabaseURL: global)
         let checks = await checker.checkLocalContracts()
         XCTAssertEqual(status("unread-state", in: checks), .pending)
         XCTAssertEqual(status("rollout-events", in: checks), .pending)
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.decodeUnreadThreadIDs(from: Data("{}".utf8), identityKey: "new-account"), [])
+        XCTAssertNil(try CodexUnreadThreadIDProvider.readState(at: global, identityKey: "new-account"))
     }
 
     func testLiveLocalContractsWhenEnabled() async throws {
@@ -34,13 +34,13 @@ final class LocalCodexCompatibilityCheckerTests: XCTestCase {
             now: Int64(Date().timeIntervalSince1970),
             testCase: self
         )
-        let globalStateURL = try makeGlobalState(
-            #"{"electron-thread-read-state-v1":{"unreadByIdentity":{"identity":{"local:one":["thread-1"]}}}}"#
+        let globalStateDatabaseURL = try CodexTestFixtures.makeGlobalStateDatabase(
+            readState: #"{"unreadByIdentity":{"identity":{"local:one":["thread-1"]}}}"#, testCase: self
         )
         let checker = LocalCodexCompatibilityChecker(
             applicationURL: URL(fileURLWithPath: "/missing/Codex.app"),
             stateDatabaseURL: databaseURL,
-            globalStateURL: globalStateURL
+            globalStateDatabaseURL: globalStateDatabaseURL
         )
 
         let checks = await checker.checkLocalContracts()
@@ -55,11 +55,11 @@ final class LocalCodexCompatibilityCheckerTests: XCTestCase {
             schema: "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, recency_at_ms INTEGER NOT NULL);",
             testCase: self
         )
-        let globalStateURL = try makeGlobalState(#"{"electron-thread-read-state-v1":{}}"#)
+        let globalStateDatabaseURL = try CodexTestFixtures.makeGlobalStateDatabase(readState: "{}", testCase: self)
         let checker = LocalCodexCompatibilityChecker(
             applicationURL: URL(fileURLWithPath: "/missing/Codex.app"),
             stateDatabaseURL: databaseURL,
-            globalStateURL: globalStateURL
+            globalStateDatabaseURL: globalStateDatabaseURL
         )
 
         let checks = await checker.checkLocalContracts()
@@ -77,7 +77,7 @@ final class LocalCodexCompatibilityCheckerTests: XCTestCase {
         let checker = LocalCodexCompatibilityChecker(
             applicationURL: URL(fileURLWithPath: "/missing/Codex.app"),
             stateDatabaseURL: invalidDatabaseURL,
-            globalStateURL: URL(fileURLWithPath: "/missing/global-state.json")
+            globalStateDatabaseURL: URL(fileURLWithPath: "/missing/global-state.sqlite")
         )
 
         let checks = await checker.checkLocalContracts()
@@ -86,13 +86,13 @@ final class LocalCodexCompatibilityCheckerTests: XCTestCase {
     }
 
     func testRejectsUnreadArraysThatProductionDecoderCannotRead() async throws {
-        let globalStateURL = try makeGlobalState(
-            #"{"electron-thread-read-state-v1":{"unreadByIdentity":{"identity":{"local:one":[42]}}}}"#
+        let globalStateDatabaseURL = try CodexTestFixtures.makeGlobalStateDatabase(
+            readState: #"{"unreadByIdentity":{"identity":{"local:one":[42]}}}"#, testCase: self
         )
         let checker = LocalCodexCompatibilityChecker(
             applicationURL: URL(fileURLWithPath: "/missing/Codex.app"),
             stateDatabaseURL: URL(fileURLWithPath: "/missing/state.sqlite"),
-            globalStateURL: globalStateURL
+            globalStateDatabaseURL: globalStateDatabaseURL
         )
 
         let checks = await checker.checkLocalContracts()
@@ -135,13 +135,5 @@ final class LocalCodexCompatibilityCheckerTests: XCTestCase {
         in checks: [CompatibilityCheck]
     ) -> CompatibilityStatus? {
         checks.first { $0.id == id }?.status
-    }
-
-    private func makeGlobalState(_ contents: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("codex-dashboard-global-state-\(UUID().uuidString).json")
-        try Data(contents.utf8).write(to: url)
-        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
-        return url
     }
 }

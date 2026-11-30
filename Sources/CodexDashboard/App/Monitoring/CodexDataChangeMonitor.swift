@@ -4,7 +4,7 @@ import Foundation
 final class CodexDataChangeMonitor {
     static let dataRefreshQuietPeriod: Duration = .milliseconds(100)
     static let dataRefreshMaximumDelay: Duration = .seconds(2)
-    private struct CatalogSignature: Equatable {
+    private struct DatabaseSignature: Equatable {
         let database: FileSignature?
         let writeAheadLog: FileSignature?
     }
@@ -14,8 +14,8 @@ final class CodexDataChangeMonitor {
     private var unreadStateURL: URL?
     private var accountMetadataURL: URL?
     private var authenticationURL: URL?
-    private var catalogSignature: CatalogSignature?
-    private var unreadSignature: FileSignature?
+    private var catalogSignature: DatabaseSignature?
+    private var unreadSignature: DatabaseSignature?
     private var accountMetadataSignature: FileSignature?
     private var authenticationSignature: FileSignature?
     private let refreshDebouncer: RefreshDebouncer
@@ -50,8 +50,8 @@ final class CodexDataChangeMonitor {
         self.refreshCatalog = refreshCatalog
         self.refreshUnread = refreshUnread
         self.refreshAccounts = refreshAccounts
-        catalogSignature = Self.catalogSignature(at: catalogURL)
-        unreadSignature = try? FileSignature.read(at: unreadStateURL)
+        catalogSignature = Self.databaseSignature(at: catalogURL)
+        unreadSignature = Self.databaseSignature(at: unreadStateURL)
         accountMetadataSignature = try? FileSignature.read(at: accountMetadataURL)
         authenticationSignature = try? FileSignature.read(at: authenticationURL)
 
@@ -83,7 +83,7 @@ final class CodexDataChangeMonitor {
     private func refreshChangedData() async {
         var changed = false
         if let catalogURL {
-            let latest = Self.catalogSignature(at: catalogURL)
+            let latest = Self.databaseSignature(at: catalogURL)
             if latest != catalogSignature {
                 catalogSignature = latest
                 changed = true
@@ -93,7 +93,7 @@ final class CodexDataChangeMonitor {
         }
 
         if let unreadStateURL {
-            let latest = try? FileSignature.read(at: unreadStateURL)
+            let latest = Self.databaseSignature(at: unreadStateURL)
             if latest != unreadSignature {
                 unreadSignature = latest
                 changed = true
@@ -135,15 +135,15 @@ final class CodexDataChangeMonitor {
             let accountMetadataURL,
             let authenticationURL
         else { return }
-        let writeAheadLogURL = URL(fileURLWithPath: catalogURL.path + "-wal")
         let candidates = Set([
             catalogURL.deletingLastPathComponent(),
             unreadStateURL.deletingLastPathComponent(),
             accountMetadataURL.deletingLastPathComponent(),
             authenticationURL.deletingLastPathComponent(),
             catalogURL,
-            writeAheadLogURL,
+            Self.writeAheadLogURL(for: catalogURL),
             unreadStateURL,
+            Self.writeAheadLogURL(for: unreadStateURL),
             accountMetadataURL,
             authenticationURL,
         ]).filter { FileManager.default.fileExists(atPath: $0.path) }
@@ -152,10 +152,14 @@ final class CodexDataChangeMonitor {
         }
 
     }
-    private static func catalogSignature(at url: URL) -> CatalogSignature {
-        CatalogSignature(
+    private static func databaseSignature(at url: URL) -> DatabaseSignature {
+        DatabaseSignature(
             database: try? FileSignature.read(at: url),
-            writeAheadLog: try? FileSignature.read(at: URL(fileURLWithPath: url.path + "-wal"))
+            writeAheadLog: try? FileSignature.read(at: writeAheadLogURL(for: url))
         )
+    }
+
+    private static func writeAheadLogURL(for databaseURL: URL) -> URL {
+        URL(fileURLWithPath: databaseURL.path + "-wal")
     }
 }

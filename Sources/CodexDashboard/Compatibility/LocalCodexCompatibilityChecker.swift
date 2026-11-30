@@ -11,18 +11,18 @@ actor LocalCodexCompatibilityChecker: LocalCompatibilityChecking {
 
     private let applicationURL: URL
     private let stateDatabaseURL: URL
-    private let globalStateURL: URL
+    private let globalStateDatabaseURL: URL
     private let subprocessTimeout: TimeInterval
 
     init(
         applicationURL: URL = CodexConfiguration.codexApplicationURL,
         stateDatabaseURL: URL = CodexConfiguration.stateDatabaseURL,
-        globalStateURL: URL = CodexConfiguration.globalStateURL,
+        globalStateDatabaseURL: URL = CodexConfiguration.globalStateDatabaseURL,
         subprocessTimeout: TimeInterval = 3
     ) {
         self.applicationURL = applicationURL
         self.stateDatabaseURL = stateDatabaseURL
-        self.globalStateURL = globalStateURL
+        self.globalStateDatabaseURL = globalStateDatabaseURL
         self.subprocessTimeout = subprocessTimeout
     }
 
@@ -100,27 +100,23 @@ actor LocalCodexCompatibilityChecker: LocalCompatibilityChecking {
     }
 
     private func checkUnreadState() -> CompatibilityCheck {
-        guard FileManager.default.fileExists(atPath: globalStateURL.path) else {
-            return check(
-                "unread-state", "Unread state", .warning,
-                "The expected Codex global-state file is missing; the dashboard will run without unread indicators."
-            )
-        }
         do {
-            let data = try Data(contentsOf: globalStateURL, options: .mappedIfSafe)
-            _ = try CodexUnreadThreadIDProvider.decodeUnreadThreadIDs(from: data, identityKey: nil)
-            if let state = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               state["electron-thread-read-state-v1"] == nil {
+            guard try CodexUnreadThreadIDProvider.readState(at: globalStateDatabaseURL, identityKey: nil) != nil else {
                 return check("unread-state", "Unread state", .pending, "Unread markers have not been recorded yet.")
             }
             return check(
                 "unread-state", "Unread state", .compatible,
                 "The persisted local unread-thread contract is available."
             )
+        } catch UnreadThreadIDError.missingState {
+            return check(
+                "unread-state", "Unread state", .warning,
+                "The expected Codex global-state database is missing; the dashboard will run without persisted unread indicators."
+            )
         } catch {
             return check(
                 "unread-state", "Unread state", .warning,
-                "The global-state file could not be decoded; the dashboard will retain the last known unread state."
+                "The unread state in the global-state database could not be read; the dashboard will retain the last known unread state."
             )
         }
     }

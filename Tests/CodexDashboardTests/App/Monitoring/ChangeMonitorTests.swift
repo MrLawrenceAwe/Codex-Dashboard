@@ -58,7 +58,7 @@ final class ChangeMonitorTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let catalogURL = root.appendingPathComponent("state.sqlite")
-        let unreadURL = root.appendingPathComponent("global.json")
+        let unreadURL = root.appendingPathComponent("global.sqlite")
         try Data("initial-catalog".utf8).write(to: catalogURL)
         try Data("initial-unread".utf8).write(to: unreadURL)
 
@@ -82,6 +82,12 @@ final class ChangeMonitorTests: XCTestCase {
 
         try Data("updated-unread-state".utf8).write(to: unreadURL)
         try await waitUntil { unreadRefreshes == 1 }
+
+        let unreadWAL = URL(fileURLWithPath: unreadURL.path + "-wal")
+        try Data("first WAL commit".utf8).write(to: unreadWAL)
+        try await waitUntil { unreadRefreshes == 2 }
+        try Data("another WAL commit".utf8).write(to: unreadWAL)
+        try await waitUntil { unreadRefreshes == 3 }
         XCTAssertEqual(catalogRefreshes, 1)
     }
 

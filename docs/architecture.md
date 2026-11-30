@@ -86,9 +86,9 @@ never fetch. Optional Git locks are disabled to avoid observation generating eve
 Overlapping periodic Git reads share one scan per project. File events during a
 scan request one subsequent scan, coalescing bursts without dropping the final change.
 
-Unread state is scoped to the active authenticated principal, independently of
-saved accounts. Account changes invalidate its cache even if global state is
-unchanged. Newly unread chats outside the loaded catalog cause an immediate refresh.
+The unread provider reads the active account and local execution host from Codex’s
+SQLite settings database in read-only mode. Newly unread chats outside the loaded
+catalog cause an immediate refresh.
 On activation, unread state refreshes before the catalog. Opening Chat overview
 also reconciles mounted local sidebar rows. Unchanged sidebar values cannot
 repeatedly override newer persisted state; live changes survive persistence lag
@@ -97,7 +97,8 @@ mark it read: Codex remains the source of truth.
 
 ## Refresh and monitoring
 
-`CodexDataChangeMonitor` watches catalog, unread, and account files.
+`CodexDataChangeMonitor` watches the catalog and global-state databases, their
+write-ahead logs, and account files.
 `ProjectGitChangeMonitor` owns project and Git metadata watches, with recursive
 project events from `RecursiveProjectChangeMonitor`. Debounce policies remain
 separate. `isFileChangeMonitoringConfigured` describes monitor configuration, not

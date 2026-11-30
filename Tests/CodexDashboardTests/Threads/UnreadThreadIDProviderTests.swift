@@ -1,106 +1,47 @@
 import Foundation
+import SQLite3
 import XCTest
 
 @testable import CodexDashboard
 
-private final class CountingStateLoader: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-
-    var loadCount: Int {
-        lock.withLock { count }
-    }
-
-    func load(_ url: URL) throws -> Data {
-        lock.lock()
-        count += 1
-        lock.unlock()
-        return try Data(contentsOf: url, options: .mappedIfSafe)
-    }
-}
-
 final class UnreadThreadIDProviderTests: XCTestCase {
-    func testLoadsLocalUnreadThreadIDsFromGlobalState() async throws {
-        let stateURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("codex-dashboard-global-state-\(UUID().uuidString).json")
-        let state = """
-        {
-          "electron-thread-read-state-v1": {
-            "unreadByIdentity": {
-              "identity": {
-                "local:092af2cb59bdd804c6f7f1cd1d85464b682974e43cd517397d25510024034d1c": ["thread-one", "thread-two"],
-                "remote:one": ["cloud-thread"]
-              }
-            }
-          }
-        }
-        """
-        try Data(state.utf8).write(to: stateURL)
-        addTeardownBlock { try? FileManager.default.removeItem(at: stateURL) }
-
-        let unreadThreadIDs = try await CodexUnreadThreadIDProvider(stateURL: stateURL, identityKeyLoader: { "identity" })
-            .loadUnreadThreadIDs()
-
-        XCTAssertEqual(unreadThreadIDs, ["thread-one", "thread-two"])
-    }
-
     func testUnreadStateUsesOnlyTheCurrentExecutionHost() throws {
         let nativeKey = CodexUnreadThreadIDProvider.localExecutionHostKey()
         let websocketKey = CodexUnreadThreadIDProvider.localExecutionHostKey(websocketURL: "ws://127.0.0.1:4500")
         XCTAssertEqual(nativeKey, "local:092af2cb59bdd804c6f7f1cd1d85464b682974e43cd517397d25510024034d1c")
         XCTAssertEqual(websocketKey, "local:52949e8f3f5cc245e7f8a2088838f327fb35569f0e4c967160746a00aa6508f0")
-        let state = try JSONSerialization.data(withJSONObject: [
-            "electron-thread-read-state-v1": ["unreadByIdentity": ["identity": [
-                nativeKey: ["current-unread"], websocketKey: ["stuck-chat"],
-                "local": ["legacy-chat"], "remote:host": ["remote-chat"],
-            ]]],
-        ])
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.decodeUnreadThreadIDs(
-            from: state, identityKey: "identity"), ["current-unread"])
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.decodeUnreadThreadIDs(
-            from: state, identityKey: "identity", executionHostKey: websocketKey), ["stuck-chat"])
 
-        let markedRead = try JSONSerialization.data(withJSONObject: [
-            "electron-thread-read-state-v1": ["unreadByIdentity": ["identity": [
-                nativeKey: [], websocketKey: ["stuck-chat"],
-            ]]],
-        ])
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.decodeUnreadThreadIDs(
-            from: markedRead, identityKey: "identity"), [])
+        let state = """
+            {"unreadByIdentity":{"identity":{
+                "\(nativeKey)":["current-unread"], "\(websocketKey)":["other-unread"],
+                "local":["legacy-chat"], "remote:host":["remote-chat"]
+            }}}
+            """
+        let url = try CodexTestFixtures.makeGlobalStateDatabase(readState: state, testCase: self)
+        XCTAssertEqual(try CodexUnreadThreadIDProvider.readState(at: url, identityKey: "identity"), ["current-unread"])
+        XCTAssertEqual(try CodexUnreadThreadIDProvider.readState(
+            at: url, identityKey: "identity", executionHostKey: websocketKey), ["other-unread"])
     }
 
-    func testUnreadStateIsScopedToTheActiveIdentity() throws {
-        let state = Data(#"{"electron-thread-read-state-v1":{"unreadByIdentity":{"first":{"local:092af2cb59bdd804c6f7f1cd1d85464b682974e43cd517397d25510024034d1c":["old-unread"]},"second":{"local:092af2cb59bdd804c6f7f1cd1d85464b682974e43cd517397d25510024034d1c":[],"remote:host":["remote-unread"]}}}}"#.utf8)
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.decodeUnreadThreadIDs(
-            from: state, identityKey: "first"), ["old-unread"])
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.decodeUnreadThreadIDs(
-            from: state, identityKey: "second"), [])
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.decodeUnreadThreadIDs(
-            from: state, identityKey: "unknown"), [])
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.decodeUnreadThreadIDs(
-            from: state, identityKey: nil), [])
-    }
-
-    func testAccountSwitchInvalidatesCacheWithoutGlobalStateChange() async throws {
-        let stateURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("codex-dashboard-switch-\(UUID().uuidString).json")
-        let identityURL = stateURL.appendingPathExtension("identity")
-        try Data(#"{"electron-thread-read-state-v1":{"unreadByIdentity":{"first":{"local:092af2cb59bdd804c6f7f1cd1d85464b682974e43cd517397d25510024034d1c":["old-unread"]},"second":{"local:092af2cb59bdd804c6f7f1cd1d85464b682974e43cd517397d25510024034d1c":[]}}}}"#.utf8).write(to: stateURL)
+    func testUnreadStateFollowsAccountSwitchWithoutDatabaseChange() async throws {
+        let state = """
+            {"unreadByIdentity":{
+                "first":{"\(CodexUnreadThreadIDProvider.localExecutionHostKey())":["old-unread"]},
+                "second":{"remote:host":["remote-unread"]}
+            }}
+            """
+        let url = try CodexTestFixtures.makeGlobalStateDatabase(readState: state, testCase: self)
+        let identityURL = url.appendingPathExtension("identity")
+        addTeardownBlock { try? FileManager.default.removeItem(at: identityURL) }
         try Data("first".utf8).write(to: identityURL)
-        defer {
-            try? FileManager.default.removeItem(at: stateURL)
-            try? FileManager.default.removeItem(at: identityURL)
-        }
-        let loader = CountingStateLoader()
-        let provider = CodexUnreadThreadIDProvider(stateURL: stateURL, identityKeyLoader: {
+        let provider = CodexUnreadThreadIDProvider(databaseURL: url, identityKeyLoader: {
             try String(contentsOf: identityURL, encoding: .utf8)
-        }, dataLoader: loader.load)
+        })
         let first = try await provider.loadUnreadThreadIDs()
         XCTAssertEqual(first, ["old-unread"])
         try Data("second".utf8).write(to: identityURL)
         let second = try await provider.loadUnreadThreadIDs()
         XCTAssertEqual(second, [])
-        XCTAssertEqual(loader.loadCount, 2)
     }
 
     func testIdentityKeyMatchesCodexPrincipalHash() throws {
@@ -116,49 +57,40 @@ final class UnreadThreadIDProviderTests: XCTestCase {
     }
 
     func testReportsInvalidGlobalState() async throws {
-        let stateURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("codex-dashboard-invalid-global-state-\(UUID().uuidString).json")
-        try Data("not-json".utf8).write(to: stateURL)
-        addTeardownBlock { try? FileManager.default.removeItem(at: stateURL) }
-
+        let url = try CodexTestFixtures.makeGlobalStateDatabase(readState: "not-json", testCase: self)
         do {
-            _ = try await CodexUnreadThreadIDProvider(stateURL: stateURL, identityKeyLoader: { "identity" }).loadUnreadThreadIDs()
+            _ = try await CodexUnreadThreadIDProvider(databaseURL: url, identityKeyLoader: { "identity" })
+                .loadUnreadThreadIDs()
             XCTFail("Expected invalid global state to be reported")
         } catch UnreadThreadIDError.invalidState(let invalidURL) {
-            XCTAssertEqual(invalidURL, stateURL)
+            XCTAssertEqual(invalidURL, url)
         }
     }
 
-    func testReusesDecodedStateWhileFileSignatureIsUnchanged() async throws {
-        let stateURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("codex-dashboard-cached-global-state-\(UUID().uuidString).json")
-        let state = #"{"electron-thread-read-state-v1":{"unreadByIdentity":{"identity":{"local:092af2cb59bdd804c6f7f1cd1d85464b682974e43cd517397d25510024034d1c":["thread-one"]}}}}"#
-        try Data(state.utf8).write(to: stateURL)
-        addTeardownBlock { try? FileManager.default.removeItem(at: stateURL) }
-        let loader = CountingStateLoader()
-        let provider = CodexUnreadThreadIDProvider(stateURL: stateURL, identityKeyLoader: { "identity" }, dataLoader: loader.load)
+    func testReadsCommittedUnreadChangesFromWriteAheadLog() async throws {
+        let key = CodexUnreadThreadIDProvider.localExecutionHostKey()
+        let state = #"{"unreadByIdentity":{"identity":{"\#(key)":["automation-chat"]}}}"#
+        let url = try CodexTestFixtures.makeGlobalStateDatabase(readState: state, testCase: self)
+        let provider = CodexUnreadThreadIDProvider(databaseURL: url, identityKeyLoader: { "identity" })
 
-        let initialUnreadThreadIDs = try await provider.loadUnreadThreadIDs()
-        XCTAssertEqual(initialUnreadThreadIDs, ["thread-one"])
-        let cachedUnreadThreadIDs = try await provider.loadUnreadThreadIDs()
-        XCTAssertEqual(cachedUnreadThreadIDs, ["thread-one"])
-        XCTAssertEqual(loader.loadCount, 1)
-    }
+        let initial = try await provider.loadUnreadThreadIDs()
+        XCTAssertEqual(initial, ["automation-chat"])
 
-    func testReloadsDecodedStateWhenFileSignatureChanges() async throws {
-        let stateURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("codex-dashboard-updated-global-state-\(UUID().uuidString).json")
-        let firstState = #"{"electron-thread-read-state-v1":{"unreadByIdentity":{"identity":{"local:092af2cb59bdd804c6f7f1cd1d85464b682974e43cd517397d25510024034d1c":["one"]}}}}"#
-        let secondState = #"{"electron-thread-read-state-v1":{"unreadByIdentity":{"identity":{"local:092af2cb59bdd804c6f7f1cd1d85464b682974e43cd517397d25510024034d1c":["two"]}}}}"#
-        try Data(firstState.utf8).write(to: stateURL)
-        addTeardownBlock { try? FileManager.default.removeItem(at: stateURL) }
-        let provider = CodexUnreadThreadIDProvider(stateURL: stateURL, identityKeyLoader: { "identity" })
-
-        let initialUnreadThreadIDs = try await provider.loadUnreadThreadIDs()
-        XCTAssertEqual(initialUnreadThreadIDs, ["one"])
-        try Data(secondState.utf8).write(to: stateURL)
-
-        let updatedUnreadThreadIDs = try await provider.loadUnreadThreadIDs()
-        XCTAssertEqual(updatedUnreadThreadIDs, ["two"])
+        var writer: OpaquePointer?
+        defer { sqlite3_close(writer) }
+        let openResult = sqlite3_open_v2(url.path, &writer, SQLITE_OPEN_READWRITE, nil)
+        XCTAssertEqual(openResult, SQLITE_OK)
+        let databaseBeforeUpdate = try Data(contentsOf: url)
+        let updatedState = #"{"unreadByIdentity":{"identity":{"\#(key)":[]}}}"#
+        let sql = """
+            PRAGMA journal_mode=WAL;
+            UPDATE settings SET value = '\(updatedState)'
+            WHERE scope = 'global' AND key = 'electron-thread-read-state-v1';
+            """
+        XCTAssertEqual(sqlite3_exec(writer, sql, nil, nil, nil), SQLITE_OK)
+        // Allow the journal-mode header to change, while the unread data stays in the WAL.
+        XCTAssertEqual(try Data(contentsOf: url).dropFirst(100), databaseBeforeUpdate.dropFirst(100))
+        let updated = try await provider.loadUnreadThreadIDs()
+        XCTAssertEqual(updated, [])
     }
 }

@@ -32,7 +32,7 @@ final class AccountWindowRuntimeContext {
     func makeCoordinator() throws -> AppCoordinator {
         let home = profile.codexHome
         let state = (managedWorkspace?.history ?? home).appendingPathComponent("state_5.sqlite")
-        let global = home.appendingPathComponent(".codex-global-state.json")
+        let global = CodexConfiguration.globalStateDatabaseURL(in: home)
         let auth = home.appendingPathComponent("auth.json")
         let executionHostKey = CodexUnreadThreadIDProvider.localExecutionHostKey(
             websocketURL: try managedWorkspace?.environment(profile.accountID)["CODEX_APP_SERVER_WS_URL"]
@@ -61,11 +61,11 @@ final class AccountWindowRuntimeContext {
         )
         return AppCoordinator(
             catalogProvider: CodexThreadCatalogProvider(stateDatabaseURL: state),
-            unreadThreadIDProvider: CodexUnreadThreadIDProvider(stateURL: global, executionHostKey: executionHostKey, identityKeyLoader: {
+            unreadThreadIDProvider: CodexUnreadThreadIDProvider(databaseURL: global, executionHostKey: executionHostKey, identityKeyLoader: {
                 guard FileManager.default.fileExists(atPath: auth.path) else { return nil }
                 return try CodexUnreadThreadIDProvider.identityKey(from: Data(contentsOf: auth))
             }),
-            compatibilityChecker: LocalCodexCompatibilityChecker(stateDatabaseURL: state, globalStateURL: global),
+            compatibilityChecker: LocalCodexCompatibilityChecker(stateDatabaseURL: state, globalStateDatabaseURL: global),
             userDefaults: UserDefaults(suiteName: "local.lawrenceawe.codex-dashboard.window.\(profile.accountID)") ?? .standard,
             codexHome: home,
             pollInactiveAccountUsage: false,
