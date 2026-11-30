@@ -172,7 +172,7 @@ final class ReviewLoopDriver: ReviewLoopDriving {
     }
 
     func readThread(_ threadID: String, reportTurnIDs: Set<String>) async throws -> ReviewThreadState {
-        let response = try await request("thread/read", ["threadId": threadID, "includeTurns": false])
+        let response = try await readThreadMetadata(threadID)
         guard var thread = response["thread"] as? [String: Any] else { throw ReviewLoopError("Codex returned no review chat.") }
         // Bounded metadata reads avoid hydrating a long tool transcript on every poll.
         let page = try await request("thread/turns/list", ["threadId": threadID, "limit": 100, "sortDirection": "asc", "itemsView": "notLoaded"])
@@ -206,6 +206,20 @@ final class ReviewLoopDriver: ReviewLoopDriving {
         }
         thread["turns"] = turns
         return try Self.threadState(["thread": thread])
+    }
+
+    private func readThreadMetadata(_ threadID: String) async throws -> [String: Any] {
+        do {
+            let response = try await request("thread/read", ["threadId": threadID, "includeTurns": false])
+            let thread = response["thread"] as? [String: Any]
+            let status = thread?["status"] as? [String: Any]
+            if status?["type"] as? String != "notLoaded" { return response }
+        } catch let error as ReviewLoopError where [
+            "thread not loaded: \(threadID)", "thread not found: \(threadID)", "thread not found",
+        ].contains(error.message) {
+            // The current app-server session may not have loaded the saved chat yet.
+        }
+        return try await request("thread/resume", ["threadId": threadID, "excludeTurns": true])
     }
 
     static func threadState(_ response: [String: Any]) throws -> ReviewThreadState {

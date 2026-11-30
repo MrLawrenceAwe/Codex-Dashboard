@@ -3,6 +3,44 @@ import XCTest
 
 @MainActor
 final class ReviewLoopDriverTests: ReviewLoopTestCase {
+    func testResumeLoadsSavedChatAndContinuesInterruptedReviewOnce() async throws {
+        for readError in [nil, "thread not found: thread-1", "thread not loaded: thread-1"] {
+            let (coordinator, store, setupDriver) = try make()
+            await coordinator.advance(using: setupDriver, threads: [])
+            store.loops[0].phase = .blocked
+            let recovered = ReviewLoopCoordinator(store: store)
+            let connection = ReviewResumeDevTools(readError: readError)
+            let workspace = try await setupDriver.workspace(at: project.path)
+            let driver = ReviewLoopDriver(devTools: connection,
+                target: DevToolsTarget(id: "test", type: "page", url: nil, webSocketURL: nil),
+                workspaceCheckpoint: ReviewFixedWorkspaceCheckpoint(state: workspace))
+
+            try recovered.apply(action(.resume, for: recovered), projects: [project])
+            await recovered.advance(using: driver, threads: [])
+            await recovered.advance(using: driver, threads: [])
+
+            XCTAssertEqual(recovered.loops[0].phase, .running, recovered.loops[0].message)
+            XCTAssertEqual(recovered.loops[0].rounds.map(\.threadID), ["thread-1"])
+            let methods = await connection.methods
+            XCTAssertEqual(methods, ["thread/read", "thread/resume", "thread/turns/list", "turn/start",
+                                     "thread/read", "thread/turns/list"])
+        }
+    }
+
+    func testThreadReadErrorDoesNotResumeChatOnUnrelatedFailure() async throws {
+        let connection = ReviewResumeDevTools(readError: "Connection unavailable")
+        let driver = ReviewLoopDriver(devTools: connection,
+            target: DevToolsTarget(id: "test", type: "page", url: nil, webSocketURL: nil))
+        do {
+            _ = try await driver.readThread("thread-1", reportTurnIDs: [])
+            XCTFail("The read error must reach the loop")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Connection unavailable")
+        }
+        let methods = await connection.methods
+        XCTAssertEqual(methods, ["thread/read"])
+    }
+
     func testStopDuringFinalFixCheckpointDoesNotSubmitTurn() async throws {
         let (coordinator, _, setupDriver) = try make()
         await coordinator.advance(using: setupDriver, threads: [])
@@ -249,6 +287,47 @@ final class ReviewLoopDriverTests: ReviewLoopTestCase {
         XCTAssertEqual(running.turns.first?.status, .inProgress)
     }
 
+}
+
+private actor ReviewResumeDevTools: DevToolsServing {
+    let readError: String?
+    var methods: [String] = []
+    private var loaded = false
+    private var continued = false
+
+    init(readError: String?) { self.readError = readError }
+
+    func mainRendererTargets() async -> [DevToolsTarget] { [] }
+    func evaluateBoolean(_ expression: String, in target: DevToolsTarget) async throws -> Bool { false }
+    func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) async throws -> String? {
+        let prefix = "window.__codexDashboard?.requestAppServer?.("
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(expression.dropFirst(prefix.count).dropLast().utf8)) as? [String: Any])
+        let method = try XCTUnwrap(request["method"] as? String)
+        let params = try XCTUnwrap(request["params"] as? [String: Any])
+        methods.append(method)
+        XCTAssertEqual(params["threadId"] as? String, "thread-1")
+        switch method {
+        case "thread/read":
+            if !loaded, let readError {
+                return String(decoding: try JSONSerialization.data(withJSONObject: ["error": ["message": readError]]), as: UTF8.self)
+            }
+            let status = continued ? "active" : loaded ? "idle" : "notLoaded"
+            return #"{"result":{"thread":{"cwd":"/tmp/example","status":{"type":"\#(status)"}}}}"#
+        case "thread/resume":
+            XCTAssertEqual(params["excludeTurns"] as? Bool, true)
+            loaded = true
+            return #"{"result":{"thread":{"cwd":"/tmp/example","status":{"type":"idle"}}}}"#
+        case "thread/turns/list":
+            return continued
+                ? #"{"result":{"data":[{"id":"turn-1","status":"interrupted"},{"id":"turn-2","status":"inProgress"}]}}"#
+                : #"{"result":{"data":[{"id":"turn-1","status":"interrupted"}]}}"#
+        case "turn/start" where loaded:
+            continued = true
+            return #"{"result":{"turn":{"id":"turn-2"}}}"#
+        default:
+            throw ReviewLoopError("Unexpected request: \(method)")
+        }
+    }
 }
 
 private struct ReviewFixedWorkspaceCheckpoint: ReviewWorkspaceChecking {

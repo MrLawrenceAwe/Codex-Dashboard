@@ -1152,12 +1152,13 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
             window.dispatchEvent(new MessageEvent('message',{data:{type:'mcp-response',hostId:'local',message:{id:request.request.id,result:{method:request.request.method,host:request.hostId}}}}));
           }};
           const response = JSON.parse(await window.__codexDashboard.requestAppServer({method:'project/list',params:{limit:100}}));
+          const resumed = JSON.parse(await window.__codexDashboard.requestAppServer({method:'thread/resume',params:{threadId:'thread',excludeTurns:true}}));
           const interrupted = JSON.parse(await window.__codexDashboard.requestAppServer({method:'turn/interrupt',params:{threadId:'thread',turnId:'turn'}}));
           const rejected = JSON.parse(await window.__codexDashboard.requestAppServer({method:'thread/archive',params:{}}));
-          return [response.result.method,response.result.host,interrupted.result.method,!!rejected.error];
+          return [response.result.method,response.result.host,resumed.result.method,interrupted.result.method,!!rejected.error];
         })()
         """) as? [AnyHashable]
-        XCTAssertEqual(result, ["project/list", "local", "turn/interrupt", true])
+        XCTAssertEqual(result, ["project/list", "local", "thread/resume", "turn/interrupt", true])
     }
 
     func testTeardownSettlesPendingRequestWithoutRetry() async throws {
