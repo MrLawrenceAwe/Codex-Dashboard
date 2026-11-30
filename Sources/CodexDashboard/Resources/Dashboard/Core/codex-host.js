@@ -52,10 +52,11 @@ const codexHost = {
 
   async newChat(projectID = null) {
     if (!projectID) {
-      // Codex's projectless action explicitly clears the active project.
+      // Codex accepts renderer messages from its own window and origin.
       window.dispatchEvent(new MessageEvent('message', {
         data: { type: 'new-projectless-task' },
-        source: null,
+        source: window,
+        origin: window.location.origin,
       }));
       return true;
     }

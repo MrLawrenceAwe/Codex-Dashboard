@@ -111,6 +111,7 @@ final class GlobalNewChatWebTests: SerializedDashboardWebTestCase {
           } };
           window.addEventListener('message', event => {
             if (event.data?.type !== 'new-projectless-task') return;
+            if (event.source !== window || event.origin !== window.location.origin) return;
             window.projectlessChats++;
             host.__reactFiber$test.memoizedProps.selectedProject = null;
           });
