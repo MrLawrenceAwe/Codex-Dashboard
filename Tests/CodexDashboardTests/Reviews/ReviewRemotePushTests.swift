@@ -62,17 +62,18 @@ final class ReviewRemotePushTests: XCTestCase {
         let previous = try await git(["rev-parse", "HEAD"], at: checkout)
         _ = try await git(["commit", "--allow-empty", "-m", "Fix"], at: checkout)
         let fix = try await ReviewWorkspaceCheckpoint().workspace(at: checkout)
-        let fetchHead = URL(fileURLWithPath: checkout).appendingPathComponent(".git/FETCH_HEAD").path
-        XCTAssertFalse(FileManager.default.fileExists(atPath: fetchHead))
+        let trackingRef = try await removeTrackingRef(at: checkout)
         do {
             _ = try await ReviewGitPublisher().reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: fix) {
-                if FileManager.default.fileExists(atPath: fetchHead) { throw CancellationError() }
+                if FileManager.default.fileExists(atPath: trackingRef) { throw CancellationError() }
             }
             XCTFail("Stop after fetching must prevent a new push")
         } catch is CancellationError {}
-        XCTAssertTrue(FileManager.default.fileExists(atPath: fetchHead))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: trackingRef))
         let published = try await git(["rev-parse", "refs/heads/main"], at: remote)
+        let reviewRefs = try await git(["for-each-ref", "refs/worktree/codex-dashboard/review-fetch"], at: checkout)
         XCTAssertEqual(published, previous)
+        XCTAssertTrue(reviewRefs.isEmpty)
     }
 
     func testPushKeepsVerifiedDestinationWhenRemoteChangesAfterFetch() async throws {
@@ -82,13 +83,12 @@ final class ReviewRemotePushTests: XCTestCase {
         _ = try await git(["push", "-u", "origin", "main"], at: checkout)
         _ = try await git(["commit", "--allow-empty", "-m", "Fix"], at: checkout)
         let workspace = try await ReviewWorkspaceCheckpoint().workspace(at: checkout)
-        let fetchHead = URL(fileURLWithPath: checkout).appendingPathComponent(".git/FETCH_HEAD").path
-        XCTAssertFalse(FileManager.default.fileExists(atPath: fetchHead))
+        let trackingRef = try await removeTrackingRef(at: checkout)
 
         let publication = try await ReviewGitPublisher().reconcileAndPublishFix(
             workspace.revision, at: checkout, expectedWorkspace: workspace
         ) {
-            guard FileManager.default.fileExists(atPath: fetchHead) else { return }
+            guard FileManager.default.fileExists(atPath: trackingRef) else { return }
             let change = Process()
             change.executableURL = GitExecutable.url
             change.arguments = ["-C", checkout, "remote", "set-url", "--push", "origin", other]
@@ -103,6 +103,42 @@ final class ReviewRemotePushTests: XCTestCase {
         let unexpected = try await git(["for-each-ref", "refs/heads"], at: other)
         XCTAssertEqual(published, workspace.revision)
         XCTAssertTrue(unexpected.isEmpty)
+    }
+
+    private func removeTrackingRef(at checkout: String) async throws -> String {
+        let ref = "refs/remotes/origin/main"
+        _ = try await git(["update-ref", "-d", ref], at: checkout)
+        let path = try await git(["rev-parse", "--path-format=absolute", "--git-path", ref], at: checkout)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+        return path
+    }
+
+    func testPublicationPreservesFetchHeadFromAnotherRemote() async throws {
+        let (checkout, remote) = try await fixture()
+        let other = URL(fileURLWithPath: remote).deletingLastPathComponent().appendingPathComponent("other.git").path
+        _ = try await git(["init", "--bare", other], at: checkout)
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        _ = try await git(["switch", "-c", "unrelated"], at: checkout)
+        _ = try await git(["commit", "--allow-empty", "-m", "Unrelated"], at: checkout)
+        _ = try await git(["push", other, "HEAD:refs/heads/main"], at: checkout)
+        _ = try await git(["switch", "main"], at: checkout)
+        _ = try await git(["commit", "--allow-empty", "-m", "Fix"], at: checkout)
+        _ = try await git(["fetch", other, "main"], at: checkout)
+        let fetchHeadPath = try await git(["rev-parse", "--path-format=absolute", "--git-path", "FETCH_HEAD"], at: checkout)
+        let fetchHead = URL(fileURLWithPath: fetchHeadPath)
+        let previousFetch = try Data(contentsOf: fetchHead)
+        let checkpoint = ReviewWorkspaceCheckpoint()
+        let workspace = try await checkpoint.workspace(at: checkout)
+
+        let publication = try await ReviewGitPublisher().reconcileAndPublishFix(
+            workspace.revision, at: checkout, expectedWorkspace: workspace)
+
+        let published = try await git(["rev-parse", "refs/heads/main"], at: remote)
+        let reviewRefs = try await git(["for-each-ref", "refs/worktree/codex-dashboard/review-fetch"], at: checkout)
+        XCTAssertEqual(publication, .published)
+        XCTAssertEqual(published, workspace.revision)
+        XCTAssertEqual(try Data(contentsOf: fetchHead), previousFetch)
+        XCTAssertTrue(reviewRefs.isEmpty)
     }
 
     func testPushUsesConfiguredUpstreamWhenTagSharesBranchName() async throws {

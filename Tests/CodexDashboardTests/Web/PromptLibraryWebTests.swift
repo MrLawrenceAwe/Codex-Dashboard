@@ -186,7 +186,7 @@ final class PromptLibraryWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(result, [true, true, "Remote notes", true, true, true, 2])
     }
 
-    func testNewPromptInConcurrentlyDeletedSectionMovesToGeneral() async throws {
+    func testNewPromptInConcurrentlyDeletedSectionMovesToGeneralInEitherSaveOrder() async throws {
         let webView = try await DashboardWebTestHarness.promptLibraryWebView()
         let result = try await webView.evaluateJavaScript("""
         (() => {
@@ -194,16 +194,20 @@ final class PromptLibraryWebTests: SerializedDashboardWebTestCase {
           window.__codexDashboard.applyPromptLibrary(base);
           const desired = { ...base, prompts: [{ id: 'added', name: 'New prompt',
             content: 'Keep this content', section: 'Personal', scope: { type: 'global' } }] };
-          localStorage.setItem('codex-dashboard.pending-prompt-change.0000000000001.remote',
-            JSON.stringify({ base, desired: { ...base, sections: [] } }));
-          localStorage.setItem('codex-dashboard.pending-prompt-change.0000000000002.local',
-            JSON.stringify({ base, desired }));
-          const merged = JSON.parse(window.__codexDashboard.exportPendingPromptLibrary());
-          return [merged.prompts.length, merged.prompts[0].content,
-            merged.prompts[0].section, !merged.sections.includes('Personal')];
+          const deletion = { ...base, sections: [] };
+          return [[deletion, desired], [desired, deletion]].map(changes => {
+            changes.forEach((change, index) => {
+              localStorage.setItem('codex-dashboard.pending-prompt-change.' + index,
+                JSON.stringify({ base, desired: change }));
+            });
+            const merged = JSON.parse(window.__codexDashboard.exportPendingPromptLibrary());
+            return [merged.prompts.length, merged.prompts[0].content,
+              merged.prompts[0].section, !merged.sections.includes('Personal')];
+          });
         })()
-        """) as? [AnyHashable]
-        XCTAssertEqual(result, [1, "Keep this content", "General", true])
+        """) as? [[AnyHashable]]
+        let expected: [AnyHashable] = [1, "Keep this content", "General", true]
+        XCTAssertEqual(result, [expected, expected])
     }
 
     func testRendererPromptValidationMatchesNativeRequiredFields() async throws {

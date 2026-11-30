@@ -109,7 +109,8 @@ const promptStore = (() => {
     }
 
     const removedSections = new Set(base.sections.filter(section => !desired.sections.includes(section)));
-    const concurrentlyDeletedSections = new Set(base.sections.filter(section => !current.sections.includes(section)));
+    const deletedSections = new Set(base.sections.filter(section =>
+      removedSections.has(section) || !current.sections.includes(section)));
     const sections = current.sections.filter(section => !removedSections.has(section));
     sections.push(...desired.sections.filter(section => !base.sections.includes(section) && !sections.includes(section)));
     if (!jsonValuesEqual(base.sections, desired.sections)) {
@@ -117,7 +118,7 @@ const promptStore = (() => {
       sections.sort((left, right) => (order.get(left) ?? Infinity) - (order.get(right) ?? Infinity));
     }
     // Keep new or moved prompts without restoring their deleted destination section.
-    const survivingPrompts = prompts.map(prompt => concurrentlyDeletedSections.has(normalizeSection(prompt.section))
+    const survivingPrompts = prompts.map(prompt => deletedSections.has(normalizeSection(prompt.section))
       ? { ...prompt, section: promptLibraryContract.defaultSection } : prompt);
     return normalizedLibrary({ version, prompts: survivingPrompts, sections });
   }

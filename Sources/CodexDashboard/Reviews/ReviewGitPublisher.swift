@@ -200,14 +200,28 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         guard advertised.terminationStatus == 0 else {
             throw ReviewLoopError(String(decoding: advertised.standardError, as: UTF8.self))
         }
-        // Fetch the destination's history without changing the local branch.
-        let arguments = ["fetch", "--no-tags", "--no-recurse-submodules"] + (updateTrackingRefs ? [] : ["--refmap="])
-        let fetched = try await runMutation(arguments + ["--", target.reference, ref],
-                                            at: path, timeout: 60, environment: target.environment, checkActive: checkActive)
-        guard fetched.terminationStatus == 0 else {
-            throw ReviewLoopError(String(decoding: fetched.standardError, as: UTF8.self))
+        // FETCH_HEAD can change when another fetch runs in this checkout.
+        let fetchedRef = "refs/worktree/codex-dashboard/review-fetch/\(UUID().uuidString)"
+        let arguments = ["fetch", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules"]
+            + (updateTrackingRefs ? [] : ["--refmap="])
+        let revision: Result<String, any Error>
+        do {
+            let fetched = try await runMutation(arguments + ["--", target.reference, ref + ":" + fetchedRef],
+                                                 at: path, timeout: 60, environment: target.environment, checkActive: checkActive)
+            guard fetched.terminationStatus == 0 else {
+                throw ReviewLoopError(String(decoding: fetched.standardError, as: UTF8.self))
+            }
+            revision = .success(try await ReviewGitCommand.output(["rev-parse", fetchedRef + "^{commit}"], at: path))
+        } catch {
+            revision = .failure(error)
         }
-        return try await ReviewGitCommand.output(["rev-parse", "FETCH_HEAD^{commit}"], at: path)
+        // Cleanup must run even when the publication task was cancelled.
+        let cleanup = await Task.detached {
+            _ = try await ReviewGitCommand.output(["update-ref", "-d", fetchedRef], at: path)
+        }.result
+        let commit = try revision.get()
+        try cleanup.get()
+        return commit
     }
 
     private func mergeRemote(_ commit: String, at path: String,
