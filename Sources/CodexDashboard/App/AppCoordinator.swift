@@ -137,6 +137,10 @@ final class AppCoordinator: ObservableObject {
     }
 
     func startMonitoring() {
+        ReviewWorkspaceReservations.shared.monitorChats(from: self) { [weak self] in
+            guard let self, dashboardRuntime?.codexIsRunning == true else { return [] }
+            return threads
+        }
         let deadlineUsageRefresh: DeadlineUsageRefreshHandler = { [weak self] accountID in
             await self?.refreshUsageForScheduledNotification(accountID)
         }
@@ -195,6 +199,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func stopMonitoring() {
+        ReviewWorkspaceReservations.shared.stopMonitoringChats(from: self)
         refreshGeneration += 1
         accounts.persistUsageCache(force: true)
         refreshScheduler.stop()

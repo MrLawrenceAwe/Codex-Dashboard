@@ -1,6 +1,6 @@
 import Foundation
 
-/// The dashboard process owns reservations for every account's review loops.
+/// Review loops coordinate workspace access across the dashboard process.
 @MainActor
 final class ReviewWorkspaceReservations {
     static let shared = ReviewWorkspaceReservations()
@@ -11,6 +11,24 @@ final class ReviewWorkspaceReservations {
     }
 
     private var reservations: [UUID: Reservation] = [:]
+    private var chatSnapshots: [ObjectIdentifier: () -> [ThreadSummary]] = [:]
+
+    func monitorChats(from source: AnyObject, snapshot: @escaping () -> [ThreadSummary]) {
+        chatSnapshots[ObjectIdentifier(source)] = snapshot
+    }
+
+    func stopMonitoringChats(from source: AnyObject) {
+        chatSnapshots.removeValue(forKey: ObjectIdentifier(source))
+    }
+
+    func hasRunningChat(in root: String, excluding threadID: String?) -> Bool {
+        chatSnapshots.values.contains { snapshot in
+            snapshot().contains { thread in
+                thread.id != threadID && thread.runState == .running && thread.checkoutPath.hasPrefix("/")
+                    && FileSystemPath.overlaps(FileSystemPath.canonicalPath(thread.checkoutPath), root)
+            }
+        }
+    }
 
     func check(_ root: String, for loopID: UUID) throws {
         if let owner = reservations.first(where: { id, reservation in

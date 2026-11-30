@@ -50,7 +50,7 @@ struct SharedProjectCatalog: Codable, Equatable {
             }
         }
         var claimed = Set(replica.links.filter { present.contains($0.key) }.map(\.value))
-        var added = false
+        var added = Set<String>()
         for project in snapshot {
             let value = Value(project)
             var sharedID = replica.links[project.id]
@@ -65,7 +65,10 @@ struct SharedProjectCatalog: Codable, Equatable {
             }
             if sharedID == nil {
                 let id = UUID().uuidString
-                sharedID = id; projects[id] = value; order.append(id); added = true
+                sharedID = id
+                projects[id] = value
+                if fresh { order.append(id) }
+                else { added.insert(id) }
             }
             guard let id = sharedID else { continue }
             claimed.insert(id)
@@ -81,10 +84,26 @@ struct SharedProjectCatalog: Codable, Equatable {
         }
         let currentOrder = snapshot.compactMap { replica.links[$0.id] }.filter { projects[$0] != nil }
         let common = Set(currentOrder).intersection(replica.order)
-        let reordered = replica.order.filter { common.contains($0) } != currentOrder.filter { common.contains($0) }
-        if !fresh, added || reordered {
-            let included = Set(currentOrder)
-            order = currentOrder + order.filter { !included.contains($0) }
+        let observedOrder = currentOrder.filter { common.contains($0) }
+        if replica.order.filter({ common.contains($0) }) != observedOrder {
+            // Reorder the known projects in their existing slots, preserving projects
+            // that were added in another window and are not yet in this snapshot.
+            var reordered = observedOrder.makeIterator()
+            order = order.map { common.contains($0) ? reordered.next() ?? $0 : $0 }
+        }
+        if !added.isEmpty {
+            // Use the visible projects' positions in the merged order so an
+            // insertion keeps its place even when those projects trade places.
+            let visible = Set(currentOrder).subtracting(added)
+            var positions = order.indices.reversed().filter { visible.contains(order[$0]) }.makeIterator()
+            var insertionIndex = order.endIndex
+            for id in currentOrder.reversed() {
+                if added.contains(id) {
+                    order.insert(id, at: insertionIndex)
+                } else if let position = positions.next() {
+                    insertionIndex = position
+                }
+            }
         }
         replica.links = replica.links.filter { present.contains($0.key) }
         replica.observed = Dictionary(uniqueKeysWithValues: snapshot.map { ($0.id, Value($0)) })

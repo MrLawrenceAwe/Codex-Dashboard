@@ -144,4 +144,37 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         XCTAssertEqual(secondDriver.createCalls, 1)
         XCTAssertEqual(second.loops.last?.phase, .running)
     }
+
+    func testChatInAnotherAccountBlocksReviewAndFixInTheSameCheckout() async throws {
+        let reservations = ReviewWorkspaceReservations()
+        let account = ReviewTestDriver()
+        let coordinator = ReviewLoopCoordinator(store: ReviewTestStore(), workspaceReservations: reservations)
+        try coordinator.apply(startAction(id: "review", kind: .start, projectID: project.id,
+                                         promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+        let driver = ReviewTestDriver()
+        let competingChat = ThreadSummary.fixture(id: "other-chat", checkoutPath: project.path + "/Sources", runState: .running)
+        var accountThreads = [competingChat]
+        reservations.monitorChats(from: account) { accountThreads }
+
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops.last?.phase, .waiting)
+        XCTAssertTrue(driver.createdThreads.isEmpty)
+
+        accountThreads = [ThreadSummary.fixture(id: "other-chat", checkoutPath: "/tmp/unrelated", runState: .running)]
+        await coordinator.advance(using: driver, threads: [])
+        let reviewThreadID = try XCTUnwrap(driver.createdThreads.first)
+        driver.review(priorities: [.p2])
+        await coordinator.advance(using: driver, threads: [])
+
+        accountThreads = [competingChat]
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops.last?.phase, .blocked)
+        XCTAssertEqual(driver.prompts.count, 1)
+
+        // Managed windows may report the loop's own chat from their shared history.
+        accountThreads = [ThreadSummary.fixture(id: reviewThreadID, checkoutPath: project.path, runState: .running)]
+        try coordinator.apply(action(.resume, for: coordinator), projects: [project])
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(driver.prompts.count, 2)
+    }
 }

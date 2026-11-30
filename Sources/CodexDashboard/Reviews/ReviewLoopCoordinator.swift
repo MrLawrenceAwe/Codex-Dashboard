@@ -713,11 +713,11 @@ final class ReviewLoopCoordinator {
     }
 
     private func hasOtherRunningTask(_ threads: [RendererThread], root: String, excluding: String?) -> Bool {
-        threads.contains { thread in
-            let cwd = FileSystemPath.canonicalPath(thread.checkoutPath)
-            let root = FileSystemPath.canonicalPath(root)
-            return thread.id != excluding && thread.runState == .running && FileSystemPath.overlaps(cwd, root)
-        }
+        let root = FileSystemPath.canonicalPath(root)
+        return threads.contains { thread in
+            thread.id != excluding && thread.runState == .running
+                && FileSystemPath.overlaps(FileSystemPath.canonicalPath(thread.checkoutPath), root)
+        } || workspaceReservations.hasRunningChat(in: root, excluding: excluding)
     }
 
     var progress: [String: ReviewLoopProgress] {

@@ -130,6 +130,31 @@ final class SharedProjectCatalogTests: XCTestCase {
         catalog.observe(replicaID: "other", snapshot: [project("b", "Original"), project("new", "New", path: "/tmp/another")])
         XCTAssertEqual(catalog.order.compactMap { catalog.projects[$0]?.name }, ["Original", "New"])
     }
+
+    func testConcurrentProjectAdditionPreservesReorderInEitherObservationOrder() {
+        let first = project("a", "First", path: "/tmp/first")
+        let second = project("b", "Second", path: "/tmp/second")
+        let otherFirst = project("other-a", "First", path: "/tmp/first")
+        let otherSecond = project("other-b", "Second", path: "/tmp/second")
+        let added = project("other-c", "New", path: "/tmp/new")
+
+        for reorderFirst in [true, false] {
+            for position in 0...2 {
+                var catalog = SharedProjectCatalog()
+                catalog.observe(replicaID: "main", snapshot: [first, second])
+                catalog.observe(replicaID: "other", snapshot: [otherFirst, otherSecond])
+                var otherOrder = [otherFirst, otherSecond]
+                otherOrder.insert(added, at: position)
+                if reorderFirst { catalog.observe(replicaID: "main", snapshot: [second, first]) }
+                catalog.observe(replicaID: "other", snapshot: otherOrder)
+                if !reorderFirst { catalog.observe(replicaID: "main", snapshot: [second, first]) }
+                var expected = ["Second", "First"]
+                expected.insert("New", at: position)
+                XCTAssertEqual(catalog.order.compactMap { catalog.projects[$0]?.name }, expected)
+            }
+        }
+    }
+
     func testPinsMergeInBothDirectionsWithoutUnpinningFreshWindows() throws {
         var catalog = setup()
         let id = try XCTUnwrap(catalog.replicas["main"]?.links["a"])
