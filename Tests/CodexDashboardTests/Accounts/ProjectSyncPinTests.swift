@@ -24,7 +24,7 @@ final class ProjectSyncPinTests: XCTestCase {
         XCTAssertEqual(pins, ["project"])
 
         // The user then unpins it between the native read and the renderer write.
-        renderer.beforePresentationWrite = "window.pins = []"
+        renderer.beforePinWrite = "window.pins = []"
         let staleUnpin = try await connection.setPresentation(
             order: order, pinned: ["project", "second"], snapshot: projects, observedSidebarPins: ["project"])
         XCTAssertFalse(staleUnpin)
@@ -55,7 +55,7 @@ final class ProjectSyncPinTests: XCTestCase {
         let preserved = try await renderer.webView.evaluateJavaScript("window.order") as? [String]
         XCTAssertEqual(preserved, user)
 
-        renderer.beforePresentationWrite = "window.order = ['project', 'second', 'third']"
+        renderer.beforeOrderWrite = "window.order = ['project', 'second', 'third']"
         let staleWrite = try await connection.setPresentation(
             order: shared, pinned: [], snapshot: projects, observedSidebarOrder: user)
         XCTAssertFalse(staleWrite)
@@ -69,11 +69,44 @@ final class ProjectSyncPinTests: XCTestCase {
         XCTAssertEqual(confirmed, shared)
     }
 
+    func testDeferredReorderDoesNotReplayAnAcknowledgedPin() async throws {
+        let renderer = try await Renderer()
+        defer { DashboardWebTestHarness.releaseWebViews() }
+        let connection = ProjectSyncConnection(
+            endpoint: .init(id: "secondary", home: URL(fileURLWithPath: "/tmp"), port: 0), client: renderer)
+        let original = ["project", "second", "third"]
+        let shared = ["second", "project", "third"]
+        let projects = original.map { CodexProject(id: $0, name: $0, roots: [.init(path: "/tmp/\($0)")]) }
+        var catalog = SharedProjectCatalog()
+        for id in ["main", "secondary"] {
+            catalog.observe(replicaID: id, snapshot: projects)
+            catalog.observePinned(replicaID: id, appServerProjectIDs: [])
+        }
+        catalog.observePinned(replicaID: "main", appServerProjectIDs: ["project"])
+
+        renderer.beforeOrderWrite = "window.order = ['third', 'project', 'second']"
+        let applied = try await connection.setPresentation(
+            order: shared, pinned: ["project"], snapshot: projects,
+            observedSidebarOrder: original, observedSidebarPins: []) { order, pinned in
+            catalog.acknowledgePresentation(replicaID: "secondary", order: order, pinned: pinned)
+        }
+        let pins = try await connection.pinned(in: projects)
+        let order = try await renderer.webView.evaluateJavaScript("window.order") as? [String]
+        XCTAssertFalse(applied)
+        XCTAssertEqual(pins, ["project"])
+        XCTAssertEqual(order, ["third", "project", "second"])
+
+        catalog.observePinned(replicaID: "main", appServerProjectIDs: [])
+        catalog.observePinned(replicaID: "secondary", appServerProjectIDs: pins)
+        XCTAssertTrue(catalog.pinned.isEmpty)
+    }
+
     @MainActor
     private final class Renderer: DevToolsServing {
         let webView: WKWebView
         let target = DevToolsTarget(id: "fixture", type: "page", url: nil, webSocketURL: nil)
-        var beforePresentationWrite: String?
+        var beforePinWrite: String?
+        var beforeOrderWrite: String?
 
         init() async throws {
             webView = DashboardWebTestHarness.makeWebView()
@@ -107,9 +140,13 @@ final class ProjectSyncPinTests: XCTestCase {
         }
 
         func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) async throws -> String? {
-            if expression.contains("setPinnedProjects(request.pinned)"), let beforePresentationWrite {
-                self.beforePresentationWrite = nil
-                _ = try await webView.evaluateJavaScript(beforePresentationWrite)
+            if expression.contains("setProjectOrder(request.ids)"), let beforeOrderWrite {
+                self.beforeOrderWrite = nil
+                _ = try await webView.evaluateJavaScript(beforeOrderWrite)
+            }
+            if expression.contains("setPinnedProjects(request.ids)"), let beforePinWrite {
+                self.beforePinWrite = nil
+                _ = try await webView.evaluateJavaScript(beforePinWrite)
             }
             // Supply fixture services in place of discovery from Codex's webpack runtime.
             let discovery = try XCTUnwrap(expression.range(

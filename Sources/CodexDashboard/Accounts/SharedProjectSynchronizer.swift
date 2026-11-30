@@ -108,14 +108,13 @@ final class SharedProjectSynchronizer {
         let desiredPinned = catalog.pinned.compactMap { appServerIDBySharedID[$0] }
         let removed = catalog.replicas[id]?.retiredAppServerProjectIDs ?? []
         try await connection.refreshSidebar(snapshot: actual, removingAppServerProjectIDs: removed)
-        guard try await connection.setPresentation(order: desired, pinned: desiredPinned, snapshot: actual,
-                                                   removingAppServerProjectIDs: removed,
-                                                   observedSidebarOrder: observedPresentation.sidebarOrderIDs,
-                                                   observedSidebarPins: observedPresentation.sidebarPinnedIDs) else {
-            return // Observe the edit on the next pass before acknowledging presentation.
+        try await connection.setPresentation(order: desired, pinned: desiredPinned, snapshot: actual,
+                                             removingAppServerProjectIDs: removed,
+                                             observedSidebarOrder: observedPresentation.sidebarOrderIDs,
+                                             observedSidebarPins: observedPresentation.sidebarPinnedIDs) { order, pinned in
+            catalog.acknowledgePresentation(replicaID: id, order: order, pinned: pinned)
+            try save()
         }
-        catalog.acknowledgePresentation(replicaID: id, order: desired, pinned: desiredPinned)
-        try save()
     }
 
     private func save() throws {

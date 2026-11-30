@@ -15,6 +15,25 @@ enum ReviewPublicationOutcome: Equatable, Sendable {
 struct ReviewGitPublisher: ReviewGitPublishing {
     private let workspaceCheckpoint: any ReviewWorkspaceChecking
 
+    private struct RemoteTarget {
+        let reference: String
+        var environment: [String: String] = [:]
+
+        static func resolvedURL(_ url: String) -> Self {
+            // Git rewrites a URL argument again. Map a fresh alias to the
+            // already-resolved destination so lookup and push get the same URL.
+            let alias = "dashboard-review-\(UUID().uuidString)://destination"
+            let index = Int(ProcessInfo.processInfo.environment["GIT_CONFIG_COUNT"] ?? "") ?? 0
+            return Self(reference: alias, environment: [
+                "GIT_CONFIG_COUNT": String(index + 2),
+                "GIT_CONFIG_KEY_\(index)": "url.\(url).insteadOf",
+                "GIT_CONFIG_VALUE_\(index)": alias,
+                "GIT_CONFIG_KEY_\(index + 1)": "url.\(url).pushInsteadOf",
+                "GIT_CONFIG_VALUE_\(index + 1)": alias,
+            ])
+        }
+    }
+
     init(workspaceCheckpoint: any ReviewWorkspaceChecking = ReviewWorkspaceCheckpoint()) {
         self.workspaceCheckpoint = workspaceCheckpoint
     }
@@ -63,12 +82,14 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             let fetchURL = try await remoteURLs(["remote", "get-url", "--", remote], at: path).first
             let pushURLs = try await remoteURLs(["remote", "get-url", "--push", "--all", "--", remote], at: path)
             guard !pushURLs.isEmpty else { throw ReviewLoopError("The remote has no push destination.") }
-            var updates: [(target: String, revision: String)] = []
+            let namedRemote = RemoteTarget(reference: remote)
+            var updates: [(target: RemoteTarget, revision: String)] = []
             var remoteRequiresVerifiedHead = false
             for url in pushURLs {
                 try await checkActive()
-                let fetchTarget = url == fetchURL ? remote : url
-                let pushTarget = pushURLs.count == 1 ? remote : url
+                let resolved = RemoteTarget.resolvedURL(url)
+                let fetchTarget = url == fetchURL ? namedRemote : resolved
+                let pushTarget = pushURLs.count == 1 ? namedRemote : resolved
                 var revision = commit
                 if let remoteCommit = try await remoteRevision(destination, from: fetchTarget, at: path, checkActive: checkActive) {
                     if try await workspaceCheckpoint.isAncestor(commit, of: remoteCommit, at: path),
@@ -118,8 +139,8 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                 let revision = fixTree == verifiedTree ? update.revision : verifiedCommit
                 let result = try await runMutation(
                     ["push", "--no-force", "--no-mirror", "--no-follow-tags", "--recurse-submodules=no",
-                     "--", update.target, revision + ":" + destination],
-                    at: path, timeout: 60, checkActive: checkActive)
+                     "--", update.target.reference, revision + ":" + destination],
+                    at: path, timeout: 60, environment: update.target.environment, checkActive: checkActive)
                 guard result.terminationStatus == 0 else {
                     throw ReviewLoopError(String(decoding: result.standardError, as: UTF8.self)
                         .trimmingCharacters(in: .whitespacesAndNewlines))
@@ -150,18 +171,17 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         return String(decoding: result.standardOutput, as: UTF8.self).split(separator: "\n").map(String.init)
     }
 
-    private func remoteRevision(_ ref: String, from target: String, at path: String,
+    private func remoteRevision(_ ref: String, from target: RemoteTarget, at path: String,
                                 checkActive: @MainActor @Sendable () throws -> Void) async throws -> String? {
-        let advertised = try await Subprocess.run(executableURL: URL(fileURLWithPath: "/usr/bin/env"),
-            arguments: ["GIT_TERMINAL_PROMPT=0", GitExecutable.url.path, "-C", path,
-                        "ls-remote", "--exit-code", "--refs", "--", target, ref], timeout: 60)
+        let advertised = try await runRemoteCommand(["ls-remote", "--exit-code", "--refs", "--", target.reference, ref],
+                                                     at: path, timeout: 60, environment: target.environment)
         if advertised.terminationStatus == 2 { return nil }
         guard advertised.terminationStatus == 0 else {
             throw ReviewLoopError(String(decoding: advertised.standardError, as: UTF8.self))
         }
         // Fetch the destination's history without changing the local branch.
-        let fetched = try await runMutation(["fetch", "--no-tags", "--no-recurse-submodules", "--", target, ref],
-                                            at: path, timeout: 60, checkActive: checkActive)
+        let fetched = try await runMutation(["fetch", "--no-tags", "--no-recurse-submodules", "--", target.reference, ref],
+                                            at: path, timeout: 60, environment: target.environment, checkActive: checkActive)
         guard fetched.terminationStatus == 0 else {
             throw ReviewLoopError(String(decoding: fetched.standardError, as: UTF8.self))
         }
@@ -194,12 +214,20 @@ struct ReviewGitPublisher: ReviewGitPublishing {
 
     @MainActor
     private func runMutation(_ arguments: [String], at path: String, timeout: TimeInterval,
+                             environment: [String: String] = [:],
                              checkActive: @MainActor @Sendable () throws -> Void) async throws -> SubprocessOutput {
         try checkActive()
         // Start Git on the same actor as the stop action, before suspending to await its result.
-        return try await Subprocess.run(executableURL: URL(fileURLWithPath: "/usr/bin/env"),
-            arguments: ["GIT_TERMINAL_PROMPT=0", GitExecutable.url.path, "--no-optional-locks", "-C", path] + arguments,
-            timeout: timeout, isolation: #isolation)
+        return try await runRemoteCommand(arguments, at: path, timeout: timeout,
+                                          environment: environment, isolation: #isolation)
+    }
+
+    private func runRemoteCommand(_ arguments: [String], at path: String, timeout: TimeInterval,
+                                  environment: [String: String], isolation: isolated (any Actor)? = nil) async throws -> SubprocessOutput {
+        try await Subprocess.run(executableURL: GitExecutable.url,
+            arguments: ["--no-optional-locks", "-C", path] + arguments,
+            timeout: timeout, environment: environment.merging(["GIT_TERMINAL_PROMPT": "0"]) { _, value in value },
+            isolation: #isolation)
     }
 
     private func configuration(_ key: String, at path: String) async throws -> String? {

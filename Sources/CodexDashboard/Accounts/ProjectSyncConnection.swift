@@ -64,32 +64,35 @@ final class ProjectSyncConnection {
     func setPresentation(order: [String], pinned: [String], snapshot: [CodexProject],
                          removingAppServerProjectIDs: Set<String> = [],
                          observedSidebarOrder: [String]? = nil,
-                         observedSidebarPins: [String]? = nil) async throws -> Bool {
+                         observedSidebarPins: [String]? = nil,
+                         acknowledge: (_ order: [String]?, _ pinned: [String]?) throws -> Void = { _, _ in }) async throws -> Bool {
         let current = try await presentation(projects: snapshot)
         if let observedSidebarOrder, current.sidebarOrderIDs != observedSidebarOrder { return false }
         if let observedSidebarPins, current.sidebarPinnedIDs != observedSidebarPins { return false }
         let sidebarOrderIDs = current.merging(appServerProjectIDs: order, into: current.sidebarOrderIDs, removingAppServerProjectIDs: removingAppServerProjectIDs)
         let sidebarPinnedIDs = current.merging(appServerProjectIDs: pinned, into: current.sidebarPinnedIDs, removingAppServerProjectIDs: removingAppServerProjectIDs)
-        let updateOrder = current.sidebarOrderIDs != sidebarOrderIDs
-        let updatePins = current.sidebarPinnedIDs != sidebarPinnedIDs
-        guard updateOrder || updatePins else { return true }
-        let data = try JSONSerialization.data(withJSONObject: [
-            "order": sidebarOrderIDs, "pinned": sidebarPinnedIDs,
-            "observedOrder": current.sidebarOrderIDs, "observedPins": current.sidebarPinnedIDs,
-        ])
+        guard try await setPresentationField("pinned-project-ids", setter: "services.projectPresentation?.setPinnedProjects",
+                                             ids: sidebarPinnedIDs, observed: current.sidebarPinnedIDs, snapshot: snapshot,
+                                             read: \.sidebarPinnedIDs) else { return false }
+        // Record each confirmed field before trying the next. A concurrent
+        // reorder must not turn this pin write into a new user edit next pass.
+        try acknowledge(nil, pinned)
+        guard try await setPresentationField("project-order", setter: "services.projects?.setProjectOrder",
+                                             ids: sidebarOrderIDs, observed: current.sidebarOrderIDs, snapshot: snapshot,
+                                             read: \.sidebarOrderIDs) else { return false }
+        try acknowledge(order, nil)
+        return true
+    }
+
+    private func setPresentationField(_ key: String, setter: String, ids: [String], observed: [String],
+                                      snapshot: [CodexProject], read: KeyPath<ProjectListPresentation, [String]>) async throws -> Bool {
+        guard ids != observed else { return true }
+        let data = try JSONSerialization.data(withJSONObject: ["key": key, "ids": ids, "observed": observed])
         let result = try await useNativeProjectServices(input: data, body: """
-          if (\(updateOrder) && typeof services.projects?.setProjectOrder !== 'function') return null;
-          if (\(updatePins) && typeof services.projectPresentation?.setPinnedProjects !== 'function') return null;
-          if (\(updatePins)) {
-            const current = (await services.applicationState.read('pinned-project-ids'))?.value ?? [];
-            if (JSON.stringify(current) !== JSON.stringify(request.observedPins)) return 'deferred';
-            await services.projectPresentation.setPinnedProjects(request.pinned);
-          }
-          if (\(updateOrder)) {
-            const current = (await services.applicationState.read('project-order'))?.value ?? [];
-            if (JSON.stringify(current) !== JSON.stringify(request.observedOrder)) return 'deferred';
-            await services.projects.setProjectOrder(request.order);
-          }
+          if (typeof \(setter) !== 'function') return null;
+          const current = (await services.applicationState.read(request.key))?.value ?? [];
+          if (JSON.stringify(current) !== JSON.stringify(request.observed)) return 'deferred';
+          await \(setter)(request.ids);
           return 'applied';
         """)
         if result == "deferred" { return false }
@@ -99,11 +102,10 @@ final class ProjectSyncConnection {
         let deadline = ContinuousClock.now + .seconds(3)
         repeat {
             let saved = try await presentation(projects: snapshot)
-            if (!updateOrder || saved.sidebarOrderIDs == sidebarOrderIDs),
-               (!updatePins || saved.sidebarPinnedIDs == sidebarPinnedIDs) { return true }
+            if saved[keyPath: read] == ids { return true }
             try await Task.sleep(for: .milliseconds(50))
         } while ContinuousClock.now < deadline
-        throw DashboardError.synchronizationFailed("Codex did not confirm the shared project order and pins.")
+        throw DashboardError.synchronizationFailed("Codex did not confirm the shared project sidebar update.")
     }
 
     func refreshSidebar(snapshot: [CodexProject], removingAppServerProjectIDs: Set<String>) async throws {

@@ -30,6 +30,7 @@ enum Subprocess {
         executableURL: URL,
         arguments: [String],
         timeout: TimeInterval,
+        environment: [String: String] = [:],
         isolation: isolated (any Actor)? = nil
     ) async throws -> SubprocessOutput {
         let outputPipe = Pipe()
@@ -38,6 +39,9 @@ enum Subprocess {
         let process = Process()
         process.executableURL = executableURL
         process.arguments = arguments
+        if !environment.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, value in value }
+        }
         process.standardOutput = outputPipe
         process.standardError = errorPipe
         let runningProcess = RunningSubprocess(process: process)

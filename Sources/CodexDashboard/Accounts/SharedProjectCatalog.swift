@@ -115,10 +115,10 @@ struct SharedProjectCatalog: Codable, Equatable {
         replicas[replicaID]?.observed[appServerProjectID] = value
     }
 
-    mutating func acknowledgePresentation(replicaID: String, order: [String], pinned: [String]) {
+    mutating func acknowledgePresentation(replicaID: String, order: [String]?, pinned: [String]?) {
         guard var replica = replicas[replicaID] else { return }
-        replica.order = order.compactMap { replica.links[$0] }
-        replica.pinned = pinned.compactMap { replica.links[$0] }
+        if let order { replica.order = order.compactMap { replica.links[$0] } }
+        if let pinned { replica.pinned = pinned.compactMap { replica.links[$0] } }
         replicas[replicaID] = replica
     }
 }

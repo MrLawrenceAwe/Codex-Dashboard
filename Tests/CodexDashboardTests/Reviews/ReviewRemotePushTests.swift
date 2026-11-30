@@ -199,6 +199,45 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertEqual(pushed, fix)
     }
 
+    func testMultiplePushURLsAreResolvedOnlyOnce() async throws {
+        let (checkout, remote) = try await fixture()
+        let root = URL(fileURLWithPath: remote).deletingLastPathComponent()
+        let second = root.appendingPathComponent("second=push.git").path
+        let unexpected = root.appendingPathComponent("unexpected.git").path
+        let alias = "dashboard-fixture:second"
+        for destination in [second, unexpected] {
+            _ = try await git(["init", "--bare", destination], at: checkout)
+        }
+        _ = try await git(["remote", "set-url", "--push", "origin", remote], at: checkout)
+        _ = try await git(["remote", "set-url", "--add", "--push", "origin", alias], at: checkout)
+        _ = try await git(["config", "url.\(second).insteadOf", alias], at: checkout)
+        _ = try await git(["config", "url.\(unexpected).pushInsteadOf", second], at: checkout)
+        _ = try await git(["config", "url.\(unexpected).insteadOf", second], at: checkout)
+
+        let configured = try await git(["remote", "get-url", "--push", "--all", "origin"], at: checkout)
+        XCTAssertEqual(configured.components(separatedBy: "\n"), [remote, second])
+        let initial = try await ReviewWorkspaceCheckpoint().workspace(at: checkout)
+        let publication = try await ReviewGitPublisher().reconcileAndPublishFix(
+            initial.revision, at: checkout, expectedWorkspace: initial)
+        XCTAssertEqual(publication, .published)
+        for destination in [remote, second] {
+            let pushed = try await git(["rev-parse", "refs/heads/main"], at: destination)
+            XCTAssertEqual(pushed, initial.revision)
+        }
+        let unintendedRefs = try await git(["for-each-ref", "refs/heads"], at: unexpected)
+        XCTAssertTrue(unintendedRefs.isEmpty)
+
+        _ = try await git(["commit", "--allow-empty", "-m", "Already published"], at: checkout)
+        let newer = try await git(["rev-parse", "HEAD"], at: checkout)
+        _ = try await git(["push", "origin", "HEAD:refs/heads/main"], at: checkout)
+        _ = try await git(["reset", "--hard", initial.revision], at: checkout)
+        let retry = try await ReviewGitPublisher().reconcileAndPublishFix(
+            initial.revision, at: checkout, expectedWorkspace: initial)
+        XCTAssertEqual(retry, .published)
+        let stillPublished = try await git(["rev-parse", "refs/heads/main"], at: second)
+        XCTAssertEqual(stillPublished, newer)
+    }
+
     func testPushUsesConfiguredUpstreamBranchAndReverifiesDivergence() async throws {
         let (checkout, remote) = try await fixture()
         _ = try await git(["push", "-u", "origin", "main:published"], at: checkout)
