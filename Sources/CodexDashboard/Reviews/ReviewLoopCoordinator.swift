@@ -416,13 +416,15 @@ final class ReviewLoopCoordinator {
         updated.message = "Fixes committed. Reconciling remote changes and publishing the verified fixes."
         try persist(updated)
         let publication = try await driver.reconcileAndPublishFix(
-            reportedCommit, at: updated.project.path, expectedWorkspace: workspace
+            reportedCommit, at: updated.project.path, expectedWorkspace: workspace,
+            reconciledRevision: round.reconciledRevision
         ) {
             try self.checkActive(loop.id, at: workspace.root)
         }
         if case .verificationRequired(let workspace) = publication {
             try await submitFixVerification(loop: updated, round: round, sourceFixTurnID: sourceFixTurnID,
-                                            workspace: workspace, using: driver, threadID: threadID)
+                                            workspace: workspace, using: driver, threadID: threadID,
+                                            afterRemoteReconciliation: true)
             return .deferFinalization
         }
         return .readyToFinalize
@@ -491,12 +493,15 @@ final class ReviewLoopCoordinator {
 
     private func submitFixVerification(
         loop: ReviewLoop, round: ReviewRound, sourceFixTurnID: String, workspace: ReviewWorkspaceState,
-        using driver: any ReviewLoopDriving, threadID: String
+        using driver: any ReviewLoopDriving, threadID: String, afterRemoteReconciliation: Bool = false
     ) async throws {
         guard var updated = activeLoop(matching: loop.id, phase: .running) else { return }
         // Persist intent before submission so a crash or lost acknowledgement cannot duplicate verification.
         updated.rounds[updated.rounds.count - 1].fixVerification = ReviewFixVerification(
             sourceFixTurnID: sourceFixTurnID, targetRevision: workspace.revision)
+        if afterRemoteReconciliation {
+            updated.rounds[updated.rounds.count - 1].reconciledRevision = workspace.revision
+        }
         updated.rounds[updated.rounds.count - 1].allowsFollowUpTurns = true
         updated.rounds[updated.rounds.count - 1].extensionReloadContinuationPending = false
         updated.message = "The branch advanced after the fix. Verifying the original findings at the current HEAD before completing this round."

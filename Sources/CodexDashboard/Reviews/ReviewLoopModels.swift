@@ -120,6 +120,8 @@ struct ReviewRound: Codable, Equatable, Sendable {
     /// Consumed when the confirmed extension-reload continuation is submitted.
     var extensionReloadContinuationPending = false
     var fixVerification: ReviewFixVerification?
+    /// The exact HEAD produced by automatic remote reconciliation for this round.
+    var reconciledRevision: String?
     var review: ReviewReport?
     var result: ReviewRoundResult?
 }

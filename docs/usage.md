@@ -321,7 +321,7 @@ never forced. Before pushing, Dashboard fetches the destination branch. If it ha
 advanced separately, Dashboard merges its changes into the clean checkout and
 runs read-only verification of the original findings before publishing the merged
 HEAD. The original fix commit is preserved. Merge conflicts are aborted and block
-the loop with instructions to resolve the histories in the review chat. Other push
+the loop. Resolve conflicts and explicitly push the resolved history before resuming. Other push
 failures block the loop; Resume retries without another fix prompt.
 
 A completed fix is reconciled against Git history. If the clean original branch has
@@ -331,11 +331,11 @@ when verification reports no remaining findings and HEAD is unchanged. A new HEA
 requires a new verification. The result records both the original fix commit and
 the verified HEAD, which becomes the starting point for the next round. Remote push
 publishes the reported fix commit if its tree matches the verified HEAD and the
-destination can accept it. If a destination requires the reverified HEAD and its
-tree differs from the reported fix, Dashboard uses the reverified HEAD for every
-destination that still needs an update. For unrelated later changes,
-when later commits change the verified tree, the loop pauses publication so you can
-inspect and push the verified HEAD yourself before resuming. Rewritten history, branch or checkout changes,
+destination can accept it. If a destination requires a different HEAD, Dashboard
+can publish the exact commit it produced through automatic reconciliation after verification.
+If later local commits would be included in a push or remote merge, the loop pauses
+publication so you can inspect and explicitly push the verified HEAD before resuming.
+Rewritten history, branch or checkout changes,
 uncommitted work, and changes after an all-withdrawn report still require attention.
 Resume retries a blocked checkpoint without repeating the completed fix task.
 

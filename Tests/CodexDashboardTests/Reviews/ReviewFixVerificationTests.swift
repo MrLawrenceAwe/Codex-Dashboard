@@ -34,6 +34,7 @@ final class ReviewFixVerificationTests: ReviewLoopTestCase {
         await enabled.advance(using: driver, threads: [])
         XCTAssertEqual(enabled.loops[0].phase, .running)
         XCTAssertEqual(enabled.loops[0].rounds[0].fixVerification?.targetRevision, "merged")
+        XCTAssertEqual(store.loops[0].rounds[0].reconciledRevision, "merged")
         XCTAssertEqual(enabled.loops[0].completedRoundCount, 0)
         XCTAssertTrue(driver.pushedCommits.isEmpty)
         XCTAssertTrue(driver.prompts.last!.contains("read-only verification"))
@@ -43,6 +44,7 @@ final class ReviewFixVerificationTests: ReviewLoopTestCase {
         XCTAssertEqual(enabled.loops[0].rounds[0].result?.fixCommit, "fixed")
         XCTAssertEqual(enabled.loops[0].rounds[0].result?.verifiedRevision, "merged")
         XCTAssertEqual(driver.pushedCommits, ["fixed"])
+        XCTAssertEqual(driver.publicationReconciledRevisions, [nil, "merged"])
     }
 
     func testRealDriverRetainsSourceFixReportWhileVerifyingAdvancedHEAD() async throws {

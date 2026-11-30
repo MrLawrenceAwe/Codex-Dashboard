@@ -75,6 +75,23 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertEqual(published, previous)
     }
 
+    func testPushUsesConfiguredUpstreamWhenTagSharesBranchName() async throws {
+        let (checkout, remote) = try await fixture()
+        _ = try await git(["push", "-u", "origin", "refs/heads/main:refs/heads/published"], at: checkout)
+        _ = try await git(["tag", "main"], at: checkout)
+        _ = try await git(["commit", "--allow-empty", "-m", "Fix"], at: checkout)
+        let fix = try await ReviewWorkspaceCheckpoint().workspace(at: checkout)
+
+        XCTAssertEqual(fix.git?.branch, "main")
+        let publication = try await ReviewGitPublisher().reconcileAndPublishFix(
+            fix.revision, at: checkout, expectedWorkspace: fix)
+        XCTAssertEqual(publication, .published)
+        let published = try await git(["rev-parse", "refs/heads/published"], at: remote)
+        let refs = try await git(["for-each-ref", "--format=%(refname)", "refs/heads"], at: remote)
+        XCTAssertEqual(published, fix.revision)
+        XCTAssertEqual(refs, "refs/heads/published")
+    }
+
     func testPushPublishesReportedFixWhenVerifiedTreeIsIdentical() async throws {
         let (checkout, remote) = try await fixture()
         let checkpoint = ReviewWorkspaceCheckpoint()
@@ -268,9 +285,18 @@ final class ReviewRemotePushTests: XCTestCase {
         try Data("fixed\n".utf8).write(to: file)
         _ = try await git(["commit", "-am", "Restore fix"], at: checkout)
         let restored = try await checkpoint.workspace(at: checkout)
+        do {
+            _ = try await publisher.reconcileAndPublishFix(
+                fix.revision, at: checkout, expectedWorkspace: restored, reconciledRevision: workspace.revision)
+            XCTFail("A manual restoration must be published explicitly, even if it restores the original fix tree")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("differs from the verified checkout"))
+        }
+        let beforeManualPush = try await git(["rev-parse", "refs/heads/main"], at: remote)
+        XCTAssertEqual(beforeManualPush, reverted)
+        _ = try await git(["push", "origin", "HEAD:refs/heads/main"], at: checkout)
         let publication = try await publisher.reconcileAndPublishFix(
-            fix.revision, at: checkout, expectedWorkspace: restored
-        )
+            fix.revision, at: checkout, expectedWorkspace: restored, reconciledRevision: workspace.revision)
         XCTAssertEqual(publication, .published)
         let published = try await git(["rev-parse", "refs/heads/main"], at: remote)
         XCTAssertEqual(published, restored.revision)
@@ -296,13 +322,56 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertEqual(beforeVerification, remoteHead)
         XCTAssertNotEqual(merged.revision, fix.revision)
         // The coordinator supplies this checkpoint only after read-only verification.
-        _ = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: merged)
+        _ = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: merged,
+                                                       reconciledRevision: merged.revision)
         let published = try await git(["rev-parse", "refs/heads/main"], at: remote)
         XCTAssertEqual(published, merged.revision)
         let hasFix = try await checkpoint.isAncestor(fix.revision, of: published, at: checkout)
         let hasRemote = try await checkpoint.isAncestor(remoteHead, of: published, at: checkout)
         XCTAssertTrue(hasFix)
         XCTAssertTrue(hasRemote)
+    }
+
+    func testDivergenceDoesNotReconcileOrPublishUnrelatedLocalCommits() async throws {
+        let (checkout, remote) = try await fixture()
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        let other = try await otherCheckout(remote)
+        let remoteFile = URL(fileURLWithPath: other).appendingPathComponent("remote.txt")
+        try Data("remote work".utf8).write(to: remoteFile)
+        _ = try await git(["add", "remote.txt"], at: other)
+        _ = try await git(["commit", "-m", "Remote work"], at: other)
+        _ = try await git(["push", "origin", "main"], at: other)
+        let remoteHead = try await git(["rev-parse", "HEAD"], at: other)
+
+        let checkpoint = ReviewWorkspaceCheckpoint()
+        let publisher = ReviewGitPublisher(workspaceCheckpoint: checkpoint)
+        _ = try await git(["commit", "--allow-empty", "-m", "Local fix"], at: checkout)
+        let fix = try await checkpoint.workspace(at: checkout)
+        let localFile = URL(fileURLWithPath: checkout).appendingPathComponent("local.txt")
+        try Data("unrelated work".utf8).write(to: localFile)
+        _ = try await git(["add", "local.txt"], at: checkout)
+        _ = try await git(["commit", "-m", "Unrelated local work"], at: checkout)
+        let local = try await checkpoint.workspace(at: checkout)
+        do {
+            _ = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: local)
+            XCTFail("Divergence must not merge unrelated local work into a publication candidate")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("differs from the verified checkout"))
+        }
+        let unchanged = try await checkpoint.workspace(at: checkout)
+        XCTAssertEqual(unchanged, local)
+
+        // A prior version or a manual merge can leave the same history already reconciled.
+        _ = try await git(["merge", "--no-edit", remoteHead], at: checkout)
+        let merged = try await checkpoint.workspace(at: checkout)
+        do {
+            _ = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: merged)
+            XCTFail("A clean verification must not authorize previously merged unrelated history")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("differs from the verified checkout"))
+        }
+        let published = try await git(["rev-parse", "refs/heads/main"], at: remote)
+        XCTAssertEqual(published, remoteHead)
     }
 
     func testVerifiedRemoteMergePublishesToBothPushURLs() async throws {
@@ -329,7 +398,8 @@ final class ReviewRemotePushTests: XCTestCase {
         guard case let .verificationRequired(merged) = outcome else {
             return XCTFail("Expected the divergent destination to require merge verification")
         }
-        let published = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: merged)
+        let published = try await publisher.reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: merged,
+                                                                    reconciledRevision: merged.revision)
         XCTAssertEqual(published, .published)
         for destination in [remote, second] {
             let head = try await git(["rev-parse", "refs/heads/main"], at: destination)

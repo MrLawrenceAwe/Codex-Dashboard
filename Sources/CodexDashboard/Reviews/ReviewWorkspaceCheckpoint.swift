@@ -21,7 +21,10 @@ struct ReviewWorkspaceCheckpoint: ReviewWorkspaceChecking {
         }
         try await ReviewGitCommand.requireNoOperation(at: path)
         let root = try await ReviewGitCommand.output(["rev-parse", "--show-toplevel"], at: path)
-        let branch = try await ReviewGitCommand.output(["symbolic-ref", "--quiet", "--short", "HEAD"], at: path)
+        let branchRef = try await ReviewGitCommand.output(["symbolic-ref", "--quiet", "HEAD"], at: path)
+        let branchPrefix = "refs/heads/"
+        guard branchRef.hasPrefix(branchPrefix) else { throw ReviewLoopError("Check out a local branch before starting a review loop.") }
+        let branch = String(branchRef.dropFirst(branchPrefix.count))
         let head = try await ReviewGitCommand.output(["rev-parse", "HEAD"], at: path)
         let status = try await ReviewGitCommand.output(["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"], at: path)
         // Read HEAD again to reject a checkpoint taken across a concurrent commit.

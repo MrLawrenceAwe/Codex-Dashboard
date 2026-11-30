@@ -38,6 +38,37 @@ final class ProjectSyncPinTests: XCTestCase {
         XCTAssertEqual(pins, ["second"])
     }
 
+    func testConcurrentReorderDefersStalePresentationWrites() async throws {
+        let renderer = try await Renderer()
+        defer { DashboardWebTestHarness.releaseWebViews() }
+        let connection = ProjectSyncConnection(
+            endpoint: .init(id: "main", home: URL(fileURLWithPath: "/tmp"), port: 0), client: renderer)
+        let original = ["project", "second", "third"]
+        let shared = ["second", "project", "third"]
+        let user = ["third", "project", "second"]
+        let projects = original.map { CodexProject(id: $0, name: $0, roots: [.init(path: "/tmp/\($0)")]) }
+
+        _ = try await renderer.webView.evaluateJavaScript("window.order = ['third', 'project', 'second']")
+        let staleObservation = try await connection.setPresentation(
+            order: shared, pinned: [], snapshot: projects, observedSidebarOrder: original)
+        XCTAssertFalse(staleObservation)
+        let preserved = try await renderer.webView.evaluateJavaScript("window.order") as? [String]
+        XCTAssertEqual(preserved, user)
+
+        renderer.beforePresentationWrite = "window.order = ['project', 'second', 'third']"
+        let staleWrite = try await connection.setPresentation(
+            order: shared, pinned: [], snapshot: projects, observedSidebarOrder: user)
+        XCTAssertFalse(staleWrite)
+        let latest = try await renderer.webView.evaluateJavaScript("window.order") as? [String]
+        XCTAssertEqual(latest, original)
+
+        let applied = try await connection.setPresentation(
+            order: shared, pinned: [], snapshot: projects, observedSidebarOrder: original)
+        XCTAssertTrue(applied)
+        let confirmed = try await renderer.webView.evaluateJavaScript("window.order") as? [String]
+        XCTAssertEqual(confirmed, shared)
+    }
+
     @MainActor
     private final class Renderer: DevToolsServing {
         let webView: WKWebView
@@ -50,12 +81,14 @@ final class ProjectSyncPinTests: XCTestCase {
             try await DashboardWebTestHarness.waitUntilLoaded(webView)
             _ = try await webView.evaluateJavaScript("""
                 window.pins = [];
+                window.order = ['project', 'second', 'third'];
                 window.services = {
                   applicationState: { read: key => ({value: {
-                    'project-order': ['project', 'second'],
+                    'project-order': window.order,
                     'pinned-project-ids': window.pins
                   }[key]}) },
                   projectCatalog: { readLocalProjects: () => ({}) },
+                  projects: { setProjectOrder: order => { window.order = order; } },
                   projectPresentation: { setPinnedProjects: pins => { window.pins = pins; } },
                 };
                 """)
@@ -74,7 +107,7 @@ final class ProjectSyncPinTests: XCTestCase {
         }
 
         func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) async throws -> String? {
-            if expression.contains("setPinnedProjects"), let beforePresentationWrite {
+            if expression.contains("setPinnedProjects(request.pinned)"), let beforePresentationWrite {
                 self.beforePresentationWrite = nil
                 _ = try await webView.evaluateJavaScript(beforePresentationWrite)
             }

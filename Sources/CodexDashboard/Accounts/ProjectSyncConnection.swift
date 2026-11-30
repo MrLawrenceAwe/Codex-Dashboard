@@ -63,8 +63,10 @@ final class ProjectSyncConnection {
     @discardableResult
     func setPresentation(order: [String], pinned: [String], snapshot: [CodexProject],
                          removingAppServerProjectIDs: Set<String> = [],
+                         observedSidebarOrder: [String]? = nil,
                          observedSidebarPins: [String]? = nil) async throws -> Bool {
         let current = try await presentation(projects: snapshot)
+        if let observedSidebarOrder, current.sidebarOrderIDs != observedSidebarOrder { return false }
         if let observedSidebarPins, current.sidebarPinnedIDs != observedSidebarPins { return false }
         let sidebarOrderIDs = current.merging(appServerProjectIDs: order, into: current.sidebarOrderIDs, removingAppServerProjectIDs: removingAppServerProjectIDs)
         let sidebarPinnedIDs = current.merging(appServerProjectIDs: pinned, into: current.sidebarPinnedIDs, removingAppServerProjectIDs: removingAppServerProjectIDs)
@@ -73,19 +75,21 @@ final class ProjectSyncConnection {
         guard updateOrder || updatePins else { return true }
         let data = try JSONSerialization.data(withJSONObject: [
             "order": sidebarOrderIDs, "pinned": sidebarPinnedIDs,
-            "observedPins": observedSidebarPins.map { $0 as Any } ?? NSNull(),
+            "observedOrder": current.sidebarOrderIDs, "observedPins": current.sidebarPinnedIDs,
         ])
         let result = try await useNativeProjectServices(input: data, body: """
           if (\(updateOrder) && typeof services.projects?.setProjectOrder !== 'function') return null;
           if (\(updatePins) && typeof services.projectPresentation?.setPinnedProjects !== 'function') return null;
           if (\(updatePins)) {
-            if (request.observedPins !== null) {
-              const current = (await services.applicationState.read('pinned-project-ids'))?.value ?? [];
-              if (JSON.stringify(current) !== JSON.stringify(request.observedPins)) return 'deferred';
-            }
+            const current = (await services.applicationState.read('pinned-project-ids'))?.value ?? [];
+            if (JSON.stringify(current) !== JSON.stringify(request.observedPins)) return 'deferred';
             await services.projectPresentation.setPinnedProjects(request.pinned);
           }
-          if (\(updateOrder)) await services.projects.setProjectOrder(request.order);
+          if (\(updateOrder)) {
+            const current = (await services.applicationState.read('project-order'))?.value ?? [];
+            if (JSON.stringify(current) !== JSON.stringify(request.observedOrder)) return 'deferred';
+            await services.projects.setProjectOrder(request.order);
+          }
           return 'applied';
         """)
         if result == "deferred" { return false }

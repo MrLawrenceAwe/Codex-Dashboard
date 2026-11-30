@@ -66,8 +66,10 @@ final class ReviewLoopDriver: ReviewLoopDriving {
     }
 
     func reconcileAndPublishFix(_ commit: String, at path: String, expectedWorkspace: ReviewWorkspaceState,
+                                reconciledRevision: String?,
                                 checkActive: @escaping @MainActor @Sendable () throws -> Void) async throws -> ReviewPublicationOutcome {
-        try await gitPublisher.reconcileAndPublishFix(commit, at: path, expectedWorkspace: expectedWorkspace, checkActive: checkActive)
+        try await gitPublisher.reconcileAndPublishFix(commit, at: path, expectedWorkspace: expectedWorkspace,
+                                                      reconciledRevision: reconciledRevision, checkActive: checkActive)
     }
 
     func resolveCommit(_ commit: String, at path: String) async throws -> String {

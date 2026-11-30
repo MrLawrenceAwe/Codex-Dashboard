@@ -78,13 +78,16 @@ final class ReviewTestDriver: ReviewLoopDriving {
     var onProjectsAsync: (() async -> Void)?
     var onWorkspaceAsync: (() async -> Void)?
     var onPublish: (() -> Void)?
+    var publicationReconciledRevisions: [String?] = []
     func projects() async throws -> [ReviewProject] {
         await onProjectsAsync?()
         return []
     }
     func models() async throws -> [ReviewModel] { [] }
     func reconcileAndPublishFix(_ commit: String, at path: String, expectedWorkspace: ReviewWorkspaceState,
+                                reconciledRevision: String?,
                                 checkActive: @escaping @MainActor @Sendable () throws -> Void) async throws -> ReviewPublicationOutcome {
+        publicationReconciledRevisions.append(reconciledRevision)
         onPublish?()
         try checkActive()
         if failPush { throw ReviewLoopError("Remote push failed") }

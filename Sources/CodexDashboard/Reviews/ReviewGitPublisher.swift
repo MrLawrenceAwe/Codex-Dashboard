@@ -2,6 +2,7 @@ import Foundation
 
 protocol ReviewGitPublishing: Sendable {
     func reconcileAndPublishFix(_ commit: String, at path: String, expectedWorkspace: ReviewWorkspaceState,
+                                reconciledRevision: String?,
                                 checkActive: @escaping @MainActor @Sendable () throws -> Void) async throws -> ReviewPublicationOutcome
 }
 
@@ -19,6 +20,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
     }
 
     func reconcileAndPublishFix(_ commit: String, at path: String, expectedWorkspace: ReviewWorkspaceState,
+                                reconciledRevision: String? = nil,
                                 checkActive: @escaping @MainActor @Sendable () throws -> Void = {}) async throws -> ReviewPublicationOutcome {
         guard let git = expectedWorkspace.git, git.isClean,
               try await workspaceCheckpoint.workspace(at: path) == expectedWorkspace else {
@@ -54,6 +56,8 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         // followTags, mirror, or force settings. Git rejects non-fast-forward updates.
         do {
             let verifiedCommit = expectedWorkspace.revision
+            let canPublishVerifiedHead = verifiedCommit == commit || verifiedCommit == reconciledRevision
+            let inspectLaterCommits = ReviewLoopError("The reported fix commit differs from the verified checkout. Review the later commits, push the verified HEAD if intended, then resume.")
             let verifiedTree = try await tree(of: verifiedCommit, at: path)
             let fixTree = commit == verifiedCommit ? verifiedTree : try await tree(of: commit, at: path)
             let fetchURL = try await remoteURLs(["remote", "get-url", "--", remote], at: path).first
@@ -78,11 +82,22 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                     }
                     if !(try await workspaceCheckpoint.isAncestor(remoteCommit, of: commit, at: path)) {
                         guard try await workspaceCheckpoint.isAncestor(remoteCommit, of: verifiedCommit, at: path) else {
+                            guard canPublishVerifiedHead else { throw inspectLaterCommits }
                             guard try await workspaceCheckpoint.workspace(at: path) == expectedWorkspace else {
                                 throw ReviewLoopError("The checkout changed during remote synchronization.")
                             }
                             try await mergeRemote(remoteCommit, at: path, checkActive: checkActive)
-                            return .verificationRequired(try await workspaceCheckpoint.workspace(at: path))
+                            let merged = try await workspaceCheckpoint.workspace(at: path)
+                            guard merged.root == expectedWorkspace.root, merged.git == git else {
+                                throw ReviewLoopError("The checkout changed during remote synchronization.")
+                            }
+                            if merged.revision != remoteCommit {
+                                let history = try await ReviewGitCommand.output(["rev-list", "--parents", "-n", "1", merged.revision], at: path)
+                                guard history.split(separator: " ").map(String.init) == [merged.revision, verifiedCommit, remoteCommit] else {
+                                    throw ReviewLoopError("HEAD changed after merging remote changes. Inspect the checkout before resuming.")
+                                }
+                            }
+                            return .verificationRequired(merged)
                         }
                         remoteRequiresVerifiedHead = true
                         revision = verifiedCommit
@@ -90,8 +105,11 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                 }
                 updates.append((pushTarget, revision))
             }
-            if !updates.isEmpty, fixTree != verifiedTree, !remoteRequiresVerifiedHead {
-                throw ReviewLoopError("The reported fix commit differs from the verified checkout. Review the later commits, push the verified HEAD if intended, then resume.")
+            if !updates.isEmpty, fixTree != verifiedTree, !canPublishVerifiedHead || !remoteRequiresVerifiedHead {
+                throw inspectLaterCommits
+            }
+            if !canPublishVerifiedHead, updates.contains(where: { $0.revision != commit }) {
+                throw inspectLaterCommits
             }
             for update in updates {
                 guard try await workspaceCheckpoint.workspace(at: path) == expectedWorkspace else {
@@ -159,7 +177,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             let merge = try await runMutation(["merge", "--no-edit", "--ff", "--no-autostash", commit],
                                              at: path, timeout: 60, checkActive: checkActive)
             guard merge.terminationStatus == 0 else {
-                throw ReviewLoopError("Remote changes could not be merged automatically. Resolve the histories in the review chat, then resume. "
+                throw ReviewLoopError("Remote changes could not be merged automatically. Resolve the histories, explicitly push the resolved branch, then resume. "
                     + String(decoding: merge.standardOutput + merge.standardError, as: UTF8.self))
             }
         } catch is CancellationError {

@@ -56,7 +56,7 @@ final class SharedProjectSynchronizer {
                 guard let connection = connections[id], let snapshot = snapshots[id] else { continue }
                 do {
                     try await apply(to: connection, snapshot: snapshot.projects,
-                                    observedSidebarPins: snapshot.presentation.sidebarPinnedIDs)
+                                    observedPresentation: snapshot.presentation)
                 }
                 catch { readError = error.localizedDescription }
             }
@@ -65,7 +65,7 @@ final class SharedProjectSynchronizer {
     }
 
     private func apply(to connection: ProjectSyncConnection, snapshot: [CodexProject],
-                       observedSidebarPins: [String]) async throws {
+                       observedPresentation: ProjectListPresentation) async throws {
         let id = connection.id
         guard let replica = catalog.replicas[id] else { return }
         // Do not overwrite edits made while other windows were being read.
@@ -109,7 +109,9 @@ final class SharedProjectSynchronizer {
         let removed = catalog.replicas[id]?.retiredAppServerProjectIDs ?? []
         try await connection.refreshSidebar(snapshot: actual, removingAppServerProjectIDs: removed)
         guard try await connection.setPresentation(order: desired, pinned: desiredPinned, snapshot: actual,
-                                                   removingAppServerProjectIDs: removed, observedSidebarPins: observedSidebarPins) else {
+                                                   removingAppServerProjectIDs: removed,
+                                                   observedSidebarOrder: observedPresentation.sidebarOrderIDs,
+                                                   observedSidebarPins: observedPresentation.sidebarPinnedIDs) else {
             return // Observe the edit on the next pass before acknowledging presentation.
         }
         catalog.acknowledgePresentation(replicaID: id, order: desired, pinned: desiredPinned)
