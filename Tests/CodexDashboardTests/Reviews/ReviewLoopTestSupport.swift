@@ -72,6 +72,8 @@ final class ReviewTestDriver: ReviewLoopDriving {
     var thread = ReviewThreadState(cwd: "/tmp/example", turns: [])
     var onWorkspace: (() -> Void)?
     var onCreateThread: (() -> Void)?
+    var beforeStartTurnCheck: (() -> Void)?
+    var loseStartTurnResponse = false
     var onStartTurn: (() -> Void)?
     var onStartTurnAsync: (() async -> Void)?
     var onReadThread: (() -> Void)?
@@ -125,6 +127,7 @@ final class ReviewTestDriver: ReviewLoopDriving {
     func startTurn(threadID: String, projectPath: String, expectedWorkspace: ReviewWorkspaceState,
                    prompt: String, kind: ReviewTurnKind, selection: ReviewModelSelection?, speed: ReviewSpeed,
                    checkActive: @MainActor () throws -> Void) async throws -> String {
+        beforeStartTurnCheck?()
         try checkActive()
         prompts.append(prompt)
         selections.append(selection)
@@ -133,6 +136,7 @@ final class ReviewTestDriver: ReviewLoopDriving {
         thread = ReviewThreadState(cwd: "/tmp/example", turns: thread.turns + [ReviewTurnState(id: id, status: .inProgress, finalMessage: nil)])
         onStartTurn?()
         await onStartTurnAsync?()
+        if loseStartTurnResponse { throw ReviewLoopError("Lost response") }
         return id
     }
     func interruptLatestTurn(_ threadID: String) async throws {

@@ -201,19 +201,23 @@ final class ReviewLoopCoordinator {
         guard let current = matchingLoop(updated.id) else { return }
         updated = current
         updated.rounds[updated.rounds.count - 1].threadID = threadID
+        updated.rounds[updated.rounds.count - 1].reviewSubmissionPending = true
         try persist(updated)
-        guard updated.phase == .running else {
-            return
+        try await submitReview(loop: updated, round: round, workspace: workspace, using: driver, threadID: threadID)
+    }
+
+    private func submitReview(loop: ReviewLoop, round: ReviewRound, workspace: ReviewWorkspaceState,
+                              using driver: any ReviewLoopDriving, threadID: String) async throws {
+        guard activeLoop(matching: loop.id, phase: .running) != nil else { return }
+        let turnID = try await driver.startTurn(threadID: threadID, projectPath: loop.project.path,
+                                               expectedWorkspace: workspace, prompt: ReviewPrompts.reviewPrompt(for: loop),
+                                               kind: .review(loop.priorityLimit), selection: loop.reviewSelection,
+                                               speed: loop.speed) {
+            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            current.rounds[current.rounds.count - 1].reviewSubmissionPending = nil
+            try self.persist(current)
         }
-        let turnID = try await driver.startTurn(threadID: threadID, projectPath: updated.project.path,
-                                               expectedWorkspace: workspace,
-                                               prompt: ReviewPrompts.reviewPrompt(for: updated),
-                                               kind: .review(updated.priorityLimit), selection: updated.reviewSelection,
-                                               speed: updated.speed) {
-            try self.checkActive(id, at: root)
-        }
-        guard let current = matchingLoop(updated.id) else { return }
-        updated = current
+        guard var updated = matchingLoop(loop.id) else { return }
         updated.rounds[updated.rounds.count - 1].reviewTurnID = turnID
         if updated.phase == .running {
             updated.message = "Review \(round.number) is running in a fresh chat."
@@ -232,12 +236,21 @@ final class ReviewLoopCoordinator {
         guard let currentRound = updated.rounds.last else { return }
         round = currentRound
         guard FileSystemPath.canonicalPath(thread.cwd) == FileSystemPath.canonicalPath(updated.project.path) else { throw ReviewLoopError("The review chat moved to a different project folder.") }
+        let wasResumed = resumeRequestedIDs.remove(id) != nil
+        if round.reviewSubmissionPending == true {
+            guard thread.turns.isEmpty else {
+                throw ReviewLoopError("The review chat has an unexpected turn. Inspect it before starting a new loop.")
+            }
+            let workspace = try await validateWorkspace(using: driver, loop: updated, threads: threads, threadID: threadID,
+                                                        policy: .unchangedReview(baseRevision: round.baseRevision))
+            try await submitReview(loop: updated, round: round, workspace: workspace, using: driver, threadID: threadID)
+            return
+        }
         guard let reviewTurn = round.reviewTurnID.flatMap({ id in thread.turns.first { $0.id == id } }) ?? thread.turns.first,
               round.reviewTurnID == nil || round.reviewTurnID == reviewTurn.id,
               round.allowsFollowUpTurns || thread.turns.count <= (round.fixRequested ? 2 : 1) else {
             throw ReviewLoopError("The review chat has an unexpected turn. Inspect it before starting a new loop.")
         }
-        let wasResumed = resumeRequestedIDs.remove(id) != nil
         if wasResumed,
            let latest = thread.turns.last, [.interrupted, .failed].contains(latest.status) {
             if let verification = round.fixVerification {
@@ -308,29 +321,24 @@ final class ReviewLoopCoordinator {
         loop: ReviewLoop, round: ReviewRound,
         using driver: any ReviewLoopDriving, threads: [RendererThread], threadID: String
     ) async throws {
-        var updated = loop
-        var round = round
-        guard let report = round.review, !report.numberedFindings(upTo: updated.priorityLimit).isEmpty else {
+        guard let report = round.review, !report.numberedFindings(upTo: loop.priorityLimit).isEmpty else {
             throw ReviewLoopError("The review has no findings to fix.")
         }
-        let workspace = try await validateWorkspace(using: driver, loop: updated, threads: threads, threadID: threadID)
-        guard let current = activeLoop(matching: updated.id, phase: .running) else { return }
-        updated = current
+        let workspace = try await validateWorkspace(using: driver, loop: loop, threads: threads, threadID: threadID)
+        guard let updated = activeLoop(matching: loop.id, phase: .running) else { return }
         guard workspace.revision == round.baseRevision else { throw ReviewLoopError("The project changed after the review. Start a new review of the current files.") }
-        round.fixRequested = true
-        updated.rounds[updated.rounds.count - 1] = round
-        updated.message = "Addressing the \(updated.priorityLimit.map { "\($0.rangeLabel) " } ?? "")findings in review \(round.number)" + (workspace.kind == .folder ? ", then verifying the files." : ", then committing.")
-        try persist(updated)
         let id = try await driver.startTurn(threadID: threadID, projectPath: updated.project.path,
                                             expectedWorkspace: workspace,
                                             prompt: ReviewPrompts.fixPrompt(for: updated, round: round),
                                             kind: .fix, selection: updated.fixSelection, speed: updated.speed) {
-            try self.checkActive(loop.id, at: workspace.root)
+            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            current.rounds[current.rounds.count - 1].fixRequested = true
+            current.message = "Addressing the \(current.priorityLimit.map { "\($0.rangeLabel) " } ?? "")findings in review \(round.number)" + (workspace.kind == .folder ? ", then verifying the files." : ", then committing.")
+            try self.persist(current)
         }
-        guard let current = matchingLoop(updated.id) else { return }
-        updated = current
-        updated.rounds[updated.rounds.count - 1].fixTurnID = id
-        try persist(updated)
+        guard var current = matchingLoop(updated.id) else { return }
+        current.rounds[current.rounds.count - 1].fixTurnID = id
+        try persist(current)
     }
 
     private func reconcileFixResult(
@@ -419,7 +427,7 @@ final class ReviewLoopCoordinator {
             reportedCommit, at: updated.project.path, expectedWorkspace: workspace,
             reconciledRevision: round.reconciledRevision
         ) {
-            try self.checkActive(loop.id, at: workspace.root)
+            _ = try self.checkActive(loop.id, at: workspace.root)
         }
         if case .verificationRequired(let workspace) = publication {
             try await submitFixVerification(loop: updated, round: round, sourceFixTurnID: sourceFixTurnID,
@@ -496,21 +504,23 @@ final class ReviewLoopCoordinator {
         using driver: any ReviewLoopDriving, threadID: String, afterRemoteReconciliation: Bool = false
     ) async throws {
         guard var updated = activeLoop(matching: loop.id, phase: .running) else { return }
-        // Persist intent before submission so a crash or lost acknowledgement cannot duplicate verification.
-        updated.rounds[updated.rounds.count - 1].fixVerification = ReviewFixVerification(
-            sourceFixTurnID: sourceFixTurnID, targetRevision: workspace.revision)
         if afterRemoteReconciliation {
+            // Git already changed HEAD. Keep its provenance even if the turn must wait.
             updated.rounds[updated.rounds.count - 1].reconciledRevision = workspace.revision
+            try persist(updated)
         }
-        updated.rounds[updated.rounds.count - 1].allowsFollowUpTurns = true
-        updated.rounds[updated.rounds.count - 1].extensionReloadContinuationPending = false
-        updated.message = "The branch advanced after the fix. Verifying the original findings at the current HEAD before completing this round."
-        try persist(updated)
         let turnID = try await driver.startTurn(
             threadID: threadID, projectPath: updated.project.path, expectedWorkspace: workspace,
             prompt: ReviewPrompts.verifyFix(for: updated, round: round, targetRevision: workspace.revision),
             kind: .review(updated.priorityLimit), selection: updated.reviewSelection, speed: updated.speed) {
-            try self.checkActive(loop.id, at: workspace.root)
+            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            let index = current.rounds.count - 1
+            current.rounds[index].fixVerification = ReviewFixVerification(
+                sourceFixTurnID: sourceFixTurnID, targetRevision: workspace.revision)
+            current.rounds[index].allowsFollowUpTurns = true
+            current.rounds[index].extensionReloadContinuationPending = false
+            current.message = "The branch advanced after the fix. Verifying the original findings at the current HEAD before completing this round."
+            try self.persist(current)
         }
         guard var current = matchingLoop(loop.id) else { return }
         current.rounds[current.rounds.count - 1].fixVerification?.turnID = turnID
@@ -568,26 +578,28 @@ final class ReviewLoopCoordinator {
         loop: ReviewLoop, round: ReviewRound, workspace: ReviewWorkspaceState,
         reason: ContinuationReason, using driver: any ReviewLoopDriving, threadID: String
     ) async throws {
-        guard var updated = activeLoop(matching: loop.id, phase: .running) else { return }
+        guard let updated = activeLoop(matching: loop.id, phase: .running) else { return }
         let prompt: String
+        let message: String
         switch reason {
         case .interrupted:
-            updated.message = "Continuing the interrupted \(round.fixRequested ? "fix task" : "review") in its existing chat."
+            message = "Continuing the interrupted \(round.fixRequested ? "fix task" : "review") in its existing chat."
             prompt = ReviewPrompts.interruptedContinuation(for: updated, round: round)
         case .extensionReload:
-            updated.rounds[updated.rounds.count - 1].extensionReloadContinuationPending = false
-            updated.message = "Continuing after the manual extension reload."
+            message = "Continuing after the manual extension reload."
             prompt = ReviewPrompts.extensionReloadContinuation(for: updated, round: round)
         }
-        // Persist intent before submission; polling must never repeat an unknown launch.
-        updated.rounds[updated.rounds.count - 1].allowsFollowUpTurns = true
-        try persist(updated)
         let turnID = try await driver.startTurn(
             threadID: threadID, projectPath: updated.project.path, expectedWorkspace: workspace,
             prompt: prompt,
             kind: round.fixRequested ? .fixContinuation : .review(updated.priorityLimit),
             selection: round.fixRequested ? updated.fixSelection : updated.reviewSelection, speed: updated.speed) {
-            try self.checkActive(loop.id, at: workspace.root)
+            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            let index = current.rounds.count - 1
+            if reason == .extensionReload { current.rounds[index].extensionReloadContinuationPending = false }
+            current.rounds[index].allowsFollowUpTurns = true
+            current.message = message
+            try self.persist(current)
         }
         guard var current = matchingLoop(loop.id) else { return }
         if round.fixRequested { current.rounds[current.rounds.count - 1].fixTurnID = turnID }
@@ -612,7 +624,7 @@ final class ReviewLoopCoordinator {
     ) async throws -> ReviewWorkspaceState {
         let workspace = try await inspect { try await driver.workspace(at: loop.project.path) }
         guard !hasOtherRunningTask(threads, root: workspace.root, excluding: threadID) else {
-            throw ReviewLoopError("Another chat is running in this workspace. Inspect its changes before continuing.")
+            throw competingChatError
         }
         guard workspace.kind == loop.workspaceKind,
               workspace.git == nil || workspace.git?.branch == loop.branch,
@@ -699,9 +711,24 @@ final class ReviewLoopCoordinator {
         return loop
     }
 
-    private func checkActive(_ id: UUID, at root: String) throws {
-        guard !storageFailed, activeLoop(matching: id, phase: .running) != nil else { throw CancellationError() }
+    private func checkActive(_ id: UUID, at root: String) throws -> ReviewLoop {
+        guard !storageFailed, let loop = activeLoop(matching: id, phase: .running) else { throw CancellationError() }
         try workspaceReservations.check(root, for: id)
+        return loop
+    }
+
+    private var competingChatError: ReviewLoopError {
+        ReviewLoopError("Another chat is running in this workspace. Inspect its changes before continuing.")
+    }
+
+    // The driver calls this after its final workspace inspection. Record submission
+    // intent only after the fresh activity check, before sending the request.
+    private func checkBeforeTurn(_ id: UUID, at root: String, threadID: String) throws -> ReviewLoop {
+        let loop = try checkActive(id, at: root)
+        guard !workspaceReservations.hasRunningChat(in: FileSystemPath.canonicalPath(root), excluding: threadID) else {
+            throw competingChatError
+        }
+        return loop
     }
 
     func projectChoices(for projects: [ReviewProject]) -> [ReviewProjectChoice] {

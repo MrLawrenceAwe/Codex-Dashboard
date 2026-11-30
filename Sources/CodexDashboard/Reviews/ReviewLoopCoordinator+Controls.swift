@@ -107,7 +107,9 @@ extension ReviewLoopCoordinator {
                 guard round.threadID != nil else {
                     throw ReviewLoopError("The previous chat launch was not confirmed. Inspect recent chats before starting a new loop; it will not be sent twice.")
                 }
-                loop.rounds[loop.rounds.count - 1].allowsFollowUpTurns = true
+                if round.reviewSubmissionPending != true {
+                    loop.rounds[loop.rounds.count - 1].allowsFollowUpTurns = true
+                }
                 loop.rounds[loop.rounds.count - 1].result = nil
                 loop.phase = .running
                 requestResume(for: loop.id)

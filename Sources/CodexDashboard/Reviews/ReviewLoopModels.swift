@@ -113,6 +113,8 @@ struct ReviewRound: Codable, Equatable, Sendable {
     let baseRevision: String
     var threadID: String?
     var reviewTurnID: String?
+    /// The chat exists and the initial prompt has yet to pass the submission checks.
+    var reviewSubmissionPending: Bool?
     var fixTurnID: String?
     var fixRequested = false
     /// Allows reconciliation of additional turns after explicit Resume or native submission.

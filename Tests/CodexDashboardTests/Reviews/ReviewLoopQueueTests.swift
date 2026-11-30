@@ -177,4 +177,80 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(driver.prompts.count, 2)
     }
+
+    func testChatStartingDuringReviewLaunchBlocksSubmissionAndReusesTheChatAfterRestart() async throws {
+        let reservations = ReviewWorkspaceReservations()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ReviewLoopFileStore(url: directory.appendingPathComponent("review-loop.json"))
+        let driver = ReviewTestDriver()
+        let coordinator = ReviewLoopCoordinator(store: store, workspaceReservations: reservations)
+        try coordinator.apply(startAction(id: "review", kind: .start, projectID: project.id,
+                                         promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+        let competingChat = ThreadSummary.fixture(id: "other-chat", checkoutPath: project.path, runState: .running)
+        driver.onCreateThread = {
+            reservations.monitorChats(from: store) { [competingChat] }
+        }
+
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops.last?.phase, .blocked)
+        XCTAssertTrue(coordinator.loops.last?.message.contains("Another chat is running") == true)
+        XCTAssertEqual(driver.createCalls, 1)
+        XCTAssertTrue(driver.prompts.isEmpty)
+
+        reservations.stopMonitoringChats(from: store)
+        let recovered = ReviewLoopCoordinator(store: store, workspaceReservations: reservations)
+        try recovered.apply(action(.resume, for: recovered), projects: [project])
+        await recovered.advance(using: driver, threads: [])
+        XCTAssertEqual(driver.createCalls, 1)
+        XCTAssertEqual(driver.prompts.count, 1)
+        XCTAssertEqual(recovered.loops.last?.rounds.last?.reviewTurnID, "turn-1")
+        XCTAssertEqual(recovered.loops.last?.rounds.last?.allowsFollowUpTurns, false)
+    }
+
+    func testChatStartingDuringFixCheckpointBlocksSubmissionUntilResume() async throws {
+        let reservations = ReviewWorkspaceReservations()
+        let store = ReviewTestStore()
+        let driver = ReviewTestDriver()
+        let coordinator = ReviewLoopCoordinator(store: store, workspaceReservations: reservations)
+        try coordinator.apply(startAction(id: "review", kind: .start, projectID: project.id,
+                                         promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+        await coordinator.advance(using: driver, threads: [])
+        driver.review(priorities: [.p2])
+        await coordinator.advance(using: driver, threads: [])
+        let competingChat = ThreadSummary.fixture(id: "other-chat", checkoutPath: project.path, runState: .running)
+        driver.beforeStartTurnCheck = {
+            reservations.monitorChats(from: store) { [competingChat] }
+        }
+
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops.last?.phase, .blocked)
+        XCTAssertTrue(coordinator.loops.last?.message.contains("Another chat is running") == true)
+        XCTAssertEqual(coordinator.loops.last?.rounds.last?.fixRequested, false)
+        XCTAssertEqual(driver.prompts.count, 1)
+
+        reservations.stopMonitoringChats(from: store)
+        driver.beforeStartTurnCheck = nil
+        try coordinator.apply(action(.resume, for: coordinator), projects: [project])
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(driver.prompts.count, 2)
+        XCTAssertEqual(coordinator.loops.last?.rounds.last?.fixTurnID, "turn-2")
+    }
+
+    func testLostReviewSubmissionResponseStillPreventsResendingOnAnEmptyThread() async throws {
+        let (coordinator, store, driver) = try make()
+        driver.loseStartTurnResponse = true
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops.last?.phase, .blocked)
+        XCTAssertEqual(driver.prompts.count, 1)
+
+        // An empty response after a connection failure does not prove the turn was never sent.
+        driver.thread = ReviewThreadState(cwd: project.path, turns: [])
+        let recovered = ReviewLoopCoordinator(store: store)
+        try recovered.apply(action(.resume, for: recovered), projects: [project])
+        await recovered.advance(using: driver, threads: [])
+        XCTAssertEqual(recovered.loops.last?.phase, .blocked)
+        XCTAssertEqual(driver.createCalls, 1)
+        XCTAssertEqual(driver.prompts.count, 1)
+    }
 }

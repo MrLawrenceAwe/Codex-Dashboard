@@ -47,6 +47,41 @@ final class ReviewFixVerificationTests: ReviewLoopTestCase {
         XCTAssertEqual(driver.publicationReconciledRevisions, [nil, "merged"])
     }
 
+    func testCompetingChatDelaysVerificationAndRetainsTheReconciledRevision() async throws {
+        let (_, store, driver) = try make(limit: 1)
+        store.loops[0].pushToRemote = true
+        let reservations = ReviewWorkspaceReservations()
+        let coordinator = ReviewLoopCoordinator(store: store, workspaceReservations: reservations)
+        try coordinator.apply(action(.resume, for: coordinator), projects: [project])
+        await coordinator.advance(using: driver, threads: [])
+        driver.review(priorities: [.p1])
+        await coordinator.advance(using: driver, threads: [])
+        await coordinator.advance(using: driver, threads: [])
+        driver.finish(findings: 1, commit: "fixed")
+        driver.integrateRemoteOnPush = true
+        let competingChat = ThreadSummary.fixture(id: "other-chat", checkoutPath: project.path, runState: .running)
+        driver.beforeStartTurnCheck = {
+            reservations.monitorChats(from: store) { [competingChat] }
+        }
+
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops[0].phase, .blocked)
+        XCTAssertEqual(driver.prompts.count, 2)
+        XCTAssertNil(store.loops[0].rounds[0].fixVerification)
+        XCTAssertEqual(store.loops[0].rounds[0].reconciledRevision, "merged")
+
+        reservations.stopMonitoringChats(from: store)
+        driver.beforeStartTurnCheck = nil
+        try coordinator.apply(action(.resume, for: coordinator), projects: [project])
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(driver.prompts.count, 3)
+        XCTAssertEqual(coordinator.loops[0].rounds[0].fixVerification?.targetRevision, "merged")
+        driver.review(priorities: [])
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops[0].phase, .limitReached)
+        XCTAssertEqual(driver.publicationReconciledRevisions, [nil, "merged"])
+    }
+
     func testRealDriverRetainsSourceFixReportWhileVerifyingAdvancedHEAD() async throws {
         for completed in [false, true] {
             let (coordinator, _, driver) = try await verifying()
