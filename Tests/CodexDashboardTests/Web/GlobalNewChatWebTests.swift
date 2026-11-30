@@ -7,28 +7,31 @@ import XCTest
 final class GlobalNewChatWebTests: SerializedDashboardWebTestCase {
     func testPointerActivationNeverStartsNativeProjectNavigation() async throws {
         let view = try await makeView()
-        let result = try await view.evaluateJavaScript("""
-        (() => {
-          const button = document.getElementById('global-new-chat');
-          const target = button.querySelector('span');
-          const nativeEvents = [];
-          for (const type of ['pointerdown', 'mousedown', 'click']) {
-            button.addEventListener(type, () => nativeEvents.push(type));
-          }
-          window.__codexDashboard.openTodos();
-          const dispatch = (type, EventClass) => target.dispatchEvent(new EventClass(type, {
-            bubbles: true, cancelable: true, button: 0,
-          }));
-          dispatch('pointerdown', PointerEvent);
-          dispatch('mousedown', MouseEvent);
-          const beforeClick = [window.projectlessChats, nativeEvents.length,
-            window.__codexDashboard.isOpen()];
-          dispatch('click', MouseEvent);
-          return [...beforeClick, window.projectlessChats, nativeEvents.length,
-            window.nativeChats, !window.__codexDashboard.isOpen()];
-        })()
-        """) as? [AnyHashable]
-        XCTAssertEqual(result, [0, 0, true, 1, 0, 0, true])
+        for buttonID in ["global-new-chat", "recents-new-chat"] {
+            let result = try await view.evaluateJavaScript("""
+            (() => {
+              const button = document.getElementById('\(buttonID)');
+              const target = button.firstElementChild;
+              const nativeEvents = [];
+              const count = window.projectlessChats;
+              for (const type of ['pointerdown', 'mousedown', 'click']) {
+                button.addEventListener(type, () => nativeEvents.push(type));
+              }
+              window.__codexDashboard.openTodos();
+              const dispatch = (type, EventClass) => target.dispatchEvent(new EventClass(type, {
+                bubbles: true, cancelable: true, button: 0,
+              }));
+              dispatch('pointerdown', PointerEvent);
+              dispatch('mousedown', MouseEvent);
+              const beforeClick = [window.projectlessChats - count, nativeEvents.length,
+                window.__codexDashboard.isOpen()];
+              dispatch('click', MouseEvent);
+              return [...beforeClick, window.projectlessChats - count, nativeEvents.length,
+                window.nativeChats, !window.__codexDashboard.isOpen()];
+            })()
+            """) as? [AnyHashable]
+            XCTAssertEqual(result, [0, 0, true, 1, 0, 0, true], buttonID)
+        }
     }
 
     func testGlobalNewChatClearsProjectAndPreservesOtherActions() async throws {
@@ -36,7 +39,7 @@ final class GlobalNewChatWebTests: SerializedDashboardWebTestCase {
         let result = try await view.evaluateJavaScript("""
         (() => {
           window.__codexDashboard.openTodos();
-          document.querySelector('#global-new-chat span').click();
+          document.getElementById('recents-new-chat').click();
           document.getElementById('project-new-chat').click();
           document.getElementById('quick-chat').click();
           return [window.projectlessChats, window.nativeChats, window.projectChats,
@@ -85,10 +88,16 @@ final class GlobalNewChatWebTests: SerializedDashboardWebTestCase {
           <aside role="navigation">
             <button class="sidebar-item" id="global-new-chat"><span>New chat</span></button>
             <button id="quick-chat">Quick chat</button>
-            <div data-app-action-sidebar-project-row data-app-action-sidebar-project-id="project-a"
-              data-app-action-sidebar-project-label="Project A">
-              <button id="project-new-chat">New chat</button>
-            </div>
+            <section data-app-action-sidebar-section-heading="Projects">
+              <div data-app-action-sidebar-project-row data-app-action-sidebar-project-id="project-a"
+                data-app-action-sidebar-project-label="Project A">
+                <button id="project-new-chat" aria-label="New chat"><svg></svg></button>
+              </div>
+            </section>
+            <section data-app-action-sidebar-section-heading="Recents">
+              <button aria-expanded="true">Recents</button>
+              <button id="recents-new-chat" aria-label="New chat"><svg></svg></button>
+            </section>
           </aside>
           <main id="composer-host"><textarea placeholder="Do anything">Existing draft</textarea></main>
         </body></html>

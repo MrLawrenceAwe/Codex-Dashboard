@@ -8,6 +8,15 @@ const codexHost = {
         && !button.closest(codexUIContracts.sidebarThreads.selector)) || null;
   },
 
+  isRecentsNewChatButton(button) {
+    return button.matches('button[aria-label="New chat"]')
+      && button.closest('[data-app-action-sidebar-section-heading]')
+        ?.getAttribute('data-app-action-sidebar-section-heading') === 'Recents'
+      && Boolean(codexUIContracts.navigation()?.contains(button))
+      && !codexUIContracts.sidebarProjects.containingRow(button)
+      && !button.closest(codexUIContracts.sidebarThreads.selector);
+  },
+
   sidebar() {
     return codexUIContracts.sidebar();
   },
