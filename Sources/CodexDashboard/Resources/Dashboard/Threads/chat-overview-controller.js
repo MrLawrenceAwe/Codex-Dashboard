@@ -16,7 +16,7 @@ function createChatOverview({ catalog, projectGitActions }) {
     rootClass: 'codex-dashboard-open',
   });
   let viewNeedsRender = true;
-  let projectGitActionNotice = '';
+  let projectGitActionNotice = null;
   let projectGitNoticeTimer;
   let projectGitActionPending = false;
   const gitStatusOverrides = new Map();
@@ -97,7 +97,7 @@ function createChatOverview({ catalog, projectGitActions }) {
     if (!unreadIDs.length) return;
     markAllReadPending = true;
     markAllReadError = '';
-    projectGitActionNotice = '';
+    projectGitActionNotice = null;
     renderChatOverview();
     try {
       const { available, failedIDs } = codexHost.markThreadsRead(unreadIDs);
@@ -142,7 +142,7 @@ function createChatOverview({ catalog, projectGitActions }) {
     if (!gitChange || !projectPath) return;
     projectGitActionPending = true;
     clearTimeout(projectGitNoticeTimer);
-    projectGitActionNotice = 'Preparing Git action…';
+    projectGitActionNotice = { message: 'Preparing Git action…', kind: 'progress' };
     renderChatOverview();
     try {
       await projectGitActions.run(projectPath, gitChange.actionID, {
@@ -150,18 +150,18 @@ function createChatOverview({ catalog, projectGitActions }) {
           && currentThreads().some(thread => thread.projectGroupPath === projectPath),
         report(message, completed = false) {
           clearTimeout(projectGitNoticeTimer);
-          projectGitActionNotice = message;
+          projectGitActionNotice = { message, kind: completed ? 'success' : 'progress' };
           if (!destroyed) renderChatOverview();
           if (completed) {
             projectGitNoticeTimer = setTimeout(() => {
-              projectGitActionNotice = '';
+              projectGitActionNotice = null;
               if (!destroyed) renderChatOverview();
             }, 3000);
           }
         },
       });
     } catch (error) {
-      projectGitActionNotice = String(error.message).slice(0, 600);
+      projectGitActionNotice = { message: String(error.message).slice(0, 600), kind: 'error' };
     } finally {
       const status = await projectGitActions.readStatus(projectPath).catch(() => null);
       if (!destroyed && status) gitStatusOverrides.set(projectPath, status);
@@ -277,7 +277,7 @@ function createChatOverview({ catalog, projectGitActions }) {
           const projectPath = projectIndicators.dataset.projectIndicators;
           if (hiddenChangeIndicatorPaths.has(projectPath)) hiddenChangeIndicatorPaths.delete(projectPath);
           else hiddenChangeIndicatorPaths.add(projectPath);
-          projectGitActionNotice = '';
+          projectGitActionNotice = null;
           sidebarProjectGitIndicators.setHiddenPaths(hiddenChangeIndicatorPaths);
           savePreferences();
           renderChatOverview();

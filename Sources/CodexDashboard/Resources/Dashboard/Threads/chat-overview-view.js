@@ -108,10 +108,14 @@ const chatOverviewView = (() => {
     updateSidebarStatus(state);
     const page = document.getElementById(dashboardElements.elementIDs.chatOverviewPage);
     if (!page) return false;
+    const feedback = filterMode === 'unread' && markAllReadError
+      ? { message: markAllReadError, kind: 'error' } : projectGitActionNotice;
     const notice = page.querySelector('[data-chat-overview-notice]');
-    if (notice) {
-      notice.textContent = markAllReadError || projectGitActionNotice;
-      notice.hidden = !markAllReadError && !projectGitActionNotice;
+    const message = notice.querySelector('[data-notice-message]');
+    notice.dataset.kind = feedback?.kind ?? '';
+    notice.hidden = !feedback?.message;
+    if (message.textContent !== (feedback?.message ?? '')) {
+      message.textContent = feedback?.message ?? '';
     }
     const markAllRead = page.querySelector('[data-mark-all-read]');
     if (markAllRead) {
