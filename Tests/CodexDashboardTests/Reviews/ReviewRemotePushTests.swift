@@ -75,6 +75,36 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertEqual(published, previous)
     }
 
+    func testPushKeepsVerifiedDestinationWhenRemoteChangesAfterFetch() async throws {
+        let (checkout, remote) = try await fixture()
+        let other = URL(fileURLWithPath: remote).deletingLastPathComponent().appendingPathComponent("other.git").path
+        _ = try await git(["init", "--bare", other], at: checkout)
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        _ = try await git(["commit", "--allow-empty", "-m", "Fix"], at: checkout)
+        let workspace = try await ReviewWorkspaceCheckpoint().workspace(at: checkout)
+        let fetchHead = URL(fileURLWithPath: checkout).appendingPathComponent(".git/FETCH_HEAD").path
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fetchHead))
+
+        let publication = try await ReviewGitPublisher().reconcileAndPublishFix(
+            workspace.revision, at: checkout, expectedWorkspace: workspace
+        ) {
+            guard FileManager.default.fileExists(atPath: fetchHead) else { return }
+            let change = Process()
+            change.executableURL = GitExecutable.url
+            change.arguments = ["-C", checkout, "remote", "set-url", "--push", "origin", other]
+            try change.run()
+            change.waitUntilExit()
+            guard change.terminationStatus == 0 else { throw ReviewLoopError("Could not change the test remote.") }
+        }
+        let configuredPushURL = try await git(["remote", "get-url", "--push", "origin"], at: checkout)
+        XCTAssertEqual(configuredPushURL, other)
+        XCTAssertEqual(publication, .published)
+        let published = try await git(["rev-parse", "refs/heads/main"], at: remote)
+        let unexpected = try await git(["for-each-ref", "refs/heads"], at: other)
+        XCTAssertEqual(published, workspace.revision)
+        XCTAssertTrue(unexpected.isEmpty)
+    }
+
     func testPushUsesConfiguredUpstreamWhenTagSharesBranchName() async throws {
         let (checkout, remote) = try await fixture()
         _ = try await git(["push", "-u", "origin", "refs/heads/main:refs/heads/published"], at: checkout)

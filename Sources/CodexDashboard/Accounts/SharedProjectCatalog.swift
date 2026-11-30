@@ -95,11 +95,12 @@ struct SharedProjectCatalog: Codable, Equatable {
     mutating func observePinned(replicaID: String, appServerProjectIDs: [String]) {
         guard var replica = replicas[replicaID] else { return }
         let current = appServerProjectIDs.compactMap { replica.links[$0] }.filter { projects[$0] != nil }
-        if let previous = replica.pinned {
-            let removed = Set(previous).subtracting(current)
-            pinned.removeAll { removed.contains($0) }
-            for id in current where !previous.contains(id) && !pinned.contains(id) { pinned.append(id) }
-        } else if replicaID == "main" { pinned = current }
+        let previous = Set(replica.pinned ?? [])
+        let removed = previous.subtracting(current)
+        pinned.removeAll { removed.contains($0) }
+        for id in current where !previous.contains(id) && !pinned.contains(id) {
+            pinned.append(id)
+        }
         replica.pinned = current
         replicas[replicaID] = replica
     }

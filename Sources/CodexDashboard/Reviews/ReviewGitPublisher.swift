@@ -17,20 +17,25 @@ struct ReviewGitPublisher: ReviewGitPublishing {
 
     private struct RemoteTarget {
         let reference: String
-        var environment: [String: String] = [:]
+        let environment: [String: String]
 
-        static func resolvedURL(_ url: String) -> Self {
+        static func resolvedURL(_ url: String, options: [(key: String, value: String)]) -> Self {
             // Git rewrites a URL argument again. Map a fresh alias to the
             // already-resolved destination so lookup and push get the same URL.
-            let alias = "dashboard-review-\(UUID().uuidString)://destination"
-            let index = Int(ProcessInfo.processInfo.environment["GIT_CONFIG_COUNT"] ?? "") ?? 0
-            return Self(reference: alias, environment: [
-                "GIT_CONFIG_COUNT": String(index + 2),
-                "GIT_CONFIG_KEY_\(index)": "url.\(url).insteadOf",
-                "GIT_CONFIG_VALUE_\(index)": alias,
-                "GIT_CONFIG_KEY_\(index + 1)": "url.\(url).pushInsteadOf",
-                "GIT_CONFIG_VALUE_\(index + 1)": alias,
-            ])
+            let name = "dashboard-review-\(UUID().uuidString)"
+            let alias = "\(name)://destination"
+            let settings = [
+                ("remote.\(name).url", alias),
+                ("url.\(url).insteadOf", alias),
+                ("url.\(url).pushInsteadOf", alias),
+            ] + options.map { ("remote.\(name).\($0.key)", $0.value) }
+            let offset = Int(ProcessInfo.processInfo.environment["GIT_CONFIG_COUNT"] ?? "") ?? 0
+            var environment = ["GIT_CONFIG_COUNT": String(offset + settings.count)]
+            for (index, (key, value)) in settings.enumerated() {
+                environment["GIT_CONFIG_KEY_\(offset + index)"] = key
+                environment["GIT_CONFIG_VALUE_\(offset + index)"] = value
+            }
+            return Self(reference: name, environment: environment)
         }
     }
 
@@ -82,16 +87,16 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             let fetchURL = try await remoteURLs(["remote", "get-url", "--", remote], at: path).first
             let pushURLs = try await remoteURLs(["remote", "get-url", "--push", "--all", "--", remote], at: path)
             guard !pushURLs.isEmpty else { throw ReviewLoopError("The remote has no push destination.") }
-            let namedRemote = RemoteTarget(reference: remote)
+            let options = try await remoteOptions(remote, at: path)
             var updates: [(target: RemoteTarget, revision: String)] = []
             var remoteRequiresVerifiedHead = false
             for url in pushURLs {
                 try await checkActive()
-                let resolved = RemoteTarget.resolvedURL(url)
-                let fetchTarget = url == fetchURL ? namedRemote : resolved
-                let pushTarget = pushURLs.count == 1 ? namedRemote : resolved
+                let tracksDestination = url == fetchURL || pushURLs.count == 1
+                let resolved = RemoteTarget.resolvedURL(url, options: options.filter { tracksDestination || $0.key != "fetch" })
                 var revision = commit
-                if let remoteCommit = try await remoteRevision(destination, from: fetchTarget, at: path, checkActive: checkActive) {
+                if let remoteCommit = try await remoteRevision(destination, from: resolved, at: path,
+                                                               updateTrackingRefs: url == fetchURL, checkActive: checkActive) {
                     if try await workspaceCheckpoint.isAncestor(commit, of: remoteCommit, at: path),
                        try await tree(of: remoteCommit, at: path) == verifiedTree {
                         // A previous attempt may already have updated this destination.
@@ -124,7 +129,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                         revision = verifiedCommit
                     }
                 }
-                updates.append((pushTarget, revision))
+                updates.append((resolved, revision))
             }
             if !updates.isEmpty, fixTree != verifiedTree, !canPublishVerifiedHead || !remoteRequiresVerifiedHead {
                 throw inspectLaterCommits
@@ -171,7 +176,23 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         return String(decoding: result.standardOutput, as: UTF8.self).split(separator: "\n").map(String.init)
     }
 
-    private func remoteRevision(_ ref: String, from target: RemoteTarget, at path: String,
+    private func remoteOptions(_ remote: String, at path: String) async throws -> [(key: String, value: String)] {
+        // Retain transport and tracking settings without inheriting another URL,
+        // implicit refspec for pushing, or mirror mode.
+        let prefix = "remote.\(remote)."
+        let pattern = "^" + NSRegularExpression.escapedPattern(for: prefix)
+            + "(fetch|proxy|proxyauthmethod|receivepack|uploadpack|serveroption|vcs)$"
+        let result = try await ReviewGitCommand.run(["config", "--null", "--get-regexp", pattern], at: path)
+        if result.terminationStatus == 1 { return [] }
+        guard result.terminationStatus == 0 else { throw ReviewLoopError("Could not read the remote's Git settings.") }
+        return String(decoding: result.standardOutput, as: UTF8.self).split(separator: "\0").compactMap { entry in
+            let parts = entry.dropFirst(prefix.count).split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2 else { return nil }
+            return (String(parts[0]), String(parts[1]))
+        }
+    }
+
+    private func remoteRevision(_ ref: String, from target: RemoteTarget, at path: String, updateTrackingRefs: Bool,
                                 checkActive: @MainActor @Sendable () throws -> Void) async throws -> String? {
         let advertised = try await runRemoteCommand(["ls-remote", "--exit-code", "--refs", "--", target.reference, ref],
                                                      at: path, timeout: 60, environment: target.environment)
@@ -180,7 +201,8 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             throw ReviewLoopError(String(decoding: advertised.standardError, as: UTF8.self))
         }
         // Fetch the destination's history without changing the local branch.
-        let fetched = try await runMutation(["fetch", "--no-tags", "--no-recurse-submodules", "--", target.reference, ref],
+        let arguments = ["fetch", "--no-tags", "--no-recurse-submodules"] + (updateTrackingRefs ? [] : ["--refmap="])
+        let fetched = try await runMutation(arguments + ["--", target.reference, ref],
                                             at: path, timeout: 60, environment: target.environment, checkActive: checkActive)
         guard fetched.terminationStatus == 0 else {
             throw ReviewLoopError(String(decoding: fetched.standardError, as: UTF8.self))

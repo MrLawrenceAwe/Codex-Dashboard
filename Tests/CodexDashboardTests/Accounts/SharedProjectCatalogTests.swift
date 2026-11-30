@@ -144,6 +144,21 @@ final class SharedProjectCatalogTests: XCTestCase {
         XCTAssertEqual(catalog.pinned, [id])
     }
 
+    func testFirstSyncAdoptsExistingPinsFromBothWindows() throws {
+        var catalog = setup()
+        let mainID = try XCTUnwrap(catalog.replicas["main"]?.links["a"])
+        catalog.observePinned(replicaID: "main", appServerProjectIDs: ["a"])
+        let secondary = project("c", "Secondary project", path: "/tmp/secondary")
+        catalog.observe(replicaID: "fresh", snapshot: [project("b", "Original"), secondary])
+        let secondaryID = try XCTUnwrap(catalog.replicas["fresh"]?.links["c"])
+        catalog.observePinned(replicaID: "fresh", appServerProjectIDs: ["c", "b"])
+        XCTAssertEqual(catalog.pinned, [mainID, secondaryID])
+
+        catalog.observePinned(replicaID: "main", appServerProjectIDs: [])
+        catalog.observePinned(replicaID: "fresh", appServerProjectIDs: ["c", "b"])
+        XCTAssertEqual(catalog.pinned, [secondaryID])
+    }
+
     func testSidebarPresentationTranslatesNativeIDsAndPreservesRemoteEntries() {
         let hostID = "local:/tmp/profile"
         let value = ProjectListPresentation.read(state: [
