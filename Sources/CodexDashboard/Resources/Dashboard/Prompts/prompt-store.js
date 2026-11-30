@@ -79,6 +79,33 @@ const promptStore = (() => {
     return keys.sort();
   }
 
+  function promptGroupKey(prompt) {
+    return JSON.stringify([promptLibraryContract.scopeKey(prompt.scope), normalizeSection(prompt.section)]);
+  }
+
+  function mergePromptOrder(prompts, base, desired) {
+    const baseOrder = new Map(base.map((prompt, index) => [prompt.id, index]));
+    const desiredOrder = new Map(desired.map((prompt, index) => [prompt.id, index]));
+    const slotsByGroup = new Map();
+    prompts.forEach((prompt, slot) => {
+      const index = desiredOrder.get(prompt.id);
+      if (index === undefined || !baseOrder.has(prompt.id)) return;
+      const group = promptGroupKey(prompt);
+      if (group !== promptGroupKey(desired[index])) return;
+      if (!slotsByGroup.has(group)) slotsByGroup.set(group, []);
+      slotsByGroup.get(group).push(slot);
+    });
+    for (const slots of slotsByGroup.values()) {
+      const ordered = slots.map(slot => prompts[slot])
+        .sort((left, right) => desiredOrder.get(left.id) - desiredOrder.get(right.id));
+      // Apply an order only where this edit changed the group's relative order.
+      // New or deleted items and prompts in other groups keep their merged positions.
+      const reordered = ordered.some((prompt, index) =>
+        index > 0 && baseOrder.get(ordered[index - 1].id) > baseOrder.get(prompt.id));
+      if (reordered) slots.forEach((slot, index) => { prompts[slot] = ordered[index]; });
+    }
+  }
+
   function mergeLibrary(base, desired, current) {
     const basePrompts = new Map(base.prompts.map(prompt => [prompt.id, prompt]));
     const desiredPrompts = new Map(desired.prompts.map(prompt => [prompt.id, prompt]));
@@ -103,17 +130,7 @@ const promptStore = (() => {
     const present = new Set(prompts.map(prompt => prompt.id));
     // A stale edit must not recreate a prompt deleted by another window.
     prompts.push(...desired.prompts.filter(prompt => !basePrompts.has(prompt.id) && !present.has(prompt.id)));
-    const previousOrder = base.prompts.filter(prompt => desiredPrompts.has(prompt.id)).map(prompt => prompt.id);
-    const nextOrder = desired.prompts.filter(prompt => basePrompts.has(prompt.id)).map(prompt => prompt.id);
-    if (!jsonValuesEqual(previousOrder, nextOrder)) {
-      const order = new Map(nextOrder.map((id, index) => [id, index]));
-      const reordered = prompts.filter(prompt => order.has(prompt.id))
-        .sort((left, right) => order.get(left.id) - order.get(right.id));
-      let index = 0;
-      for (let slot = 0; slot < prompts.length; slot += 1) {
-        if (order.has(prompts[slot].id)) prompts[slot] = reordered[index++];
-      }
-    }
+    mergePromptOrder(prompts, base.prompts, desired.prompts);
 
     const removedSections = new Set(base.sections.filter(section => !desired.sections.includes(section)));
     const deletedSections = new Set(base.sections.filter(section =>

@@ -138,6 +138,34 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertTrue(unexpected.isEmpty)
     }
 
+    func testPushRejectsBranchDeletedAfterFetch() async throws {
+        let (checkout, remote) = try await fixture()
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        _ = try await git(["commit", "--allow-empty", "-m", "Fix"], at: checkout)
+        let workspace = try await ReviewWorkspaceCheckpoint().workspace(at: checkout)
+        let trackingRef = try await removeTrackingRef(at: checkout)
+        do {
+            _ = try await ReviewGitPublisher().reconcileAndPublishFix(
+                workspace.revision, at: checkout, expectedWorkspace: workspace
+            ) {
+                guard FileManager.default.fileExists(atPath: trackingRef) else { return }
+                let deletion = Process()
+                deletion.executableURL = GitExecutable.url
+                deletion.arguments = ["-C", remote, "update-ref", "-d", "refs/heads/main"]
+                try deletion.run()
+                deletion.waitUntilExit()
+                guard deletion.terminationStatus == 0 else { throw ReviewLoopError("Could not delete the test branch.") }
+            }
+            XCTFail("Publication must reject a branch that was deleted after fetch")
+        } catch let error as ReviewLoopError {
+            XCTAssertTrue(error.message.contains("Remote publication failed"))
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: trackingRef))
+        let remoteRefs = try await git(["for-each-ref", "refs/heads"], at: remote)
+        XCTAssertTrue(remoteRefs.isEmpty)
+    }
+
     private func removeTrackingRef(at checkout: String) async throws -> String {
         let ref = "refs/remotes/origin/main"
         _ = try await git(["update-ref", "-d", ref], at: checkout)

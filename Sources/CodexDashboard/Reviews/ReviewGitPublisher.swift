@@ -77,7 +77,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             throw ReviewLoopError("Push needs a configured remote branch upstream. Inspect the branch settings before resuming.")
         }
         // Push only the verified commit to one branch, regardless of push.default,
-        // followTags, mirror, or force settings. Git rejects non-fast-forward updates.
+        // followTags, mirror, or force settings.
         do {
             let verifiedCommit = expectedWorkspace.revision
             let canPublishVerifiedHead = verifiedCommit == commit || verifiedCommit == reconciledRevision
@@ -88,15 +88,16 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             let pushURLs = try await remoteURLs(["remote", "get-url", "--push", "--all", "--", remote], at: path)
             guard !pushURLs.isEmpty else { throw ReviewLoopError("The remote has no push destination.") }
             let options = try await remoteOptions(remote, at: path)
-            var updates: [(target: RemoteTarget, revision: String)] = []
+            var updates: [(target: RemoteTarget, revision: String, remoteCommit: String?)] = []
             var remoteRequiresVerifiedHead = false
             for url in pushURLs {
                 try await checkActive()
                 let tracksDestination = url == fetchURL || pushURLs.count == 1
                 let resolved = RemoteTarget.resolvedURL(url, options: options.filter { tracksDestination || $0.key != "fetch" })
                 var revision = commit
-                if let remoteCommit = try await remoteRevision(destination, from: resolved, at: path,
-                                                               updateTrackingRefs: url == fetchURL, checkActive: checkActive) {
+                let remoteCommit = try await remoteRevision(destination, from: resolved, at: path,
+                                                            updateTrackingRefs: url == fetchURL, checkActive: checkActive)
+                if let remoteCommit {
                     if try await workspaceCheckpoint.isAncestor(commit, of: remoteCommit, at: path),
                        try await tree(of: remoteCommit, at: path) == verifiedTree {
                         // A previous attempt may already have updated this destination.
@@ -129,7 +130,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                         revision = verifiedCommit
                     }
                 }
-                updates.append((resolved, revision))
+                updates.append((resolved, revision, remoteCommit))
             }
             if !updates.isEmpty, fixTree != verifiedTree, !canPublishVerifiedHead || !remoteRequiresVerifiedHead {
                 throw inspectLaterCommits
@@ -146,6 +147,13 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                     throw ReviewLoopError("The checkout changed during remote synchronization.")
                 }
                 let revision = fixTree == verifiedTree ? update.revision : verifiedCommit
+                // An explicit lease protects the fetched ref (or confirms it is still absent).
+                // Verify ancestry separately because a matching lease can allow rewrites.
+                if let remoteCommit = update.remoteCommit,
+                   !(try await workspaceCheckpoint.isAncestor(remoteCommit, of: revision, at: path)) {
+                    throw ReviewLoopError("The verified revision cannot fast-forward the remote branch.")
+                }
+                let lease = "--force-with-lease=\(destination):\(update.remoteCommit ?? "")"
                 var environment = update.target.environment
                 var configuration = [String]()
                 if let hooks {
@@ -156,7 +164,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                     environment["CODEX_DASHBOARD_HOOK_CONFIG_PARAMETERS"] = ProcessInfo.processInfo.environment["GIT_CONFIG_PARAMETERS"] ?? ""
                 }
                 let result = try await runMutation(
-                    configuration + ["push", "--no-force", "--no-mirror", "--no-follow-tags", "--recurse-submodules=no",
+                    configuration + ["push", "--no-force", lease, "--no-mirror", "--no-follow-tags", "--recurse-submodules=no",
                      "--", update.target.reference, revision + ":" + destination],
                     at: path, timeout: 60, environment: environment, checkActive: checkActive)
                 guard result.terminationStatus == 0 else {

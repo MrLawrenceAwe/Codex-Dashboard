@@ -316,9 +316,11 @@ Malformed reports show the specific format problem and how to correct it.
 
 **Remote push** defaults to keeping commits local. When enabled, verified fix
 commits are pushed after each round to the upstream branch, or the current branch
-on `origin` or the sole remote. New branch pushes record an upstream. Pushes are
-never forced. Before pushing, Dashboard fetches the destination branch. If it has
-advanced separately, Dashboard merges its changes into the clean checkout and
+on `origin` or the sole remote. New branch pushes record an upstream. Dashboard
+checks the destination before pushing. Pushes can fast-forward an existing branch
+or create a branch that was absent during the check. A change to the destination
+after the check can block the push. If the destination branch has advanced separately,
+Dashboard fetches and merges its changes into the clean checkout and
 runs read-only verification of the original findings before publishing the merged
 HEAD. The original fix commit is preserved. Merge conflicts are aborted and block
 the loop. Resolve conflicts and explicitly push the resolved history before resuming. Other push

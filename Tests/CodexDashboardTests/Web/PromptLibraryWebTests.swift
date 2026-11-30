@@ -236,6 +236,53 @@ final class PromptLibraryWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(result, ["BACD", "BACD", "BA", "BA"])
     }
 
+    func testConcurrentPromptReordersInDifferentSectionsBothPersist() async throws {
+        let webView = try await DashboardWebTestHarness.promptLibraryWebView()
+        let injection = try InjectionBundle.load()
+        let result = try await webView.callAsyncJavaScript("""
+            const prompt = (id, section) => ({ id, name: id, content: id, section, scope: { type: 'global' } });
+            const base = { version: \(PromptLibrarySchema.currentVersion), sections: ['One', 'Two'],
+              prompts: [prompt('A', 'One'), prompt('B', 'One'), prompt('C', 'Two'), prompt('D', 'Two')] };
+            const api = window.__codexDashboard;
+            const host = '<aside role="navigation"><button class="sidebar-item">New chat</button></aside>'
+              + '<main><div class="composer-shell"><textarea placeholder="Do anything"></textarea>'
+              + '<div class="composer-toolbar"><button aria-label="Add">+</button></div></div></main>';
+            return [['B', 'D'], ['D', 'B']].map(moves => {
+              api.discardPendingPromptLibrary();
+              api.applyPromptLibrary(base);
+              const frames = moves.map(() => {
+                const frame = document.createElement('iframe');
+                document.body.append(frame);
+                const child = frame.contentWindow;
+                child.document.body.innerHTML = host;
+                child.eval(injection);
+                child.document.querySelector('[data-codex-prompt-library-button]').click();
+                return frame;
+              });
+              try {
+                // Both frames act before the queued storage events can refresh them.
+                const now = Date.now();
+                frames.forEach((frame, index) => {
+                  const child = frame.contentWindow;
+                  child.Date.now = () => now + index;
+                  child.document.querySelector(`[data-prompt-move-up="${moves[index]}"]`).click();
+                });
+                const merged = JSON.parse(api.exportPendingPromptLibrary());
+                api.acknowledgePendingPromptLibrary(merged);
+                api.applyPromptLibrary(merged);
+                frames.forEach(frame => frame.contentWindow.__codexDashboard.applyPromptLibrary(merged));
+                const order = frame => [...frame.contentDocument.querySelectorAll('[data-prompt-row-id]')]
+                  .map(row => row.dataset.promptRowId).join('');
+                return [merged.prompts.map(item => item.id).join(''), ...frames.map(order)];
+              } finally {
+                frames.forEach(frame => frame.remove());
+              }
+            });
+            """, arguments: ["injection": injection.mountExpression], in: nil, contentWorld: .page) as? [[String]]
+        let expected = ["BADC", "BADC", "BADC"]
+        XCTAssertEqual(result, [expected, expected])
+    }
+
     func testProjectPromptKeepsTrailingSpaceInFolderScope() async throws {
         let webView = try await DashboardWebTestHarness.promptLibraryWebView()
         let snapshot = try DashboardWebTestHarness.snapshotPayload(for: [
