@@ -103,9 +103,16 @@ const promptStore = (() => {
     const present = new Set(prompts.map(prompt => prompt.id));
     // A stale edit must not recreate a prompt deleted by another window.
     prompts.push(...desired.prompts.filter(prompt => !basePrompts.has(prompt.id) && !present.has(prompt.id)));
-    if (!jsonValuesEqual(base.prompts.map(prompt => prompt.id), desired.prompts.map(prompt => prompt.id))) {
-      const order = new Map(desired.prompts.map((prompt, index) => [prompt.id, index]));
-      prompts.sort((left, right) => (order.get(left.id) ?? Infinity) - (order.get(right.id) ?? Infinity));
+    const previousOrder = base.prompts.filter(prompt => desiredPrompts.has(prompt.id)).map(prompt => prompt.id);
+    const nextOrder = desired.prompts.filter(prompt => basePrompts.has(prompt.id)).map(prompt => prompt.id);
+    if (!jsonValuesEqual(previousOrder, nextOrder)) {
+      const order = new Map(nextOrder.map((id, index) => [id, index]));
+      const reordered = prompts.filter(prompt => order.has(prompt.id))
+        .sort((left, right) => order.get(left.id) - order.get(right.id));
+      let index = 0;
+      for (let slot = 0; slot < prompts.length; slot += 1) {
+        if (order.has(prompts[slot].id)) prompts[slot] = reordered[index++];
+      }
     }
 
     const removedSections = new Set(base.sections.filter(section => !desired.sections.includes(section)));

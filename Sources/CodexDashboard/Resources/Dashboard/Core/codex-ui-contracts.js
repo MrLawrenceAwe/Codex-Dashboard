@@ -307,8 +307,8 @@ const codexUIContracts = (() => {
     for (const fiber of parentFibers(projectRow)) {
       const props = fiber.memoizedProps || fiber.pendingProps;
       const group = props?.group;
-      const path = String(group?.path || '').trim();
-      if (group?.projectId === projectID && group?.projectKind === 'local' && path) {
+      const path = String(group?.path || '');
+      if (group?.projectId === projectID && group?.projectKind === 'local' && path.trim()) {
         return {
           name: String(group.label || '').trim()
             || path.split('/').filter(Boolean).at(-1)

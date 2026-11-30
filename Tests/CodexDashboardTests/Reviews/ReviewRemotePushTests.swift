@@ -76,6 +76,39 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertTrue(reviewRefs.isEmpty)
     }
 
+    func testPushRunsHooksWithTheConfiguredRemoteAndVerifiedDestination() async throws {
+        let (checkout, remote) = try await fixture()
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        let before = try await git(["rev-parse", "HEAD"], at: checkout)
+        _ = try await git(["commit", "--allow-empty", "-m", "Fix"], at: checkout)
+        let workspace = try await ReviewWorkspaceCheckpoint().workspace(at: checkout)
+        _ = try await git(["config", "core.hooksPath", ".git/custom hooks"], at: checkout)
+        let hooks = URL(fileURLWithPath: checkout).appendingPathComponent(".git/custom hooks")
+        let manager = FileManager.default
+        try manager.createDirectory(at: hooks, withIntermediateDirectories: true)
+        let prePush = hooks.appendingPathComponent("pre-push")
+        try """
+            #!/bin/sh
+            test "$1" = origin || exit 21
+            test "$2" = "$(git remote get-url origin)" || exit 22
+            test "$(git config core.hooksPath)" = '.git/custom hooks' || exit 23
+            cat > .git/pre-push-refs
+            """.write(to: prePush, atomically: true, encoding: .utf8)
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: prePush.path)
+        let receiveHook = URL(fileURLWithPath: remote).appendingPathComponent("hooks/pre-receive")
+        try "#!/bin/sh\ncat > pre-receive-refs\n".write(to: receiveHook, atomically: true, encoding: .utf8)
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: receiveHook.path)
+
+        let result = try await ReviewGitPublisher().reconcileAndPublishFix(
+            workspace.revision, at: checkout, expectedWorkspace: workspace)
+
+        XCTAssertEqual(result, .published)
+        let sent = try String(contentsOfFile: checkout + "/.git/pre-push-refs", encoding: .utf8)
+        XCTAssertEqual(sent, "\(workspace.revision) \(workspace.revision) refs/heads/main \(before)\n")
+        let received = try String(contentsOfFile: remote + "/pre-receive-refs", encoding: .utf8)
+        XCTAssertEqual(received, "\(before) \(workspace.revision) refs/heads/main\n")
+    }
+
     func testPushKeepsVerifiedDestinationWhenRemoteChangesAfterFetch() async throws {
         let (checkout, remote) = try await fixture()
         let other = URL(fileURLWithPath: remote).deletingLastPathComponent().appendingPathComponent("other.git").path

@@ -137,15 +137,28 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             if !canPublishVerifiedHead, updates.contains(where: { $0.revision != commit }) {
                 throw inspectLaterCommits
             }
+            let hooks = updates.isEmpty ? nil : try await preparePushHooks(at: path)
+            defer {
+                if let hooks { try? FileManager.default.removeItem(at: hooks.relayDirectory) }
+            }
             for update in updates {
                 guard try await workspaceCheckpoint.workspace(at: path) == expectedWorkspace else {
                     throw ReviewLoopError("The checkout changed during remote synchronization.")
                 }
                 let revision = fixTree == verifiedTree ? update.revision : verifiedCommit
+                var environment = update.target.environment
+                var configuration = [String]()
+                if let hooks {
+                    configuration = ["-c", "core.hooksPath=\(hooks.relayDirectory.path)"]
+                    environment["CODEX_DASHBOARD_HOOK_DIRECTORY"] = hooks.originalDirectory.path
+                    environment["CODEX_DASHBOARD_HOOK_REMOTE"] = remote
+                    environment["CODEX_DASHBOARD_HOOK_CONFIG_COUNT"] = ProcessInfo.processInfo.environment["GIT_CONFIG_COUNT"] ?? "0"
+                    environment["CODEX_DASHBOARD_HOOK_CONFIG_PARAMETERS"] = ProcessInfo.processInfo.environment["GIT_CONFIG_PARAMETERS"] ?? ""
+                }
                 let result = try await runMutation(
-                    ["push", "--no-force", "--no-mirror", "--no-follow-tags", "--recurse-submodules=no",
+                    configuration + ["push", "--no-force", "--no-mirror", "--no-follow-tags", "--recurse-submodules=no",
                      "--", update.target.reference, revision + ":" + destination],
-                    at: path, timeout: 60, environment: update.target.environment, checkActive: checkActive)
+                    at: path, timeout: 60, environment: environment, checkActive: checkActive)
                 guard result.terminationStatus == 0 else {
                     throw ReviewLoopError(String(decoding: result.standardError, as: UTF8.self)
                         .trimmingCharacters(in: .whitespacesAndNewlines))
@@ -162,6 +175,42 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             _ = try await ReviewGitCommand.output(["config", "branch.\(branch).merge", destination], at: path)
         }
         return .published
+    }
+
+    private func preparePushHooks(at path: String) async throws -> (relayDirectory: URL, originalDirectory: URL)? {
+        let manager = FileManager.default
+        let hookPath = try await ReviewGitCommand.output(["rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push"], at: path)
+        guard manager.isExecutableFile(atPath: hookPath) else { return nil }
+        let original = URL(fileURLWithPath: hookPath).deletingLastPathComponent()
+        let directory = manager.temporaryDirectory.appendingPathComponent("dashboard-push-hooks-\(UUID())", isDirectory: true)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            // Git still negotiates the push and feeds the hook the exact refs on stdin.
+            // Relay only the remote name and restore the Git settings seen by hook subprocesses.
+            let relay = directory.appendingPathComponent("pre-push")
+            try """
+                #!/bin/sh
+                hook=${0##*/}
+                original=$CODEX_DASHBOARD_HOOK_DIRECTORY/$hook
+                export GIT_CONFIG_COUNT="$CODEX_DASHBOARD_HOOK_CONFIG_COUNT"
+                export GIT_CONFIG_PARAMETERS="$CODEX_DASHBOARD_HOOK_CONFIG_PARAMETERS"
+                if [ "$hook" = pre-push ]; then
+                    set -- "$CODEX_DASHBOARD_HOOK_REMOTE" "$2"
+                fi
+                unset CODEX_DASHBOARD_HOOK_DIRECTORY CODEX_DASHBOARD_HOOK_REMOTE
+                unset CODEX_DASHBOARD_HOOK_CONFIG_COUNT CODEX_DASHBOARD_HOOK_CONFIG_PARAMETERS
+                exec "$original" "$@"
+                """.write(to: relay, atomically: true, encoding: .utf8)
+            try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: relay.path)
+            for hook in try manager.contentsOfDirectory(atPath: original.path) where hook != "pre-push" {
+                guard manager.isExecutableFile(atPath: original.appendingPathComponent(hook).path) else { continue }
+                try manager.createSymbolicLink(at: directory.appendingPathComponent(hook), withDestinationURL: relay)
+            }
+        } catch {
+            try? manager.removeItem(at: directory)
+            throw error
+        }
+        return (directory, original)
     }
 
     private func tree(of revision: String, at path: String) async throws -> String {

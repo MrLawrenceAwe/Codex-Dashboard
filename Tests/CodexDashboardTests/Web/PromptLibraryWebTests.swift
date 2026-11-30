@@ -210,6 +210,80 @@ final class PromptLibraryWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(result, [expected, expected])
     }
 
+    func testStalePromptAddOrDeletePreservesConcurrentReorderInEitherSaveOrder() async throws {
+        let webView = try await DashboardWebTestHarness.promptLibraryWebView()
+        let result = try await webView.evaluateJavaScript("""
+        (() => {
+          const api = window.__codexDashboard;
+          const prompt = id => ({ id, name: id, content: id, section: 'General', scope: { type: 'global' } });
+          const [a, b, c, d] = ['A', 'B', 'C', 'D'].map(prompt);
+          const base = { version: \(PromptLibrarySchema.currentVersion), prompts: [a, b, c], sections: ['General'] };
+          api.applyPromptLibrary(base);
+          document.querySelector('[data-codex-prompt-library-button]').click();
+          document.querySelector('[data-prompt-move-up="B"]').click();
+          const reorder = JSON.parse(api.exportPendingPromptLibrary());
+          const addition = { ...base, prompts: [a, b, c, d] };
+          const deletion = { ...base, prompts: [a, b] };
+          return [[reorder, addition], [addition, reorder], [reorder, deletion], [deletion, reorder]].map(changes => {
+            api.discardPendingPromptLibrary();
+            changes.forEach((desired, index) => {
+              localStorage.setItem('codex-dashboard.pending-prompt-change.' + index, JSON.stringify({ base, desired }));
+            });
+            return JSON.parse(api.exportPendingPromptLibrary()).prompts.map(item => item.id).join('');
+          });
+        })()
+        """) as? [String]
+        XCTAssertEqual(result, ["BACD", "BACD", "BA", "BA"])
+    }
+
+    func testProjectPromptKeepsTrailingSpaceInFolderScope() async throws {
+        let webView = try await DashboardWebTestHarness.promptLibraryWebView()
+        let snapshot = try DashboardWebTestHarness.snapshotPayload(for: [
+            .fixture(id: "space-chat", title: "Folder chat", checkoutPath: "/tmp/Project "),
+        ])
+        let result = try await webView.evaluateJavaScript("""
+        (() => {
+          const api = window.__codexDashboard;
+          for (const [projectId, path] of [['plain', '/tmp/Project'], ['space', '/tmp/Project ']]) {
+            const row = document.createElement('div');
+            row.dataset.appActionSidebarProjectId = projectId;
+            row.__reactFiber$test = { memoizedProps: {}, return: { memoizedProps: { group: {
+              projectId, projectKind: 'local', label: projectId, path,
+            } }, return: null } };
+            document.querySelector('aside').append(row);
+          }
+          const selectedProject = { projectId: 'space', type: 'local' };
+          const composer = document.querySelector('.composer-shell');
+          composer.__reactFiber$test = { memoizedProps: { selectedProject } };
+          const open = () => document.querySelector('[data-codex-prompt-library-button]').click();
+          const close = () => document.querySelector('button[data-prompt-close]').click();
+          const visible = () => Boolean(document.querySelector('[data-prompt-use]'));
+          open();
+          document.querySelector('[data-prompt-new]').click();
+          document.querySelector('[name="name"]').value = 'Scoped prompt';
+          document.querySelector('[name="content"]').value = 'Project-specific content';
+          document.querySelector('[data-prompt-form]').requestSubmit();
+          const pending = JSON.parse(api.exportPendingPromptLibrary());
+          api.acknowledgePendingPromptLibrary(pending);
+          api.applyPromptLibrary(pending);
+          close();
+          selectedProject.projectId = 'plain';
+          open();
+          const visibleInPlainProject = visible();
+          close();
+          selectedProject.projectId = 'space';
+          open();
+          const visibleInSpacedProject = visible();
+          close();
+          api.applyThreads((\(snapshot)).threads);
+          composer.__reactFiber$test.memoizedProps = { conversationId: 'space-chat' };
+          open();
+          return [pending.prompts[0].scope.projectPath, visibleInPlainProject, visibleInSpacedProject, visible()];
+        })()
+        """) as? [AnyHashable]
+        XCTAssertEqual(result, ["/tmp/Project ", false, true, true])
+    }
+
     func testRendererPromptValidationMatchesNativeRequiredFields() async throws {
         let webView = try await DashboardWebTestHarness.promptLibraryWebView()
         let result = try await webView.evaluateJavaScript(

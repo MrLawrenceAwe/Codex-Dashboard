@@ -69,8 +69,8 @@ const codexHost = {
     const selectedProject = codexUIContracts.activeComposerProject();
     if (selectedProject) return selectedProject;
     const thread = findThread(codexUIContracts.activeComposerThreadID());
-    const projectPath = String(thread?.checkoutPath || '').trim();
-    if (!projectPath) return null;
+    const projectPath = String(thread?.checkoutPath || '');
+    if (!projectPath.trim()) return null;
     return {
       name: String(thread?.projectName || '').trim() || projectPath.split('/').filter(Boolean).at(-1) || projectPath,
       path: projectPath,

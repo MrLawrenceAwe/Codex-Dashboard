@@ -9,7 +9,7 @@ const promptLibraryContract = (() => {
         && typeof scope.projectPath === 'string'
         && scope.projectPath.trim()
     ) {
-      return { type: 'project', projectPath: scope.projectPath.trim() };
+      return { type: 'project', projectPath: scope.projectPath };
     }
     return { type: 'global' };
   }
