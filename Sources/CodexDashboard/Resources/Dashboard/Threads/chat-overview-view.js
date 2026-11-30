@@ -1,5 +1,26 @@
 const chatOverviewView = (() => {
   const renderedMarkup = new WeakMap();
+  let nativeToast;
+  let nativeToastKey;
+
+  function closeNotice() {
+    nativeToast?.close();
+    nativeToast = undefined;
+    nativeToastKey = undefined;
+  }
+
+  function renderNotice(page, feedback) {
+    const notice = page.querySelector('[data-chat-overview-notice]');
+    const key = feedback ? JSON.stringify([feedback.kind, feedback.message]) : undefined;
+    if (nativeToastKey !== key) closeNotice();
+    if (feedback && page.classList.contains('is-open') && !nativeToast) {
+      nativeToast = codexHost.showToast(feedback);
+      if (nativeToast) nativeToastKey = key;
+    }
+    const message = nativeToast ? '' : feedback?.message ?? '';
+    notice.hidden = !message;
+    if (notice.textContent !== message) notice.textContent = message;
+  }
 
   function childKey(element) {
     if (!(element instanceof Element)) return '';
@@ -110,13 +131,7 @@ const chatOverviewView = (() => {
     if (!page) return false;
     const feedback = filterMode === 'unread' && markAllReadError
       ? { message: markAllReadError, kind: 'error' } : projectGitActionNotice;
-    const notice = page.querySelector('[data-chat-overview-notice]');
-    const message = notice.querySelector('[data-notice-message]');
-    notice.dataset.kind = feedback?.kind ?? '';
-    notice.hidden = !feedback?.message;
-    if (message.textContent !== (feedback?.message ?? '')) {
-      message.textContent = feedback?.message ?? '';
-    }
+    renderNotice(page, feedback);
     const markAllRead = page.querySelector('[data-mark-all-read]');
     if (markAllRead) {
       markAllRead.hidden = filterMode !== 'unread' || (state.unreadCount === 0 && !markAllReadPending);
@@ -169,5 +184,5 @@ const chatOverviewView = (() => {
     return true;
   }
 
-  return { render, updateSidebarStatus };
+  return { render, updateSidebarStatus, closeNotice };
 })();

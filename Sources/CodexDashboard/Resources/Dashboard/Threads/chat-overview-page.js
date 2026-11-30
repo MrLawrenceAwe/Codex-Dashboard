@@ -10,6 +10,7 @@ const chatOverviewPage = (() => {
         <header class="dashboard-header">
           <h1>Chat overview</h1>
         </header>
+        <div class="dashboard-notice" data-chat-overview-notice role="status" hidden></div>
         <div class="dashboard-section-header">
           <div class="dashboard-toolbar">
             <div class="dashboard-toolbar-group dashboard-filter-group">
@@ -25,7 +26,6 @@ const chatOverviewPage = (() => {
         </div>
         <main class="dashboard-list" data-thread-list></main>
         <button type="button" class="dashboard-load-more" data-load-more hidden>Load more</button>
-        <div class="dashboard-notice" data-chat-overview-notice role="status" hidden><span class="dashboard-notice-icon" aria-hidden="true"></span><span data-notice-message></span></div>
       </div>`;
     page.querySelectorAll('[data-filter]').forEach((button) => {
       button.addEventListener('click', () => onFilter(button.dataset.filter));

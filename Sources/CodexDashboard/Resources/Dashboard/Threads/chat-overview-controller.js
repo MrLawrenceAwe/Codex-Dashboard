@@ -326,6 +326,8 @@ function createChatOverview({ catalog, projectGitActions }) {
   function closeChatOverview() {
     runningChatsPopover.close();
     pageState.close();
+    chatOverviewView.closeNotice();
+    viewNeedsRender = true;
     clearTimeout(gitStatusTimer);
     unreadState.scheduleUnreadSync();
   }
@@ -359,6 +361,7 @@ function createChatOverview({ catalog, projectGitActions }) {
     runningChatsPopover.destroy();
     readConfirmation?.finish(readConfirmation.ids);
     pageState.close();
+    chatOverviewView.closeNotice();
     cancelScheduledRender();
     unreadState.destroy();
     completionIndicators.destroy();

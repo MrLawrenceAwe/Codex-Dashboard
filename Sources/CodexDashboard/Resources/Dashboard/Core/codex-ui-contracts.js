@@ -406,6 +406,26 @@ const codexUIContracts = (() => {
     return { available: true, failedIDs };
   }
 
+  function showToast({ message, kind }) {
+    // Sonner only renders its list once there is a toast. Start at the persistent portal.
+    const viewport = document.querySelector('.codex-toast-area');
+    const cache = new Map();
+    for (let fiber = committedFiber(reactFiber(viewport), cache); fiber; fiber = committedFiber(fiber.return, cache)) {
+      const toaster = fiber.memoizedProps?.toaster;
+      if (typeof toaster?.registerViewport !== 'function'
+          || typeof toaster.info !== 'function'
+          || typeof toaster.success !== 'function'
+          || typeof toaster.warning !== 'function') continue;
+      try {
+        const method = { progress: 'info', success: 'success', error: 'warning' }[kind];
+        return toaster[method](message, { duration: kind === 'success' ? 3 : 0 });
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   function composer(promptDialogID = 'codex-dashboard-prompt-library-dialog') {
     return composerSelectors.flatMap((selector) => [...document.querySelectorAll(selector)])
       .find((element) => (
@@ -658,6 +678,7 @@ const codexUIContracts = (() => {
     activeComposerProject,
     threadUnreadStates,
     markThreadsRead,
+    showToast,
     composer,
     composerAddButton,
     composerEditorView,

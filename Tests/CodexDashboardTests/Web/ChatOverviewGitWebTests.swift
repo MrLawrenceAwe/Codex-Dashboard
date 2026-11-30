@@ -247,6 +247,38 @@ extension ChatOverviewWebTests {
         XCTAssertEqual(result, [true, true, true])
     }
 
+    func testDashboardPushUsesMountedCodexToaster() async throws {
+        let webView = try await directGitFixture()
+        _ = try await webView.evaluateJavaScript("""
+        (() => {
+          window.toastEvents = [];
+          const show = (kind) => (message) => {
+            window.toastEvents.push([kind, message]);
+            return { close: () => window.toastEvents.push(['close', message]) };
+          };
+          const area = document.createElement('div');
+          area.className = 'codex-toast-area';
+          const provider = { memoizedProps: { toaster: {
+            registerViewport() {}, info: show('info'), success: show('success'), warning: show('warning'),
+          } } };
+          const host = { return: provider };
+          provider.child = host;
+          area.__reactFiber$fixture = host;
+          document.body.append(area);
+          document.querySelector('[data-project-git-action]').click();
+        })()
+        """)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "window.toastEvents.some(([kind]) => kind === 'success') && !document.querySelector('[data-project-git-action]')",
+            in: webView)
+        let result = try await webView.evaluateJavaScript("""
+        [window.toastEvents.filter(([kind]) => kind === 'success').length === 1,
+         window.toastEvents.some(([kind, message]) => kind === 'close' && message === 'Pushing…'),
+         document.querySelector('[data-chat-overview-notice]').hidden]
+        """) as? [Bool]
+        XCTAssertEqual(result, [true, true, true])
+    }
+
     private func directGitFixture() async throws -> WKWebView {
         let webView = try await DashboardWebTestHarness.mountedWebView(html: """
         <!doctype html><html><body>

@@ -95,6 +95,10 @@ const codexHost = {
     return codexUIContracts.markThreadsRead(threadIDs);
   },
 
+  showToast(feedback) {
+    return codexUIContracts.showToast(feedback);
+  },
+
   navigateToThread(thread) {
     const sidebarThreadButton = codexUIContracts.threadRow(thread.id);
     if (sidebarThreadButton) {
