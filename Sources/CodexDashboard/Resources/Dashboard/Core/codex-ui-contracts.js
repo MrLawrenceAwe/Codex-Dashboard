@@ -184,16 +184,47 @@ const codexUIContracts = (() => {
     id: 'data-app-action-sidebar-project-id',
     name: 'data-app-action-sidebar-project-label',
   };
+  const localProjectKeyPrefix = 'codex:project:';
+  const localThreadKeyPrefix = 'local:';
+  let sidebarChatRecency;
+
   const sidebarProjects = {
     selector: `[${projectAttributes.row}][${projectAttributes.id}]`,
     observedAttributes: Object.values(projectAttributes),
-    orderControls(sidebar) {
+    orderControls(sidebar, onRecencyReady) {
       for (const row of sidebar.querySelectorAll(sidebarProjects.selector)) {
         for (const fiber of parentFibers(row)) {
           const props = fiber.memoizedProps;
           if (props?.threadContainerId === 'projects' && props.mode === 'project'
             && Array.isArray(props.keys) && typeof props.onOrderChange === 'function') {
-            return { ...props, getHostValue: sidebarAppScope(fiber)?.get };
+            const getHostValue = sidebarAppScope(fiber)?.get;
+            if (getHostValue && !sidebarChatRecency) {
+              sidebarChatRecency = { ready: false };
+              findSidebarChatRecency().catch(() => undefined).then(read => {
+                sidebarChatRecency.read = read;
+                sidebarChatRecency.ready = true;
+                onRecencyReady();
+              });
+            }
+            if (getHostValue && !sidebarChatRecency.ready) return null;
+
+            // These keys include local projects hidden under Show more.
+            const localProjects = props.keys.filter(key => key.startsWith(localProjectKeyPrefix)).map(key => ({
+              key,
+              id: key.slice(localProjectKeyPrefix.length),
+              chats: Array.from(props.projectByKey?.get(key)?.group?.threadKeys ?? [], key => ({
+                key,
+                id: typeof key === 'string' && key.startsWith(localThreadKeyPrefix)
+                  ? key.slice(localThreadKeyPrefix.length) : null,
+              })),
+            }));
+            const read = sidebarChatRecency?.read;
+            return {
+              keys: props.keys,
+              localProjects,
+              readChatRecency: getHostValue && read ? key => read(getHostValue, key) : undefined,
+              applyOrder: props.onOrderChange,
+            };
           }
         }
       }
@@ -241,6 +272,21 @@ const codexUIContracts = (() => {
       }
     }
     return null;
+  }
+
+  async function findSidebarChatRecency() {
+    const entry = [...document.scripts].reverse().find(script =>
+      script.type === 'module' && script.src.startsWith(location.origin + '/assets/'));
+    if (!entry) return;
+    const runtime = (await import(entry.src)).__webpack_require__;
+    if (!runtime?.m) return;
+
+    // Match Codex's Last updated selector across hashed bundle and export names.
+    const isRecencySelector = value => typeof value === 'function'
+      && String(value).includes('.byKey.get(')
+      && String(value).includes('.summary,"updated_at")');
+    const moduleID = Object.keys(runtime.m).find(id => isRecencySelector(runtime.m[id]));
+    if (moduleID) return Object.values(runtime(moduleID)).find(isRecencySelector);
   }
 
   function projects() {

@@ -33,9 +33,7 @@ function createDashboardLifecycle(hooks) {
     }
     const target = event.target instanceof Element ? event.target : null;
     const button = target?.closest('button');
-    if (button && !button.disabled && event.button === 0
-      && button !== codexHost.projectChatButton
-      && (codexHost.isRecentsNewChatButton(button) || button === codexHost.globalNewChatButton())) {
+    if (event.button === 0 && codexHost.shouldRedirectNewChat(button)) {
       // Codex can start navigation on pointerdown, before click. Block the
       // entire activation sequence, then perform our action once on click.
       event.preventDefault();

@@ -13,7 +13,7 @@ final class LocalCodexCompatibilityCheckerTests: XCTestCase {
         let checks = await checker.checkLocalContracts()
         XCTAssertEqual(status("unread-state", in: checks), .pending)
         XCTAssertEqual(status("rollout-events", in: checks), .pending)
-        XCTAssertNil(try CodexUnreadThreadIDProvider.readState(at: global, identityKey: "new-account"))
+        XCTAssertNil(try CodexUnreadThreadIDProvider.readState(at: global))
     }
 
     func testLiveLocalContractsWhenEnabled() async throws {

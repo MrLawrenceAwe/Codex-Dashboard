@@ -9,7 +9,7 @@ enum ReviewFixCheckpoint {
     ) throws {
         let findings = review.numberedFindings(upTo: priorityLimit)
         let acceptedNumbers = Set(findings.map(\.number))
-        let accountedCount = fixReport.result.addressedFindingCount + fixReport.withdrawn.count
+        let accountedCount = fixReport.addressedFindingCount + fixReport.withdrawn.count
         guard accountedCount == findings.count,
               fixReport.withdrawn.allSatisfy({ acceptedNumbers.contains($0) }) else {
             throw ReviewLoopError("Fix checkpoint failed: the fix report accounted for \(accountedCount) of \(findings.count) findings.")
@@ -18,10 +18,10 @@ enum ReviewFixCheckpoint {
 
     @MainActor
     static func validateCommit(
-        _ reportedCommit: String, result: ReviewRoundResult, baseRevision: String,
+        _ reportedCommit: String, requiresFixCommit: Bool, baseRevision: String,
         workspace: ReviewWorkspaceState, at path: String, using driver: any ReviewLoopDriving
     ) async throws {
-        if result.outcome == .fixed {
+        if requiresFixCommit {
             guard reportedCommit != baseRevision else {
                 throw ReviewLoopError("Commit checkpoint failed: no new fix commit was created.")
             }
@@ -30,7 +30,7 @@ enum ReviewFixCheckpoint {
             }
         }
         if workspace.revision != reportedCommit {
-            guard result.outcome == .fixed,
+            guard requiresFixCommit,
                   try await driver.isAncestor(reportedCommit, of: workspace.revision, at: path) else {
                 throw ReviewLoopError("Commit checkpoint failed: the current branch no longer contains the reported fix commit. Restore its history or inspect the changes in the review chat before resuming.")
             }

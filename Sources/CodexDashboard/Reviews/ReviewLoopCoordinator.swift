@@ -361,12 +361,12 @@ final class ReviewLoopCoordinator {
         try requireCompleted(fixTurn)
         if try await waitForExtensionReload(fixTurn, loop: updated, using: driver, threads: threads, threadID: threadID) { return }
         let fixReport = try ReviewReportContract.fix(fixTurn.finalMessage, workspaceKind: updated.workspaceKind ?? .git)
-        let result = fixReport.result
-        guard result.outcome != .blocked else { throw ReviewLoopError("Fixes need attention: \(result.summary)") }
+        guard fixReport.status != .blocked else { throw ReviewLoopError("Fixes need attention: \(fixReport.summary)") }
+        let fixesReported = fixReport.status == .fixed
         try ReviewFixCheckpoint.validateFindings(fixReport, against: report, priorityLimit: updated.priorityLimit)
         if updated.workspaceKind == .folder {
             let workspace = try await validateWorkspace(using: driver, loop: updated, threads: threads, threadID: threadID)
-            if result.outcome == .withdrawn {
+            if !fixesReported {
                 guard workspace.revision == round.baseRevision else {
                     throw ReviewLoopError("Files changed although all findings were withdrawn. Inspect the changes before resuming.")
                 }
@@ -375,13 +375,13 @@ final class ReviewLoopCoordinator {
                     throw ReviewLoopError("The fix report claims changes, but the folder files are unchanged.")
                 }
             }
-            try finalizeRound(loopID: updated.id, result: result, fixCommit: nil,
+            try finalizeRound(loopID: updated.id, fixReport: fixReport, fixCommit: nil,
                             workspace: workspace, fixTurnID: fixTurn.id)
             return
         }
         let reportedCommit: String
-        if result.outcome == .fixed {
-            guard let fixCommit = result.fixCommit else { throw ReviewLoopError("The fix report is missing its commit.") }
+        if fixesReported {
+            guard let fixCommit = fixReport.reportedCommit else { throw ReviewLoopError("The fix report is missing its commit.") }
             reportedCommit = try await inspectGitProcess { try await driver.resolveCommit(fixCommit, at: updated.project.path) }
         } else {
             reportedCommit = round.baseRevision
@@ -393,7 +393,7 @@ final class ReviewLoopCoordinator {
         updated = current
         try await inspectGitProcess {
             try await ReviewFixCheckpoint.validateCommit(
-                reportedCommit, result: result, baseRevision: round.baseRevision,
+                reportedCommit, requiresFixCommit: fixesReported, baseRevision: round.baseRevision,
                 workspace: workspace, at: updated.project.path, using: driver)
         }
         if workspace.revision != reportedCommit || round.fixVerification != nil {
@@ -402,24 +402,25 @@ final class ReviewLoopCoordinator {
         }
         guard let current = activeLoop(matching: updated.id, phase: .running) else { return }
         updated = current
-        guard try await publishFixIfNeeded(
-            loop: updated, round: round, result: result, reportedCommit: reportedCommit,
-            sourceFixTurnID: fixTurn.id, workspace: workspace, using: driver, threadID: threadID
-        ) == .readyToFinalize else { return }
-        try finalizeRound(loopID: updated.id, result: result,
-                        fixCommit: result.outcome == .fixed ? reportedCommit : nil,
+        if fixesReported, updated.pushToRemote {
+            guard try await publishFix(
+                loop: updated, round: round, reportedCommit: reportedCommit, sourceFixTurnID: fixTurn.id,
+                workspace: workspace, using: driver, threadID: threadID
+            ) == .readyToFinalize else { return }
+        }
+        try finalizeRound(loopID: updated.id, fixReport: fixReport,
+                        fixCommit: fixesReported ? reportedCommit : nil,
                         workspace: workspace, fixTurnID: fixTurn.id)
     }
 
     private enum RoundCompletionReadiness { case readyToFinalize, deferFinalization }
 
     /// Persists publication intent and schedules verification if reconciliation advances HEAD.
-    private func publishFixIfNeeded(
-        loop: ReviewLoop, round: ReviewRound, result: ReviewRoundResult, reportedCommit: String,
+    private func publishFix(
+        loop: ReviewLoop, round: ReviewRound, reportedCommit: String,
         sourceFixTurnID: String, workspace: ReviewWorkspaceState,
         using driver: any ReviewLoopDriving, threadID: String
     ) async throws -> RoundCompletionReadiness {
-        guard workspace.kind == .git, result.outcome == .fixed, loop.pushToRemote else { return .readyToFinalize }
         var updated = loop
         updated.message = "Fixes committed. Reconciling remote changes and publishing the verified fixes."
         try persist(updated)
@@ -439,12 +440,12 @@ final class ReviewLoopCoordinator {
     }
 
     private func finalizeRound(
-        loopID: UUID, result: ReviewRoundResult, fixCommit: String?,
+        loopID: UUID, fixReport: ReviewReportContract.FixReport, fixCommit: String?,
         workspace: ReviewWorkspaceState, fixTurnID: String
     ) throws {
         guard var updated = activeLoop(matching: loopID, phase: .running) else { return }
         let completion = workspace.kind == .folder ? "Fixes applied and verified." : "Fixes committed."
-        if result.outcome == .withdrawn {
+        if fixReport.status == .withdrawn {
             updated.phase = .completed
             updated.message = workspace.kind == .folder ? "All review findings were withdrawn. Files were left unchanged." : "All review findings were withdrawn. No fix commit was needed."
         } else if updated.completedRoundCount + 1 >= updated.maxRounds {
@@ -457,15 +458,16 @@ final class ReviewLoopCoordinator {
             updated.phase = .waiting
             updated.message = completion + " Ready for a fresh review."
         }
-        if result.outcome == .fixed, updated.pushToRemote { updated.message += " Fixes pushed to remote." }
+        if fixReport.status == .fixed, updated.pushToRemote { updated.message += " Fixes pushed to remote." }
         if let fixCommit, workspace.revision != fixCommit {
             updated.message += " The fixes were reverified at the current HEAD."
         }
         updated.rounds[updated.rounds.count - 1].fixTurnID = fixTurnID
         updated.rounds[updated.rounds.count - 1].result = ReviewRoundResult(
-            outcome: result.outcome, addressedFindingCount: result.addressedFindingCount,
+            outcome: fixReport.status == .fixed ? .fixed : .withdrawn,
+            addressedFindingCount: fixReport.addressedFindingCount,
             fixCommit: fixCommit,
-            summary: result.summary, verifiedRevision: workspace.revision)
+            summary: fixReport.summary, verifiedRevision: workspace.revision)
         updated.expectedRevision = workspace.revision
         try persist(updated)
     }

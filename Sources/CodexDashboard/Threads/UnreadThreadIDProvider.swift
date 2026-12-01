@@ -21,8 +21,13 @@ enum UnreadThreadIDError: LocalizedError {
 }
 
 actor CodexUnreadThreadIDProvider: UnreadThreadIDProviding {
-    private struct ThreadReadState: Decodable {
+    struct ThreadReadState: Decodable {
         let unreadByIdentity: [String: [String: [String]]]
+
+        func unreadThreadIDs(for identityKey: String, executionHostKey: String) -> Set<String> {
+            // Local transports retain independent state even when they share thread storage.
+            Set(unreadByIdentity[identityKey]?[executionHostKey] ?? [])
+        }
     }
 
     private let databaseURL: URL
@@ -45,15 +50,13 @@ actor CodexUnreadThreadIDProvider: UnreadThreadIDProviding {
 
     func loadUnreadThreadIDs() throws -> Set<String> {
         let identityKey = try identityKeyLoader()
-        return try Self.readState(at: databaseURL, identityKey: identityKey, executionHostKey: executionHostKey) ?? []
+        let state = try Self.readState(at: databaseURL)
+        guard let identityKey, let state else { return [] }
+        return state.unreadThreadIDs(for: identityKey, executionHostKey: executionHostKey)
     }
 
     // A missing settings row is normal before Codex records any read state.
-    static func readState(
-        at databaseURL: URL,
-        identityKey: String?,
-        executionHostKey: String = localExecutionHostKey()
-    ) throws -> Set<String>? {
+    static func readState(at databaseURL: URL) throws -> ThreadReadState? {
         guard FileManager.default.fileExists(atPath: databaseURL.path) else {
             throw UnreadThreadIDError.missingState(databaseURL)
         }
@@ -79,9 +82,7 @@ actor CodexUnreadThreadIDProvider: UnreadThreadIDProviding {
         guard let state = try? JSONDecoder().decode(ThreadReadState.self, from: data) else {
             throw UnreadThreadIDError.invalidState(databaseURL)
         }
-        guard let identityKey else { return [] }
-        // Other local transports retain independent state even when they share thread storage.
-        return Set(state.unreadByIdentity[identityKey]?[executionHostKey] ?? [])
+        return state
     }
 
     // Codex hashes JSON [kind, hostId, websocketURL] for a local execution host.

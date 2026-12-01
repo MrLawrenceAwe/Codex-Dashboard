@@ -95,7 +95,7 @@ Renderer resources are listed in `injection-manifest.json`:
 | `Composer` | Text/image insertion, model selection, and shared preset validation, labels, and form fields |
 | `Threads` | Chat overview, thread indexing, unread reconciliation, and completion indicators |
 | `Todos` | To-do storage, list rendering, creation drafts, tags, images, and composer transfer |
-| `Sidebar` | Project highlights, interruption indicators, and chat context-menu to-do actions |
+| `Sidebar` | Project order, highlights, Git indicators, interruption indicators, and chat context-menu to-do actions |
 | `Prompts` | Prompt storage, contracts, dialogs, rendering, and reordering |
 | `Reviews` | Review page controls, setup, cards, and history |
 

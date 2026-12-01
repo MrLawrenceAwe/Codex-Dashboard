@@ -1,53 +1,24 @@
 const sidebarProjectRecency = (() => {
   const contract = codexUIContracts.sidebarProjects;
-  const codexProjectPrefix = 'codex:project:';
-  let activity = new Map();
+  const chatRecencyByID = new Map();
+  const projectRecencyByID = new Map();
   let sidebar;
   let observer;
   let requestedOrder;
-  let loadHostRecency;
-  let hostRecencyReady = false;
-  let getHostRecency;
-
-  async function findHostRecency() {
-    const entry = [...document.scripts].reverse().find(script =>
-      script.type === 'module' && script.src.startsWith(location.origin + '/assets/'));
-    if (!entry) return;
-    const runtime = (await import(entry.src)).__webpack_require__;
-    if (!runtime?.m) return;
-
-    // Find Codex's existing Last updated selector without relying on hashed
-    // bundle names or minified module and export identifiers.
-    const isRecencySelector = value => typeof value === 'function'
-      && String(value).includes('.byKey.get(')
-      && String(value).includes('.summary,"updated_at")');
-    const moduleID = Object.keys(runtime.m).find(id => isRecencySelector(runtime.m[id]));
-    if (moduleID) return Object.values(runtime(moduleID)).find(isRecencySelector);
-  }
 
   function updateOrder() {
     if (!sidebar) return;
-    const controls = contract.orderControls(sidebar);
+    const controls = contract.orderControls(sidebar, updateOrder);
     if (!controls) return;
 
-    // Codex supplies the full Projects list here, including rows under Show more.
-    const { getHostValue, keys, projectByKey, onOrderChange } = controls;
-    if (getHostValue && !hostRecencyReady) {
-      loadHostRecency ??= findHostRecency().catch(() => undefined).then(reader => {
-        getHostRecency = reader;
-        hostRecencyReady = true;
-        updateOrder();
-      });
-      return;
-    }
-    if (!activity.size && !getHostRecency) return;
-    const projects = keys.filter(key => key.startsWith(codexProjectPrefix));
-    const recency = new Map(projects.map(key => {
-      const group = projectByKey?.get(key)?.group;
-      let latest = activity.get(key) ?? 0;
-      for (const threadKey of group?.threadKeys ?? []) {
-        const hostTimestamp = getHostValue && getHostRecency?.(getHostValue, threadKey);
-        latest = Math.max(latest, activity.get(threadKey) ?? 0, Number.isFinite(hostTimestamp) ? hostTimestamp : 0);
+    const { keys, localProjects, readChatRecency, applyOrder } = controls;
+    if (!chatRecencyByID.size && !readChatRecency) return;
+    const projects = localProjects.map(({ key }) => key);
+    const recency = new Map(localProjects.map(({ key, id, chats }) => {
+      let latest = projectRecencyByID.get(id) ?? 0;
+      for (const chat of chats) {
+        const hostTimestamp = readChatRecency?.(chat.key);
+        latest = Math.max(latest, chatRecencyByID.get(chat.id) ?? 0, Number.isFinite(hostTimestamp) ? hostTimestamp : 0);
       }
       return [key, latest];
     }));
@@ -63,18 +34,18 @@ const sidebarProjectRecency = (() => {
     requestedOrder = request;
     // Use Codex's own reorder action so the visible rows, keyboard navigation
     // and Show more all use the same order.
-    onOrderChange(next);
+    applyOrder(next);
   }
 
   function applyThreads(threads) {
     if (!SORT_SIDEBAR_PROJECTS_BY_RECENCY) return;
-    activity = new Map();
+    chatRecencyByID.clear();
+    projectRecencyByID.clear();
     for (const { id, projectID, recencyEpochMillis } of threads) {
       if (!Number.isFinite(recencyEpochMillis)) continue;
-      activity.set(`local:${id}`, recencyEpochMillis);
+      chatRecencyByID.set(id, recencyEpochMillis);
       if (projectID) {
-        const key = codexProjectPrefix + projectID;
-        activity.set(key, Math.max(activity.get(key) ?? 0, recencyEpochMillis));
+        projectRecencyByID.set(projectID, Math.max(projectRecencyByID.get(projectID) ?? 0, recencyEpochMillis));
       }
     }
     updateOrder();
@@ -106,7 +77,8 @@ const sidebarProjectRecency = (() => {
   function destroy() {
     destroyObserver();
     sidebar = undefined;
-    activity.clear();
+    chatRecencyByID.clear();
+    projectRecencyByID.clear();
   }
 
   return { applyThreads, mount, destroy };

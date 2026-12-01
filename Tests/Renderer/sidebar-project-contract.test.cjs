@@ -58,3 +58,41 @@ test('project changes recognise nested insertions, removals, and new row markers
     type: 'attributes', target: new ProjectNode(), attributeName: 'class',
   }]), false);
 });
+
+test('recency ordering uses the full Projects list and falls back to snapshots when the host lookup is unavailable', async () => {
+  const recencySource = fs.readFileSync(path.join(__dirname,
+    '../../Sources/CodexDashboard/Resources/Dashboard/Sidebar/project-recency.js'), 'utf8');
+  const pinnedRow = projectRow();
+  pinnedRow.__reactFiber$test = { memoizedProps: {
+    threadContainerId: 'pinned', mode: 'project', keys: ['codex:project:pinned'],
+    onOrderChange: () => assert.fail('Pinned projects are ordered separately'),
+  } };
+  const projectsRow = projectRow();
+  const keys = ['codex:project:first', 'chatgpt:project:remote', 'codex:project:hidden'];
+  const orders = [];
+  projectsRow.__reactFiber$test = {
+    memoizedProps: {
+      threadContainerId: 'projects', mode: 'project', keys,
+      projectByKey: new Map([
+        ['codex:project:hidden', { group: { threadKeys: ['local:hidden-chat'] } }],
+      ]),
+      onOrderChange: order => orders.push([...order]),
+    },
+    memoizedState: { memoizedState: { current: { scope: { __scopeBrand: 'AppScope' }, get() {} } } },
+  };
+  const sidebar = { querySelectorAll: () => [pinnedRow, projectsRow] };
+  const recency = vm.runInNewContext(`${source}\n${recencySource}\nsidebarProjectRecency`, {
+    domUtils: {}, document: { scripts: [] }, codexHost: { sidebar: () => sidebar },
+    MutationObserver: class { observe() {} disconnect() {} },
+    SORT_SIDEBAR_PROJECTS_BY_RECENCY: true,
+  });
+  recency.mount();
+  recency.applyThreads([
+    { id: 'first-chat', projectID: 'first', recencyEpochMillis: 10 },
+    { id: 'hidden-chat', projectID: 'app-server-alias', recencyEpochMillis: 20 },
+  ]);
+  assert.deepEqual(orders, []);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(orders, [['codex:project:hidden', 'chatgpt:project:remote', 'codex:project:first']]);
+  recency.destroy();
+});

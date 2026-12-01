@@ -32,7 +32,8 @@ commits; hover it for the status. It clears when the project is clean.
 projects remain under **Indicators hidden** in Local changes. **Commit** commits
 the project's pending changes directly. **Push** publishes its unpushed commits.
 Both use the same repository workflow as blank project chats and keep the dashboard
-open. Progress and errors appear above the project list. Git status uses local
+open. Git action feedback appears in Codex toasts when available, or above the
+project list when toasts are unavailable. Git status uses local
 remote-tracking refs without fetching; repositories without a remote show only
 uncommitted changes.
 
@@ -139,6 +140,10 @@ account windows. Additions, names, folder roots, project metadata, pinned projec
 removals propagate in both directions, normally within a few seconds. Closed
 windows catch up when reopened. Existing registrations are adopted on the first
 sync, including distinct project groups that point to the same folder.
+
+Automatic sorting runs only in the main sidebar and orders local projects by their
+latest chat activity. Pinned and remote entries keep their positions during the sort.
+The resulting local project order can sync to separate account windows.
 
 Project removal unregisters the group in each window; it does not delete its files
 or chat contents. Chats and thread assignments stay

@@ -5,8 +5,13 @@ import Foundation
 /// prose alone must never be mistaken for a clean review or a committed fix.
 enum ReviewReportContract {
     struct FixReport {
-        let result: ReviewRoundResult
+        enum Status { case fixed, withdrawn, blocked }
+
+        let status: Status
+        let addressedFindingCount: Int
         let withdrawn: [Int]
+        let reportedCommit: String?
+        let summary: String
     }
 
     static func instructions(for kind: ReviewTurnKind, workspaceKind: ReviewWorkspaceKind = .git) -> String {
@@ -127,7 +132,7 @@ enum ReviewReportContract {
         let header = lines(sections[0])
         let folder = workspaceKind == .folder
         guard sections.count == 2, header.count == (folder ? 3 : 4),
-              let outcome = [folder ? "# Fixes applied" : "# Fixes committed": ReviewRoundResult.Outcome.fixed,
+              let status = [folder ? "# Fixes applied" : "# Fixes committed": FixReport.Status.fixed,
                              "# Findings withdrawn": .withdrawn,
                              "# Fixes blocked": .blocked][header[0]],
               let addressedCount = count(header[1], prefix: "Findings addressed: "),
@@ -148,13 +153,12 @@ enum ReviewReportContract {
         }
         guard Set(withdrawn).count == withdrawn.count,
               !commit.isEmpty, !commit.contains("`"),
-              (outcome == .fixed && addressedCount > 0 && (folder || commit != "none")) ||
-              (outcome == .withdrawn && addressedCount == 0 && !withdrawn.isEmpty && commit == "none") ||
-              (outcome == .blocked && commit == "none") else { throw invalid() }
-        return FixReport(result: ReviewRoundResult(outcome: outcome, addressedFindingCount: addressedCount,
-                                                   fixCommit: outcome == .fixed && !folder ? commit : nil,
-                                                   summary: try summaryBody(sections[1])),
-                         withdrawn: withdrawn)
+              (status == .fixed && addressedCount > 0 && (folder || commit != "none")) ||
+              (status == .withdrawn && addressedCount == 0 && !withdrawn.isEmpty && commit == "none") ||
+              (status == .blocked && commit == "none") else { throw invalid() }
+        return FixReport(status: status, addressedFindingCount: addressedCount, withdrawn: withdrawn,
+                         reportedCommit: status == .fixed && !folder ? commit : nil,
+                         summary: try summaryBody(sections[1]))
     }
 
     private static func sections(_ text: String?) throws -> [String] {

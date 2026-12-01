@@ -18,9 +18,9 @@ final class UnreadThreadIDProviderTests: XCTestCase {
             }}}
             """
         let url = try CodexTestFixtures.makeGlobalStateDatabase(readState: state, testCase: self)
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.readState(at: url, identityKey: "identity"), ["current-unread"])
-        XCTAssertEqual(try CodexUnreadThreadIDProvider.readState(
-            at: url, identityKey: "identity", executionHostKey: websocketKey), ["other-unread"])
+        let readState = try XCTUnwrap(CodexUnreadThreadIDProvider.readState(at: url))
+        XCTAssertEqual(readState.unreadThreadIDs(for: "identity", executionHostKey: nativeKey), ["current-unread"])
+        XCTAssertEqual(readState.unreadThreadIDs(for: "identity", executionHostKey: websocketKey), ["other-unread"])
     }
 
     func testUnreadStateFollowsAccountSwitchWithoutDatabaseChange() async throws {

@@ -101,7 +101,7 @@ actor LocalCodexCompatibilityChecker: LocalCompatibilityChecking {
 
     private func checkUnreadState() -> CompatibilityCheck {
         do {
-            guard try CodexUnreadThreadIDProvider.readState(at: globalStateDatabaseURL, identityKey: nil) != nil else {
+            guard try CodexUnreadThreadIDProvider.readState(at: globalStateDatabaseURL) != nil else {
                 return check("unread-state", "Unread state", .pending, "Unread markers have not been recorded yet.")
             }
             return check(

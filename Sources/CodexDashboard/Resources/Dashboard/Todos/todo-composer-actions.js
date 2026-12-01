@@ -65,12 +65,16 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
     (composer?.closest('form') || composer?.parentElement || document.body).append(notice);
   }
 
-  async function insertTodoIntoComposer(item, { continueOnPresetFailure = false, showErrorsInComposer = false, waitForStableComposer = false, threadID = null, newProjectID } = {}) {
-    const isDestination = () => !isDestroyed()
-      && (!threadID || codexUIContracts.activeComposerThreadID() === threadID)
-      && (newProjectID === undefined || (!codexUIContracts.activeComposerThreadID()
-        && (newProjectID === null ? codexUIContracts.activeComposerExplicitlyHasNoProject()
-          : codexUIContracts.activeComposerProjectID() === newProjectID)));
+  async function insertTodoIntoComposer(item, destination) {
+    const isNewChat = destination.kind === 'newChat';
+    const isDestination = () => {
+      if (isDestroyed()) return false;
+      const activeThreadID = codexUIContracts.activeComposerThreadID();
+      if (!isNewChat) return activeThreadID === destination.threadID;
+      return !activeThreadID && (destination.projectID === null
+        ? codexUIContracts.activeComposerExplicitlyHasNoProject()
+        : codexUIContracts.activeComposerProjectID() === destination.projectID);
+    };
     const destinationComposer = () => isDestination() ? activeComposer() : null;
     if (isDestroyed()) return false;
     document.querySelector('[data-todo-preset-warning]')?.remove();
@@ -86,8 +90,7 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
           observedComposer = null;
           return null;
         }
-        if (!waitForStableComposer) return current;
-        // Codex can reuse the new-task editor when the project stays the same.
+        // Codex can reuse the editor across navigation.
         // Wait for a stable editor, whether navigation reused or replaced it.
         if (current !== observedComposer) {
           observedComposer = current;
@@ -98,20 +101,15 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
       { timeout: 5000, interval: 25 },
     );
     if (!composer || !isDestination()) {
-      if (!isDestroyed() && showErrorsInComposer) {
+      if (!isDestroyed() && isNewChat) {
         showComposerWarning(activeComposer(), 'Could not find the new chat editor. Return to To-dos and try again.');
       }
       return false;
     }
     let presetFailed = false;
-    if (item.preset) {
-      if (!await composerModelPicker.applyPreset(item.preset, { isCurrent: isDestination })) {
-        if (continueOnPresetFailure) {
-          presetFailed = true;
-        } else {
-          return false;
-        }
-      }
+    if (item.preset && !await composerModelPicker.applyPreset(item.preset, { isCurrent: isDestination })) {
+      if (!isNewChat) return false;
+      presetFailed = true;
     }
     if (!isDestination()) return false;
     const notice = document.querySelector('[data-todo-composer-error]');
@@ -126,7 +124,7 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
       return text.includes(normalizeText(item.title)) && (!item.body || text.includes(normalizeText(item.body)));
     };
     const reportTransferFailure = () => {
-      if (showErrorsInComposer && activeComposer()) showComposerWarning(
+      if (isNewChat && activeComposer()) showComposerWarning(
         activeComposer(),
         'Could not insert this to-do in the new chat. Return to To-dos and try again.',
       );
@@ -172,9 +170,7 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
       const projectID = item.project?.id || null;
       if (!await codexHost.newChat(projectID) || isDestroyed()) return;
       pageState.close();
-      await insertTodoIntoComposer(item, {
-        continueOnPresetFailure: true, showErrorsInComposer: true, waitForStableComposer: true, newProjectID: projectID,
-      });
+      await insertTodoIntoComposer(item, { kind: 'newChat', projectID });
     } finally {
       transferring = false;
     }
@@ -195,7 +191,7 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
         showTransferError('Could not open the selected chat. Choose a chat again.');
         return;
       }
-      if (!await insertTodoIntoComposer(item, { waitForStableComposer: true, threadID: thread.id })) {
+      if (!await insertTodoIntoComposer(item, { kind: 'existingChat', threadID: thread.id })) {
         if (!isDestroyed()) showTransferError('Could not paste this to-do. Check the chat editor and model settings, then try again.');
       }
     } finally {

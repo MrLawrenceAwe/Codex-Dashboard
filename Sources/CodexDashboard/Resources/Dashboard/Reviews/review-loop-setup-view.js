@@ -192,7 +192,7 @@ const reviewLoopSetupView = (() => {
     const signature = JSON.stringify(projects);
     if (signature !== projectsSignature) {
       const selected = select.value;
-      select.innerHTML = projects.length ? projects.map(project => `<option value="${escape(project.id)}">${escape(project.name)}${project.requiresQueue ? ' · Queue available' : ''}</option>`).join('') : '<option value="">No eligible projects</option>';
+      select.innerHTML = projects.length ? projects.map(project => `<option value="${escape(project.id)}">${escape(project.name)}${project.requiresQueue ? ' · Queue required' : ''}</option>`).join('') : '<option value="">No eligible projects</option>';
       select.value = projects.some(project => project.id === selected) ? selected : projects[0]?.id || '';
       projectsSignature = signature;
     }

@@ -61,12 +61,12 @@ function setup() {
 test('native queue eligibility drives annotations, button labels, and submissions together', () => {
   const { view, get, snapshot } = setup();
   view.render(snapshot, null);
-  assert.match(get('[data-review-project]').options[0].textContent, /Queue available/);
+  assert.match(get('[data-review-project]').options[0].textContent, /Queue required/);
   assert.match(get('[data-review-start]').innerHTML, /^Queue review/);
   assert.equal(view.readSettings().kind, 'queue');
   snapshot.projects[0].requiresQueue = false;
   view.render(snapshot, null);
-  assert.doesNotMatch(get('[data-review-project]').options[0].textContent, /Queue available/);
+  assert.doesNotMatch(get('[data-review-project]').options[0].textContent, /Queue required/);
   assert.match(get('[data-review-start]').innerHTML, /^Start review/);
   assert.equal(view.readSettings().kind, 'start');
 });

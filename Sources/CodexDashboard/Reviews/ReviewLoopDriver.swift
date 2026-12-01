@@ -172,7 +172,7 @@ final class ReviewLoopDriver: ReviewLoopDriving {
     }
 
     func readThread(_ threadID: String, reportTurnIDs: Set<String>) async throws -> ReviewThreadState {
-        let response = try await readThreadMetadata(threadID)
+        let response = try await readOrLoadThreadMetadata(threadID)
         guard var thread = response["thread"] as? [String: Any] else { throw ReviewLoopError("Codex returned no review chat.") }
         // Bounded metadata reads avoid hydrating a long tool transcript on every poll.
         let page = try await request("thread/turns/list", ["threadId": threadID, "limit": 100, "sortDirection": "asc", "itemsView": "notLoaded"])
@@ -208,7 +208,7 @@ final class ReviewLoopDriver: ReviewLoopDriving {
         return try Self.threadState(["thread": thread])
     }
 
-    private func readThreadMetadata(_ threadID: String) async throws -> [String: Any] {
+    private func readOrLoadThreadMetadata(_ threadID: String) async throws -> [String: Any] {
         do {
             let response = try await request("thread/read", ["threadId": threadID, "includeTurns": false])
             let thread = response["thread"] as? [String: Any]

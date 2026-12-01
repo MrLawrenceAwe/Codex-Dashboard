@@ -116,13 +116,13 @@ final class ReviewReportContractTests: XCTestCase {
 
     func testFixReportRequiresExplicitCountCommitAndSummary() throws {
         let text = "# Fixes committed\n\nFindings addressed: 2\nFindings withdrawn: none\nCommit: `abc1234`\n\n## Summary\nFixed both races."
-        let result = try ReviewReportContract.fix(text).result
-        XCTAssertEqual(result.outcome, .fixed)
-        XCTAssertEqual(result.addressedFindingCount, 2)
-        XCTAssertEqual(result.fixCommit, "abc1234")
-        XCTAssertEqual(result.summary, "Fixed both races.")
+        let report = try ReviewReportContract.fix(text)
+        XCTAssertEqual(report.status, .fixed)
+        XCTAssertEqual(report.addressedFindingCount, 2)
+        XCTAssertEqual(report.reportedCommit, "abc1234")
+        XCTAssertEqual(report.summary, "Fixed both races.")
         let blocked = text.replacingOccurrences(of: "committed", with: "blocked").replacingOccurrences(of: "abc1234", with: "none")
-        XCTAssertEqual(try ReviewReportContract.fix(blocked).result.outcome, .blocked)
+        XCTAssertEqual(try ReviewReportContract.fix(blocked).status, .blocked)
         for invalid in [text.replacingOccurrences(of: "abc1234", with: "none"),
                         text.replacingOccurrences(of: "Findings addressed: 2", with: "Findings addressed: -1"),
                         text.replacingOccurrences(of: "Commit: `abc1234`", with: ""),
@@ -134,7 +134,7 @@ final class ReviewReportContractTests: XCTestCase {
     func testFixReportTracksWithdrawnFindingNumbersWithoutEvidence() throws {
         let text = "# Fixes committed\nFindings addressed: 1\nFindings withdrawn: 2\nCommit: `abc1234`\n\n## Summary\nFixed one issue; the other was invalid."
         let report = try ReviewReportContract.fix(text)
-        XCTAssertEqual(report.result.addressedFindingCount, 1)
+        XCTAssertEqual(report.addressedFindingCount, 1)
         XCTAssertEqual(report.withdrawn, [2])
         for invalid in [text.replacingOccurrences(of: "Findings withdrawn: 2", with: "Findings withdrawn: 0"),
                         text.replacingOccurrences(of: "Findings withdrawn: 2", with: "Findings withdrawn: 2, 2"),
@@ -143,7 +143,7 @@ final class ReviewReportContractTests: XCTestCase {
             XCTAssertThrowsError(try ReviewReportContract.fix(invalid))
         }
         let allWithdrawn = "# Findings withdrawn\nFindings addressed: 0\nFindings withdrawn: 1\nCommit: `none`\n\n## Summary\nThe finding was invalid."
-        XCTAssertEqual(try ReviewReportContract.fix(allWithdrawn).result.outcome, .withdrawn)
+        XCTAssertEqual(try ReviewReportContract.fix(allWithdrawn).status, .withdrawn)
     }
 
     func testExtensionReloadRequestRequiresDedicatedCompleteReport() throws {
