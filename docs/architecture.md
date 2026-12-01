@@ -86,9 +86,11 @@ never fetch. Optional Git locks are disabled to avoid observation generating eve
 Overlapping periodic Git reads share one scan per project. File events during a
 scan request one subsequent scan, coalescing bursts without dropping the final change.
 
-The unread provider reads the active account and local execution host from Codex’s
-SQLite settings database in read-only mode. Newly unread chats outside the loaded
-catalog cause an immediate refresh.
+The unread provider derives the account identity from the active Codex credential
+and builds the execution-host key from the local transport configuration. It uses
+both keys to select unread chat IDs from Codex’s SQLite settings database in
+read-only mode. Newly unread chats outside the loaded catalog cause an immediate
+refresh.
 On activation, unread state refreshes before the catalog. Opening Chat overview
 also reconciles mounted local sidebar rows. Unchanged sidebar values cannot
 repeatedly override newer persisted state; live changes survive persistence lag

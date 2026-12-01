@@ -2,11 +2,10 @@ const codexHost = (() => {
   let newChatRedirectExemption;
 
   return {
-    globalNewChatButton() {
-      return [...(codexUIContracts.navigation()?.querySelectorAll('button') || [])]
-        .find((button) => button.textContent.trim() === 'New chat'
-          && !codexUIContracts.sidebarProjects.containingRow(button)
-          && !button.closest(codexUIContracts.sidebarThreads.selector)) || null;
+    globalNewChatButton(buttons = codexUIContracts.navigation()?.querySelectorAll('button') ?? []) {
+      return Array.from(buttons).find((button) => button.textContent.trim() === 'New chat'
+        && !codexUIContracts.sidebarProjects.containingRow(button)
+        && !button.closest(codexUIContracts.sidebarThreads.selector)) || null;
     },
 
     isRecentsNewChatButton(button) {
@@ -35,7 +34,7 @@ const codexHost = (() => {
       const navigation = codexUIContracts.navigation();
       if (!navigation) return null;
       const buttons = [...navigation.querySelectorAll('button')];
-      const newChat = buttons.find((button) => button.textContent.trim() === 'New chat');
+      const newChat = this.globalNewChatButton(buttons);
       let newChatRow = newChat?.closest('.sidebar-item');
       // The main button and its full-width action row both carry sidebar-item.
       // Insert after the outer row so our entries are not clipped beside Quick chat.

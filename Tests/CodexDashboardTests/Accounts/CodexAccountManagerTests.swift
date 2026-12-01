@@ -3,6 +3,21 @@ import XCTest
 
 @testable import CodexDashboard
 
+private final class CredentialReadCountingFileManager: FileManager, @unchecked Sendable {
+    let credentialPath: String
+    private(set) var credentialReads = 0
+
+    init(credentialPath: String) {
+        self.credentialPath = credentialPath
+        super.init()
+    }
+
+    override func fileExists(atPath path: String) -> Bool {
+        if path == credentialPath { credentialReads += 1 }
+        return super.fileExists(atPath: path)
+    }
+}
+
 private final class MemoryAccountCredentialVault: AccountCredentialVault, @unchecked Sendable {
     enum TestError: Error { case deletionFailed }
 
@@ -203,6 +218,20 @@ final class CodexAccountManagerTests: XCTestCase {
         XCTAssertNil(metadata["profiles"])
         XCTAssertNil(metadata["activeProfileID"])
         XCTAssertFalse(String(data: try Data(contentsOf: metadataURL), encoding: .utf8)!.contains("secret"))
+    }
+
+    func testLoadStateUsesOneCredentialReadForSavedAccountAndActiveIdentity() throws {
+        try credential(accountID: "account-personal", name: "Personal").write(to: authenticationURL)
+        let account = try manager.saveCurrentAccount()
+        let fileManager = CredentialReadCountingFileManager(credentialPath: authenticationURL.path)
+        let refreshingManager = CodexAccountManager(
+            metadataURL: metadataURL, authenticationURL: authenticationURL, vault: vault, fileManager: fileManager
+        )
+
+        let (document, identity) = try refreshingManager.loadState()
+        XCTAssertEqual(document.activeAccountID, account.id)
+        XCTAssertEqual(identity, "account-personal")
+        XCTAssertEqual(fileManager.credentialReads, 1)
     }
 
     func testSwitchSavesRotatedActiveCredentialAndRollbackRestoresIt() throws {

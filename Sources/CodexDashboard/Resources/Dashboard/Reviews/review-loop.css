@@ -203,7 +203,6 @@ html.codex-review-open aside.app-shell-left-panel { z-index:2147483645; }
 .dashboard-review-loop .review-metrics dd { margin:0; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
 .dashboard-review-loop .review-activity:is([data-phase="blocked"], [data-phase="awaitingExtensionReload"]) { border-color:color-mix(in srgb, var(--app-color-text-warning, #c99b54) 55%, transparent); }
 .dashboard-review-loop [data-review-rounds] > li:is([data-outcome="fixed"], [data-outcome="clean"], [data-outcome="withdrawn"]) .review-round-number { color:var(--review-accent); border-color:color-mix(in srgb, var(--review-accent) 45%, transparent); }
-.dashboard-review-loop [data-review-rounds] > li[data-outcome="blocked"] .review-round-number { color:var(--app-color-text-warning, #c99b54); border-color:currentColor; }
 .dashboard-review-loop [data-review-rounds] > li[data-outcome="active"] .review-round-number { color:var(--review-accent); border-color:currentColor; }
 @media (prefers-reduced-motion: reduce) {
   .dashboard-review-loop .review-stage-track [data-stage="active"] .review-stage-icon::before { animation:none; border-top-color:var(--review-accent); border-style:dashed; }

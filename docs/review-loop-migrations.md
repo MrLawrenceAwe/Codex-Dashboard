@@ -4,6 +4,10 @@ For the current saved format and data-preservation rules, see
 [Storage migrations](development.md#storage-migrations). This reference records
 the earlier formats handled by `ReviewLoopDocumentMigration`.
 
+Review-loop version 18 adds the `queued` phase. Array order records queue creation
+order, and each queued loop retains its own settings. Older documents keep their
+existing phases and order.
+
 Review-loop version 17 adds `preserveUICopy` for structure reviews. Migration defaults
 the field to `false` when absent, preserving the earlier behaviour of allowing UI
 copy changes, and retains any saved value alongside the other settings and history.

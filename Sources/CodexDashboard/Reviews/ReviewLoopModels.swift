@@ -163,7 +163,7 @@ struct ReviewReport: Codable, Equatable, Sendable {
 enum ReviewTurnKind { case review(ReviewFinding.Priority?), fix, fixContinuation }
 
 struct ReviewRoundResult: Codable, Equatable, Sendable {
-    enum Outcome: String, Codable, Sendable { case clean, fixed, withdrawn, blocked }
+    enum Outcome: String, Codable, Sendable { case clean, fixed, withdrawn }
     let outcome: Outcome
     let addressedFindingCount: Int
     let fixCommit: String?
@@ -201,12 +201,12 @@ struct ReviewLoop: Codable, Equatable, Sendable {
     var movedToHistoryAt: TimeInterval? = nil
 
     var completedRoundCount: Int {
-        rounds.filter { $0.result.map { $0.outcome != .blocked } == true }.count
+        rounds.filter { $0.result != nil }.count
     }
 }
 
 struct ReviewLoopsDocument: Codable {
-    static let currentVersion = 18
+    static let currentVersion = 19
     let version: Int
     let loops: [ReviewLoop]
 }

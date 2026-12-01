@@ -46,10 +46,9 @@ final class CodexAccountManager: @unchecked Sendable {
 
     func loadState() throws -> (SavedAccountsDocument, String?) {
         try lock.withLock {
-            let document = try documentStore.loadAndReconcile()
-            let identifier = try activeCredentialFile.read()
-                .flatMap { AccountIdentityDecoder.identity(in: $0)?.identifier }
-            return (document, identifier)
+            let identity = try activeCredentialFile.read().flatMap(AccountIdentityDecoder.identity(in:))
+            let document = try documentStore.loadAndReconcile(activeIdentity: identity)
+            return (document, identity?.identifier)
         }
     }
 

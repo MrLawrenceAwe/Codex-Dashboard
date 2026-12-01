@@ -103,14 +103,13 @@ extension ReviewLoopCoordinator {
                 throw ReviewLoopError("This project already has another active loop. Stop it before resuming this loop.")
             }
             loop.pauseRequested = false
-            if let round = loop.rounds.last, round.result == nil || round.result?.outcome == .blocked {
+            if let round = loop.rounds.last, round.result == nil {
                 guard round.threadID != nil else {
                     throw ReviewLoopError("The previous chat launch was not confirmed. Inspect recent chats before starting a new loop; it will not be sent twice.")
                 }
                 if round.reviewSubmissionPending != true {
                     loop.rounds[loop.rounds.count - 1].allowsFollowUpTurns = true
                 }
-                loop.rounds[loop.rounds.count - 1].result = nil
                 loop.phase = .running
                 requestResume(for: loop.id)
                 loop.message = "Checking the review chat and continuing interrupted work."

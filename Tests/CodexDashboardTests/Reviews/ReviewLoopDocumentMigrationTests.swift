@@ -3,6 +3,29 @@ import XCTest
 
 @MainActor
 final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
+    func testLegacyBlockedRoundBecomesUnfinishedAndPreservesItsSummary() throws {
+        let loop = ReviewLoop(id: UUID(), startActionID: "blocked", project: project,
+                              promptContext: .general, maxRounds: 2, phase: .blocked, message: "Fix needs attention.")
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
+        saved["rounds"] = [
+            ["number": 1, "baseRevision": "base", "fixRequested": true, "result": [
+                "outcome": "fixed", "addressedFindingCount": 1, "summary": "Fixed a finding.",
+            ]],
+            ["number": 2, "baseRevision": "fixed", "threadID": "saved-thread", "fixRequested": true, "result": [
+                "outcome": "blocked", "addressedFindingCount": 0, "summary": "Waiting for access.",
+            ]],
+        ]
+        for version in [1, 8, 13, 14, 18] {
+            let data = try JSONSerialization.data(withJSONObject: ["version": version, "loops": [saved]])
+            let migrated = try XCTUnwrap(ReviewLoopDocumentMigration.decode(data).first)
+            XCTAssertEqual(migrated.phase, .blocked)
+            XCTAssertEqual(migrated.completedRoundCount, 1)
+            XCTAssertEqual(migrated.rounds.last?.threadID, "saved-thread")
+            XCTAssertNil(migrated.rounds.last?.result)
+            XCTAssertEqual(migrated.message, "Fix needs attention.\n\nWaiting for access.")
+        }
+    }
+
     func testUnversionedSingleLoopRestoresDefaultsAndPersonalContext() throws {
         let saved = try legacyLoop(instructions: "(this is a project for personal use)")
         let loop = try XCTUnwrap(ReviewLoopDocumentMigration.decode(JSONSerialization.data(withJSONObject: saved)).first)
@@ -102,7 +125,6 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
             ("clean", "base", nil, nil, "base"),
             ("withdrawn", "base", nil, nil, "base"),
             ("fixed", "", "fingerprint", nil, "fingerprint"),
-            ("blocked", "", nil, nil, nil),
         ]
         for (outcome, commit, verified, expectedFix, expectedRevision) in cases {
             let loop = ReviewLoop(id: UUID(), startActionID: "result-migration", project: project,

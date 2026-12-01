@@ -3,23 +3,22 @@ import XCTest
 
 @MainActor
 final class ReviewLoopPresentationTests: ReviewLoopTestCase {
-    func testDisplayCountIncludesCompletedRoundsAndExcludesBlockedAndPendingRounds() throws {
+    func testDisplayCountIncludesCompletedRoundsAndExcludesUnfinishedRounds() throws {
         var loop = ReviewLoop(id: UUID(), startActionID: "display", project: project,
                               promptContext: .general, maxRounds: 5)
+        loop.phase = .blocked
         loop.rounds = [
             ReviewRound(number: 1, baseRevision: "base", result: ReviewRoundResult(
                 outcome: .fixed, addressedFindingCount: 1, fixCommit: "fixed", summary: "Fixed")),
             ReviewRound(number: 2, baseRevision: "fixed", result: ReviewRoundResult(
                 outcome: .withdrawn, addressedFindingCount: 0, fixCommit: nil, summary: "Withdrawn")),
-            ReviewRound(number: 3, baseRevision: "fixed", result: ReviewRoundResult(
-                outcome: .blocked, addressedFindingCount: 0, fixCommit: nil, summary: "Blocked")),
-            ReviewRound(number: 4, baseRevision: "fixed"),
+            ReviewRound(number: 3, baseRevision: "fixed"),
         ]
         let display = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
             ReviewLoopDisplaySnapshot(loop: loop))) as? [String: Any]
         XCTAssertEqual(display?["completedRoundCount"] as? Int, 2)
         XCTAssertEqual(display?["id"] as? String, loop.id.uuidString)
-        XCTAssertEqual((display?["rounds"] as? [Any])?.count, 4)
+        XCTAssertEqual((display?["rounds"] as? [Any])?.count, 3)
         let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any]
         XCTAssertNil(saved?["completedRoundCount"], "Derived counts must not be persisted")
         XCTAssertNil(saved?["isFinished"], "Derived phase state must not be persisted")

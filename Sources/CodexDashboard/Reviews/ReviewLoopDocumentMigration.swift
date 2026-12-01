@@ -35,10 +35,16 @@ enum ReviewLoopDocumentMigration {
             loop["reviewType"] = previousType
         }
         if let rounds = loop["rounds"] as? [[String: Any]] {
+            var message = loop["message"] as? String ?? ""
             loop["rounds"] = rounds.map { savedRound in
                 var round = savedRound
                 if let value = round.removeValue(forKey: "baseCommit") { round["baseRevision"] = value }
-                if var result = round["result"] as? [String: Any] {
+                if let result = round["result"] as? [String: Any], result["outcome"] as? String == "blocked" {
+                    if let summary = result["summary"] as? String, !summary.isEmpty, !message.contains(summary) {
+                        message = message.isEmpty ? summary : message + "\n\n" + summary
+                    }
+                    round.removeValue(forKey: "result")
+                } else if var result = round["result"] as? [String: Any] {
                     if let value = result.removeValue(forKey: "verifiedCommit") { result["verifiedRevision"] = value }
                     // Earlier results also stored the unchanged HEAD as a "commit".
                     // Preserve that revision without claiming a fix was committed.
@@ -65,6 +71,7 @@ enum ReviewLoopDocumentMigration {
                 }
                 return round
             }
+            if !message.isEmpty { loop["message"] = message }
         }
         loop["preserveUICopy"] = loop["preserveUICopy"] ?? false
         let previousMutePreference = loop.removeValue(forKey: "muteMedia")

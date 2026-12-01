@@ -27,6 +27,8 @@ test('fixed, clean, and ongoing verification retain distinct stage descriptions'
   loop.phase = 'running';
   loop.rounds[0] = { fixVerification: { targetRevision: 'merged-head' } };
   assert.equal(presentation.roundStages(loop)[1].description, 'Reverifying fixes');
+  loop.phase = 'blocked';
+  assert.equal(presentation.roundStages(loop)[1].state, 'blocked');
 });
 
 test('only fixed rounds display a fix commit; checked revisions are separate', () => {
@@ -79,7 +81,7 @@ test('metrics count addressed findings only in fixed rounds and deduplicate fix 
   const metrics = presentation.metrics({ rounds: [
     { number: 1, result: { outcome: 'fixed', addressedFindingCount: 2, fixCommit: 'same' } },
     { number: 2, result: { outcome: 'fixed', addressedFindingCount: 1, fixCommit: 'same' } },
-    { number: 3, result: { outcome: 'blocked', addressedFindingCount: 10, fixCommit: 'other' } },
+    { number: 3 },
     { number: 4, review: { findings: [{}, {}] }, result: { outcome: 'withdrawn' } },
   ] });
   assert.deepEqual(JSON.parse(JSON.stringify(metrics)),

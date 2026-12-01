@@ -24,9 +24,6 @@ const reviewPresentation = (() => {
       case 'withdrawn':
         label = 'Findings withdrawn';
         break;
-      case 'blocked':
-        label = 'Blocked';
-        break;
       default:
         if (round.fixRequested) label = 'Addressing findings';
         else if (round.review) label = `${round.review.findings.length} findings`;
@@ -41,7 +38,7 @@ const reviewPresentation = (() => {
     const current = round?.fixVerification || round?.fixRequested || round?.review?.outcome === 'reviewed' ? 1 : 0;
     const labels = ['Review', loop.workspaceKind === 'folder' ? 'Fix & verify' : 'Fix & commit'];
     const states = ['pending', 'pending'];
-    if (outcome && outcome !== 'blocked') {
+    if (outcome) {
       states[0] = 'done';
       states[1] = outcome === 'clean' ? 'skipped' : 'done';
     } else {

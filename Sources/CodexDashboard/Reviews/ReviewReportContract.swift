@@ -82,7 +82,9 @@ enum ReviewReportContract {
     static func extensionReloadRequest(_ text: String?) throws -> String? {
         guard text?.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("# Extension reload required") == true else { return nil }
         let parts = try sections(text)
-        guard parts.count == 2, lines(parts[0]) == ["# Extension reload required"] else { throw invalid() }
+        guard parts.count == 2, lines(parts[0]) == ["# Extension reload required"] else {
+            throw invalid("Use '# Extension reload required' followed by a single '## Summary' section.")
+        }
         return try summaryBody(parts[1])
     }
 
@@ -129,35 +131,66 @@ enum ReviewReportContract {
 
     static func fix(_ text: String?, workspaceKind: ReviewWorkspaceKind = .git) throws -> FixReport {
         let sections = try sections(text)
-        let header = lines(sections[0])
+        var fields = lines(sections[0])[...]
         let folder = workspaceKind == .folder
-        guard sections.count == 2, header.count == (folder ? 3 : 4),
-              let status = [folder ? "# Fixes applied" : "# Fixes committed": FixReport.Status.fixed,
-                             "# Findings withdrawn": .withdrawn,
-                             "# Fixes blocked": .blocked][header[0]],
-              let addressedCount = count(header[1], prefix: "Findings addressed: "),
-              header[2].hasPrefix("Findings withdrawn: ") else { throw invalid() }
-        if !folder {
-            guard header[3].hasPrefix("Commit: `"), header[3].hasSuffix("`") else { throw invalid() }
+        let fixedHeading = folder ? "# Fixes applied" : "# Fixes committed"
+        guard sections.count == 2 else { throw invalid("End the fix report with a single '## Summary' section.") }
+        guard let heading = fields.popFirst(),
+              let status = [fixedHeading: FixReport.Status.fixed,
+                            "# Findings withdrawn": .withdrawn,
+                            "# Fixes blocked": .blocked][heading] else {
+            throw invalid("Use '\(fixedHeading)', '# Findings withdrawn', or '# Fixes blocked' as the status heading.")
         }
-        let commit = folder ? "none" : String(header[3].dropFirst(9).dropLast())
-        let withdrawnValue = String(header[2].dropFirst("Findings withdrawn: ".count))
+        guard let addressedLine = fields.popFirst(),
+              let addressedCount = count(addressedLine, prefix: "Findings addressed: ") else {
+            throw invalid("Set 'Findings addressed' to a non-negative whole number.")
+        }
+        if status == .fixed && addressedCount == 0 {
+            throw invalid("Set 'Findings addressed' above zero for a successful fix.")
+        }
+        if status == .withdrawn && addressedCount != 0 {
+            throw invalid("Set 'Findings addressed' to 0 when all findings were withdrawn.")
+        }
+        let withdrawnPrefix = "Findings withdrawn: "
+        let withdrawnCorrection = "Set 'Findings withdrawn' to 'none' or a comma-separated list of distinct positive finding numbers."
+        guard let withdrawnLine = fields.popFirst(), withdrawnLine.hasPrefix(withdrawnPrefix) else {
+            throw invalid(withdrawnCorrection)
+        }
+        let withdrawnValue = String(withdrawnLine.dropFirst(withdrawnPrefix.count))
         let withdrawn: [Int]
         if withdrawnValue == "none" {
             withdrawn = []
         } else {
             withdrawn = try withdrawnValue.components(separatedBy: ", ").map { number in
-                guard let value = decimalInteger(number[...]), value > 0 else { throw invalid() }
+                guard let value = decimalInteger(number[...]), value > 0 else { throw invalid(withdrawnCorrection) }
                 return value
             }
         }
-        guard Set(withdrawn).count == withdrawn.count,
-              !commit.isEmpty, !commit.contains("`"),
-              (status == .fixed && addressedCount > 0 && (folder || commit != "none")) ||
-              (status == .withdrawn && addressedCount == 0 && !withdrawn.isEmpty && commit == "none") ||
-              (status == .blocked && commit == "none") else { throw invalid() }
+        guard Set(withdrawn).count == withdrawn.count else { throw invalid(withdrawnCorrection) }
+        if status == .withdrawn && withdrawn.isEmpty {
+            throw invalid("List the withdrawn finding numbers when using '# Findings withdrawn'.")
+        }
+        var reportedCommit: String?
+        if !folder {
+            let commitPrefix = "Commit: `"
+            let commitCorrection = status == .fixed
+                ? "Set 'Commit' to the fix commit ID in backticks."
+                : "Set 'Commit' to `none` for a blocked or withdrawn report."
+            guard let commitLine = fields.popFirst(), commitLine.hasPrefix(commitPrefix), commitLine.hasSuffix("`") else {
+                throw invalid(commitCorrection)
+            }
+            let value = String(commitLine.dropFirst(commitPrefix.count).dropLast())
+            guard status == .fixed ? (!value.isEmpty && value != "none" && !value.contains("`")) : value == "none" else {
+                throw invalid(commitCorrection)
+            }
+            if status == .fixed { reportedCommit = value }
+        }
+        guard fields.isEmpty else {
+            throw invalid(folder ? "Remove extra fields before '## Summary'. Folder fix reports omit 'Commit'."
+                                 : "Remove extra fields between 'Commit' and '## Summary'.")
+        }
         return FixReport(status: status, addressedFindingCount: addressedCount, withdrawn: withdrawn,
-                         reportedCommit: status == .fixed && !folder ? commit : nil,
+                         reportedCommit: reportedCommit,
                          summary: try summaryBody(sections[1]))
     }
 
@@ -197,7 +230,7 @@ enum ReviewReportContract {
         return body
     }
 
-    private static func invalid(_ reason: String = "Required fields are missing or inconsistent.") -> ReviewLoopError {
+    private static func invalid(_ reason: String) -> ReviewLoopError {
         ReviewLoopError("Invalid review-loop report: \(reason) Ask the chat to return the corrected report, then Resume.")
     }
 }

@@ -123,11 +123,17 @@ final class ReviewReportContractTests: XCTestCase {
         XCTAssertEqual(report.summary, "Fixed both races.")
         let blocked = text.replacingOccurrences(of: "committed", with: "blocked").replacingOccurrences(of: "abc1234", with: "none")
         XCTAssertEqual(try ReviewReportContract.fix(blocked).status, .blocked)
-        for invalid in [text.replacingOccurrences(of: "abc1234", with: "none"),
-                        text.replacingOccurrences(of: "Findings addressed: 2", with: "Findings addressed: -1"),
-                        text.replacingOccurrences(of: "Commit: `abc1234`", with: ""),
-                        text + "\n## Extra\nUnexpected"] {
-            XCTAssertThrowsError(try ReviewReportContract.fix(invalid))
+        let invalidCases = [
+            (text.replacingOccurrences(of: "abc1234", with: "none"), "'Commit'"),
+            (text.replacingOccurrences(of: "Findings addressed: 2", with: "Findings addressed: -1"), "'Findings addressed'"),
+            (text.replacingOccurrences(of: "Findings withdrawn: none", with: "Findings withdrawn: 2, 2"), "'Findings withdrawn'"),
+            (text.replacingOccurrences(of: "Commit: `abc1234`", with: ""), "'Commit'"),
+            (text + "\n## Extra\nUnexpected", "single '## Summary'"),
+        ]
+        for (invalid, correction) in invalidCases {
+            XCTAssertThrowsError(try ReviewReportContract.fix(invalid)) { error in
+                XCTAssertTrue(error.localizedDescription.contains(correction), error.localizedDescription)
+            }
         }
     }
 

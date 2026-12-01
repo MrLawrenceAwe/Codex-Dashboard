@@ -336,7 +336,7 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
           const api = window.__codexDashboard;
           const project = {id:'p',name:'Example',path:'/tmp/example'};
           const loop = {id:'blocked',project,phase:'blocked',isFinished:false,completedRoundCount:0,maxRounds:1,
-            rounds:[{number:1,result:{outcome:'blocked',summary:'Missing evidence'}}]};
+            message:'Missing evidence',rounds:[{number:1}]};
           api.applyReviewPageSnapshot({reviewTypes: \(Self.reviewTypesJSON),projects:[project],loops:[loop],error:null});
           const count = document.querySelector('[data-review-round-count]').textContent;
           const stop = !!document.querySelector('[data-review-action="stop"]');

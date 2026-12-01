@@ -59,6 +59,29 @@ test('project changes recognise nested insertions, removals, and new row markers
   }]), false);
 });
 
+test('navigation mounts beside the global New chat button even when a project button comes first', () => {
+  const hostSource = fs.readFileSync(path.join(__dirname,
+    '../../Sources/CodexDashboard/Resources/Dashboard/Core/codex-host.js'), 'utf8');
+  const projectButton = { textContent: 'New chat' };
+  const navigation = { querySelectorAll: () => [projectButton, globalButton] };
+  const globalButton = {
+    textContent: 'New chat',
+    parentElement: navigation,
+    closest: selector => selector === '.sidebar-item' ? globalButton : null,
+  };
+  navigation.closest = () => null;
+  navigation.matches = () => false;
+  const host = vm.runInNewContext(`${hostSource}\ncodexHost`, {
+    codexUIContracts: {
+      navigation: () => navigation,
+      sidebarProjects: { containingRow: button => button === projectButton },
+      sidebarThreads: { selector: '[data-app-action-sidebar-thread-id]' },
+    },
+  });
+  assert.equal(host.navigationInsertionPoint().element, globalButton);
+  assert.equal(host.navigationInsertionPoint().insertAfter, true);
+});
+
 test('recency ordering uses the full Projects list and falls back to snapshots when the host lookup is unavailable', async () => {
   const recencySource = fs.readFileSync(path.join(__dirname,
     '../../Sources/CodexDashboard/Resources/Dashboard/Sidebar/project-recency.js'), 'utf8');

@@ -295,10 +295,9 @@ stored document intact. Preference loading converts `collapsedProjects` to
 `hiddenChangeIndicatorPaths`. Chat filters are `overview` (the default),
 `unread`, and `changedProjects`; unrecognised saved filters use **Overview**.
 
-Review-loop version 18 is the current saved document format. It adds the `queued`
-phase; array order records queue creation order, and each queued loop retains its
-own settings. Upgrading earlier documents preserves their existing phases and order;
-it does not create queued loops. Queued loops survive restarts while running and
+Review-loop version 19 is the current saved document format. Blocked loops keep
+an unfinished round and a loop-level message. Migration moves any older blocked
+round summary into that message. Queued loops survive restarts while running and
 waiting loops pause for reconciliation. See the [usage guide](usage.md#review-loops)
 for queue controls and scheduling.
 

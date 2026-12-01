@@ -19,6 +19,11 @@ final class SavedAccountDocumentStore: @unchecked Sendable {
     }
 
     func loadAndReconcile() throws -> SavedAccountsDocument {
+        let identity = (try? activeCredentialFile.read()).flatMap(AccountIdentityDecoder.identity(in:))
+        return try loadAndReconcile(activeIdentity: identity)
+    }
+
+    func loadAndReconcile(activeIdentity: AccountIdentity?) throws -> SavedAccountsDocument {
         guard fileManager.fileExists(atPath: metadataURL.path) else {
             return SavedAccountsDocument()
         }
@@ -38,7 +43,7 @@ final class SavedAccountDocumentStore: @unchecked Sendable {
         if migration.requiresIdentitySynchronization {
             synchronizeSavedAccountIdentities(in: &document)
         }
-        reconcileActiveAccount(in: &document, allowNameFallback: migration.requiresNameFallback)
+        reconcileActiveAccount(in: &document, identity: activeIdentity, allowNameFallback: migration.requiresNameFallback)
         // The active principal belongs to this manager's auth file. Switching
         // focus between windows must not continually rewrite the shared registry.
         original.activeAccountID = document.activeAccountID
@@ -77,13 +82,10 @@ final class SavedAccountDocumentStore: @unchecked Sendable {
 
     private func reconcileActiveAccount(
         in document: inout SavedAccountsDocument,
+        identity: AccountIdentity?,
         allowNameFallback: Bool
     ) {
-        guard let credential = try? activeCredentialFile.read() else {
-            document.activeAccountID = nil
-            return
-        }
-        guard let identity = AccountIdentityDecoder.identity(in: credential) else {
+        guard let identity else {
             document.activeAccountID = nil
             return
         }
