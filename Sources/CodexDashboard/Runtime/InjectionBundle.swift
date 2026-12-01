@@ -23,7 +23,8 @@ struct InjectionBundle: Sendable {
 
     static func load(
         bundle: Bundle? = nil,
-        bootstrap: String = "function createTodoDependencies() { return {}; }"
+        bootstrap: String = "function createTodoDependencies() { return {}; }",
+        sortSidebarProjectsByRecency: Bool = true
     ) throws -> InjectionBundle {
         let resourceBundle = bundle ?? defaultResourceBundle
         let manifest = try loadManifest(from: resourceBundle)
@@ -38,7 +39,7 @@ struct InjectionBundle: Sendable {
             from: resourceBundle
         )
         return try assemble(
-            script: bootstrap + "\n" + script,
+            script: "const SORT_SIDEBAR_PROJECTS_BY_RECENCY = \(sortSidebarProjectsByRecency);\n" + bootstrap + "\n" + script,
             stylesheet: stylesheet,
             schemaDeclaration: ComposerPresetSchema.javascriptDeclaration + "\n" + PromptLibrarySchema.javascriptDeclaration
         )

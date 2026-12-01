@@ -51,6 +51,7 @@
     "Todos/todo-list-controller",
     "Sidebar/project-highlights",
     "Sidebar/project-git-indicators",
+    "Sidebar/project-recency",
     "Core/dashboard-lifecycle",
     "Sidebar/thread-usage-limit-indicators",
     "Threads/running-chats-popover",

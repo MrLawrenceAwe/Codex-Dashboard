@@ -44,6 +44,9 @@ final class AccountWindowRuntimeContext {
         let endpoint = port
         let renderer = try DashboardRenderer(
             devTools: DevToolsClient(portProvider: { endpoint.port }),
+            // Separate windows have independent chat history and share saved
+            // project order. Their activity must not compete with the main window.
+            injectionBundle: InjectionBundle.load(sortSidebarProjectsByRecency: false),
             promptLibraryStore: store,
             reviewLoopStore: ReviewLoopFileStore(url: profile.dashboardDirectory.appendingPathComponent("review-loop.json")),
             reviewStateDatabaseURL: state

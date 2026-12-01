@@ -187,6 +187,18 @@ const codexUIContracts = (() => {
   const sidebarProjects = {
     selector: `[${projectAttributes.row}][${projectAttributes.id}]`,
     observedAttributes: Object.values(projectAttributes),
+    orderControls(sidebar) {
+      for (const row of sidebar.querySelectorAll(sidebarProjects.selector)) {
+        for (const fiber of parentFibers(row)) {
+          const props = fiber.memoizedProps;
+          if (props?.threadContainerId === 'projects' && props.mode === 'project'
+            && Array.isArray(props.keys) && typeof props.onOrderChange === 'function') {
+            return { ...props, getHostValue: sidebarAppScope(fiber)?.get };
+          }
+        }
+      }
+      return null;
+    },
     metadata(row) {
       return {
         id: String(row?.getAttribute(projectAttributes.id) || '').trim(),
@@ -219,6 +231,17 @@ const codexUIContracts = (() => {
         : [...record.addedNodes, ...record.removedNodes].some(containsProject));
     },
   };
+
+  function sidebarAppScope(fiber) {
+    // Codex keeps its live chat store in a ref on the sidebar's React tree.
+    for (let parent = fiber; parent; parent = parent.return) {
+      for (let hook = parent.memoizedState; hook; hook = hook.next) {
+        const scope = hook.memoizedState?.current;
+        if (scope?.scope?.__scopeBrand === 'AppScope' && typeof scope.get === 'function') return scope;
+      }
+    }
+    return null;
+  }
 
   function projects() {
     const seen = new Set();

@@ -46,6 +46,7 @@ const dashboardLifecycle = createDashboardLifecycle({
     gitToolbar.mount();
     sidebarProjectHighlights.start();
     sidebarProjectGitIndicators.mount();
+    sidebarProjectRecency.mount();
     promptLibrary.mount();
     accountPopover.mount();
   },
@@ -53,6 +54,7 @@ const dashboardLifecycle = createDashboardLifecycle({
     gitToolbar.sync();
     sidebarProjectHighlights.mount();
     sidebarProjectGitIndicators.mount();
+    sidebarProjectRecency.mount();
     promptLibraryButton.scheduleSync();
   },
   syncComposer: promptLibraryButton.scheduleSync,
@@ -69,6 +71,7 @@ const dashboardLifecycle = createDashboardLifecycle({
     dashboardPages.forEach(({ controller }) => controller.destroy());
     sidebarProjectHighlights.destroy();
     sidebarProjectGitIndicators.destroy();
+    sidebarProjectRecency.destroy();
     promptLibrary.unmount();
     accountPopover.unmount();
   },
@@ -102,6 +105,7 @@ window.__codexDashboard = {
   applyThreads(nextThreads) {
     threadCatalog.applyThreads(nextThreads);
     sidebarProjectGitIndicators.applyThreads(threadCatalog.currentThreads());
+    sidebarProjectRecency.applyThreads(threadCatalog.currentThreads());
     gitToolbar.sync();
     chatOverview.applyThreads();
     todoList.refreshThreadOptions();
