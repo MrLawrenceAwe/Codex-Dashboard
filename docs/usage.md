@@ -440,9 +440,11 @@ cannot be checked or a required compatibility check fails, Codex is left running
 Recovery stops after three actual restarts for the same failure. A successful
 mount with no compatibility warnings resets the limit; **Restart & Enable** also starts a fresh attempt manually.
 Recovery runs on the normal monitoring polls. **Disable dashboard integration**
-turns off automatic recovery until you enable integration again. Checks run again
-before restarting and after the new renderer mounts. Stale warnings that clear
-during preflight do not restart an otherwise healthy mount.
+turns off automatic recovery until you enable integration again. Before restarting,
+Dashboard rechecks compatibility. If the renderer was missing or the mount failed,
+Dashboard looks for the current renderer again and retries the mount in place.
+If the mount succeeds and compatibility checks clear, recovery ends there.
+After a restart, Dashboard checks compatibility again once the new renderer mounts.
 
 
 ## Git actions in the chat header

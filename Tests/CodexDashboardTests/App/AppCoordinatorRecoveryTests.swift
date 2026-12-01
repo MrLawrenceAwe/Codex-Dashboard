@@ -101,6 +101,45 @@ final class AppCoordinatorRecoveryTests: XCTestCase {
         XCTAssertEqual(coordinator.connectionState, .dashboardMounted)
     }
 
+    func testRendererAppearingDuringPreflightMountsWithoutRestartingCodex() async {
+        let unavailable = CompatibilityCheck(id: "renderer", title: "Renderer", status: .unavailable, detail: "Still loading")
+        let checker = SequencedCompatibilityChecker(results: [[unavailable], []])
+        let runtime = StubDashboardRuntime(codexIsRunning: true, maintainsDashboard: true)
+        runtime.targetsAreAvailable = false
+        let coordinator = makeAppCoordinator(compatibilityChecker: checker, runtimeFactory: { _ in runtime })
+        runtime.onWaitForReviewOperations = { runtime.targetsAreAvailable = true }
+
+        await coordinator.synchronizeDashboard()
+
+        XCTAssertEqual(runtime.rendererTargetRefreshes, [false, true])
+        XCTAssertEqual(runtime.synchronizeCallCount, 1)
+        XCTAssertEqual(runtime.restartCallCount, 0)
+        XCTAssertEqual(coordinator.connectionState, .dashboardMounted)
+        XCTAssertEqual(coordinator.compatibilityReport?.nonBlockingAttentionCount, 0)
+        XCTAssertEqual(coordinator.automaticRestartAttempts, 0)
+    }
+
+    func testTransientSyncFailureRecoversWithoutRestartingCodex() async {
+        let runtime = StubDashboardRuntime(
+            codexIsRunning: true, maintainsDashboard: true,
+            synchronizationError: DashboardError.mountFailed("Renderer is loading")
+        )
+        let coordinator = makeAppCoordinator(runtimeFactory: { _ in runtime })
+        coordinator.connectionState = .dashboardMounted
+        coordinator.compatibilityReport = CompatibilityReport(checks: [warning])
+        coordinator.automaticRestartAttempts = 2
+        runtime.onWaitForReviewOperations = { runtime.synchronizationError = nil }
+
+        await coordinator.synchronizeDashboard()
+
+        XCTAssertEqual(runtime.synchronizeCallCount, 2)
+        XCTAssertEqual(runtime.restartCallCount, 0)
+        XCTAssertEqual(coordinator.connectionState, .dashboardMounted)
+        XCTAssertNil(coordinator.connectionError)
+        XCTAssertNil(coordinator.connectionNotice)
+        XCTAssertEqual(coordinator.automaticRestartAttempts, 0)
+    }
+
     func testFailedMountStopsAfterThreeActualRestartsAcrossPolls() async {
         let runtime = StubDashboardRuntime(
             codexIsRunning: true, maintainsDashboard: true,

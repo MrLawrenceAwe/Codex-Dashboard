@@ -666,25 +666,25 @@ const codexUIContracts = (() => {
       && typeof props.target?.root === 'string'
       && props.target.root.startsWith('/')
       && props.target.hostId === 'local' && props.registerCommands === true;
-    for (const trigger of document.querySelectorAll('button[aria-label="Git actions"]')) {
-      const ancestors = [...parentFibers(trigger)].map(fiber => fiber.memoizedProps);
-      const scope = ancestors.find(isSelectedScope);
-      const menu = ancestors.find(props => props?.triggerButton?.props?.label === 'Git actions'
-        && typeof props.open === 'boolean' && typeof props.onOpenChange === 'function'
-        && containsMessage(props.children, ['localConversation.gitActions.commit', 'localConversation.gitActions.cancelWorkflow']));
-      if (!scope || !menu) continue;
-      const workflowRunning = containsMessage(menu.children, ['localConversation.gitActions.cancelWorkflow']);
-      return { threadID: scope.conversationId, path: scope.target.root, hostID: scope.target.hostId, trigger, menu, workflowRunning };
-    }
-    // The checkout row stays mounted when the summary defers its Git queries
-    // and omits the Git menu. Find the registered command from that row.
     for (const button of document.querySelectorAll(
       '[data-summary-panel-variant] button[data-slot="thread-summary-panel-item-trigger"]',
     )) {
       const ancestors = [...parentFibers(button)];
-      const scope = ancestors.map(fiber => fiber.memoizedProps)
-        .find(props => isSelectedScope(props) && props.deferQueries === true);
+      const scope = ancestors.find(fiber => isSelectedScope(fiber.memoizedProps))?.memoizedProps;
       if (!scope) continue;
+      const trigger = button.closest('[aria-haspopup="menu"]');
+      const menu = trigger && ancestors.find(({ memoizedProps: props }) =>
+        props?.triggerButton && typeof props.open === 'boolean'
+        && typeof props.onOpenChange === 'function'
+        && containsMessage(props.children, ['localConversation.gitActions.commit', 'localConversation.gitActions.cancelWorkflow']),
+      )?.memoizedProps;
+      if (menu) {
+        const workflowRunning = containsMessage(menu.children, ['localConversation.gitActions.cancelWorkflow']);
+        return { threadID: scope.conversationId, path: scope.target.root, hostID: scope.target.hostId, trigger, menu, workflowRunning };
+      }
+      // The checkout row stays mounted when the summary defers its Git queries
+      // and omits the Git menu. Find the registered command from that row.
+      if (scope.deferQueries !== true) continue;
       const summary = ancestors.find(fiber => fiber.memoizedProps?.surface === 'summary-panel'
         && fiber.memoizedProps.deferGitQueries === true && fiber.memoizedProps.registerCommands === true);
       const registrar = summary?.child;

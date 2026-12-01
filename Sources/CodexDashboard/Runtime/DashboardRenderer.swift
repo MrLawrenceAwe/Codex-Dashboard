@@ -188,7 +188,7 @@ final class DashboardRenderer {
                     injectionBundle.healthCheckExpression,
                     in: target
                 )) == true
-                lastHealthCheckByTargetID[target.id] = now()
+                lastHealthCheckByTargetID[target.id] = isHealthy ? now() : nil
             } else {
                 isHealthy = false
             }

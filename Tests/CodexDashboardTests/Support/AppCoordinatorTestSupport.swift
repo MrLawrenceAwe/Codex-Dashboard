@@ -364,7 +364,9 @@ final class StubDashboardRuntime: DashboardRuntime {
     }
 
     var targetsAreAvailable = true
-    func rendererTargets() async -> [DevToolsTarget] {
+    private(set) var rendererTargetRefreshes: [Bool] = []
+    func rendererTargets(forceRefresh: Bool) async -> [DevToolsTarget] {
+        rendererTargetRefreshes.append(forceRefresh)
         guard targetsAreAvailable, maintainsDashboard else { return [] }
         return [DevToolsTarget(
             id: "main",

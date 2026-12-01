@@ -88,8 +88,12 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                 aria-label="Summary" aria-pressed="\(pinnedSummary)">…</button></div>
             </div></div>
             <div id="composer"><textarea></textarea></div>
-            <div hidden><button id="other-git" aria-label="Git actions"></button></div>
-            <div hidden><button id="current-git" aria-label="Git actions" aria-controls="git-menu"></button></div>
+            <div hidden data-summary-panel-variant="summary">
+              <div aria-haspopup="menu"><button id="other-git" data-slot="thread-summary-panel-item-trigger"></button></div>
+            </div>
+            <div hidden data-summary-panel-variant="summary">
+              <div aria-haspopup="menu"><button id="current-git" data-slot="thread-summary-panel-item-trigger"></button></div>
+            </div>
             <div hidden data-summary-panel-variant="summary"><button id="checkout-item" data-slot="thread-summary-panel-item-trigger">Branch unavailable</button></div>
           </main>
           <script>
@@ -139,14 +143,16 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                 ...(\(restoredProject) ? { selectedProject: null } : {}) }; }
             };
             function attachGit(id, threadID, path) {
-              const trigger = document.getElementById(id);
+              const row = document.getElementById(id);
+              const trigger = row.parentElement;
               const menu = {
-                triggerButton: { props: { label: 'Git actions' } },
+                triggerButton: { props: { children: {} } },
                 children: { props: { children: [{ props: { children: { props: { id: 'localConversation.gitActions.commit' } } } }] } },
                 open: false,
                 onOpenChange(open) {
                   menu.open = open;
                   document.getElementById('git-wrapper')?.remove();
+                  trigger.removeAttribute('aria-controls');
                   if (!open) return;
                   setTimeout(() => {
                     if (!menu.open) return;
@@ -187,10 +193,11 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                       content.append(item);
                     }
                     wrapper.append(content); document.body.append(wrapper);
+                    trigger.setAttribute('aria-controls', content.id);
                   }, window.delayMenu);
                 }
               };
-              trigger.__reactFiber$test = { memoizedProps: {}, return: { memoizedProps: menu, return: {
+              row.__reactFiber$test = { memoizedProps: {}, return: { memoizedProps: menu, return: {
                 memoizedProps: { surface: 'summary-panel', conversationId: threadID, registerCommands: true,
                   target: { hostId: 'local', root: path } }
               } } };

@@ -358,6 +358,35 @@ final class DashboardRendererTests: XCTestCase {
         XCTAssertEqual(refreshedRequestCount, 2)
     }
 
+    func testFailedRemountDoesNotCacheRendererAsHealthy() async throws {
+        let target = DevToolsTarget(id: "main", type: "page", url: "app://-/index.html",
+                                   webSocketURL: "ws://127.0.0.1/main")
+        let devTools = StubRendererDevTools(targets: [target])
+        let bundle = InjectionBundle(version: "test", mountExpression: "mount")
+        var currentDate = Date(timeIntervalSince1970: 1_000)
+        let renderer = try DashboardRenderer(
+            devTools: devTools, injectionBundle: bundle, healthCheckInterval: 30, now: { currentDate }
+        )
+        let snapshot = DashboardSnapshot(threads: [])
+        await devTools.setEvaluationResult(true)
+        try await renderer.synchronize(snapshot, on: [target])
+        currentDate.addTimeInterval(31)
+        await devTools.setEvaluationResult(false)
+
+        for _ in 0..<2 {
+            do {
+                try await renderer.synchronize(snapshot, on: [target])
+                XCTFail("Expected the unhealthy renderer to fail mounting")
+            } catch DashboardError.mountFailed {
+                continue
+            }
+        }
+
+        let expressions = await devTools.expressions()
+        XCTAssertEqual(expressions.filter { $0 == bundle.healthCheckExpression }.count, 2)
+        XCTAssertEqual(expressions.filter { $0 == bundle.mountExpression }.count, 3)
+    }
+
     func testSnapshotDeliveryEmbedsThreadPayloadOnce() throws {
         let marker = "unique-snapshot-payload-marker"
         let snapshot = DashboardSnapshot(threads: [.fixture(title: marker)])

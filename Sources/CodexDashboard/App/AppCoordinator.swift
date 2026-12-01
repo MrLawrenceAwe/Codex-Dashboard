@@ -235,11 +235,21 @@ final class AppCoordinator: ObservableObject {
         refreshGeneration += 1
         defer { isPerformingAction = false }
         await cancelSynchronization()
-        let requiresRemount = !connectionState.dashboardIsMounted
+        var requiresRemount = !connectionState.dashboardIsMounted
             || connectionError != nil || connectionNotice != nil
         connectionNotice = nil
         guard await checkForIdleChatsBeforeRestart() else { return }
         await checkCompatibility()
+        if automatically, requiresRemount, !Task.isCancelled,
+           compatibilityReport?.blockingCount ?? 0 == 0,
+           dashboardRuntime.codexIsRunning, dashboardRuntime.maintainsDashboard,
+           !codexForegrounder.isCodexFrontmost,
+           await retryDashboardMount(using: dashboardRuntime) {
+            requiresRemount = false
+            await checkCompatibility()
+            guard !Task.isCancelled else { return }
+            await recordSuccessfulDashboardMount()
+        }
         guard compatibilityReport?.blockingCount ?? 0 == 0 else {
             connectionError = Self.incompatibleContractMessage
             return
@@ -263,6 +273,7 @@ final class AppCoordinator: ObservableObject {
         dashboardRuntime.prepareForRestart()
         connectionState = .checking
         connectionError = nil
+        connectionNotice = nil
         var rendererAvailable = false
 
         do {

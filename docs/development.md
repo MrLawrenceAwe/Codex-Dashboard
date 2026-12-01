@@ -160,9 +160,9 @@ cancellation for Git controls. The toolbar and overview share repository status
 reads and decoding through `Core/git-status.js`.
 
 `Core/git-toolbar.js` mounts repository actions in the header group containing
-the Summary button. `codex-ui-contracts.js` identifies the summary Git menu by its action
-message IDs and matches its conversation, host and repository scope to the selected
-chat, including hidden summary panels. When Codex hides the Git menu with
+the Summary button. `codex-ui-contracts.js` finds the menu on the Summary checkout row
+and verifies its Git action message IDs, conversation, host, and repository scope,
+including in hidden summary panels. When Codex hides the Git menu with
 Git-based diffs disabled, the shortcuts call the selected checkout's deferred
 commit command and select the corresponding enabled action in its native dialog.
 When the menu is present, shortcuts open it and select

@@ -13,7 +13,7 @@ extension AppCoordinator {
 
         guard !Task.isCancelled, !isPerformingAction, let dashboardRuntime else { return }
         let codexIsRunning = dashboardRuntime.codexIsRunning
-        let targets = await dashboardRuntime.rendererTargets()
+        let targets = await dashboardRuntime.rendererTargets(forceRefresh: false)
         updatePublished(\.rendererTargetCount, to: targets.count)
         guard !Task.isCancelled, !isPerformingAction else { return }
 
@@ -146,9 +146,29 @@ extension AppCoordinator {
 
     func publishSnapshotIfMaintained() async {
         guard !Task.isCancelled, !isPerformingAction, let dashboardRuntime, dashboardRuntime.maintainsDashboard else { return }
-        let targets = await dashboardRuntime.rendererTargets()
+        let targets = await dashboardRuntime.rendererTargets(forceRefresh: false)
         guard !Task.isCancelled, !isPerformingAction, !targets.isEmpty else { return }
         try? await publishSnapshot(to: targets, using: dashboardRuntime)
+    }
+
+    func retryDashboardMount(using runtime: any DashboardRuntime) async -> Bool {
+        let targets = await runtime.rendererTargets(forceRefresh: true)
+        guard !Task.isCancelled else { return false }
+        updatePublished(\.rendererTargetCount, to: targets.count)
+        guard !targets.isEmpty else { return false }
+
+        do {
+            try await publishSnapshot(to: targets, using: runtime)
+            return !Task.isCancelled
+        } catch {
+            if !Task.isCancelled {
+                setFailure(
+                    error,
+                    lastKnownState: connectionState.dashboardIsMounted ? .dashboardMounted : .rendererAvailable
+                )
+            }
+            return false
+        }
     }
 
     private func publishSnapshot(
