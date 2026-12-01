@@ -156,10 +156,14 @@ final class ReviewLoopBridge {
     }
 
     private func deliver(to target: DevToolsTarget) async throws {
+        let loops = coordinator.loops.map(ReviewLoopDisplaySnapshot.init(loop:))
+        let progress = Dictionary(uniqueKeysWithValues: loops.compactMap { display in
+            ReviewLoopPresentation.progress(for: display.loop).map { (display.loop.id.uuidString, $0) }
+        })
         let snapshot = ReviewPageSnapshot(projects: coordinator.projectChoices(for: projects), models: models,
                                          reviewTypes: ReviewType.allCases.map(ReviewTypeOption.init),
-                                         loops: coordinator.loops.map { ReviewLoopDisplaySnapshot(loop: $0) },
-                                         progress: coordinator.progress,
+                                         loops: loops,
+                                         progress: progress,
                                          error: coordinator.error ?? actionError,
                                          acknowledgedActionID: acknowledgedActionID)
         _ = try await devTools.evaluateBoolean(RendererScript.deliverReviewPageSnapshot(snapshot), in: target)

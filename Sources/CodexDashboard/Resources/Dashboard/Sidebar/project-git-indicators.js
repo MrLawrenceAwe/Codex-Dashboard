@@ -8,7 +8,6 @@ const sidebarProjectGitIndicators = (() => {
   let statuses = new Map();
   let hiddenPaths = new Set();
   let sidebar;
-  let observer;
 
   function updateRows() {
     sidebar?.querySelectorAll(contract.selector).forEach(row => {
@@ -52,29 +51,22 @@ const sidebarProjectGitIndicators = (() => {
     updateRows();
   }
 
-  function mount() {
-    const nextSidebar = codexHost.sidebar();
-    if (sidebar !== nextSidebar) {
-      observer?.disconnect();
-      sidebar = nextSidebar;
-      observer = new MutationObserver(records => {
-        if (contract.changedIn(records) || records.some(record =>
-          record.target instanceof Element && record.target.closest(contract.selector))) updateRows();
-      });
-      if (sidebar) observer.observe(sidebar, { childList: true, subtree: true,
-        attributes: true, attributeFilter: contract.observedAttributes });
-    }
+  function syncSidebar(nextSidebar) {
+    sidebar = nextSidebar;
     updateRows();
   }
 
+  function handleMutations(records, projectsChanged) {
+    if (projectsChanged || records.some(record =>
+      record.target instanceof Element && record.target.closest(contract.selector))) updateRows();
+  }
+
   function destroy() {
-    observer?.disconnect();
-    observer = undefined;
     sidebar = undefined;
     statuses.clear();
     hiddenPaths.clear();
     document.querySelectorAll('[data-codex-project-git-status]').forEach(marker => marker.remove());
   }
 
-  return { applyThreads, setHiddenPaths, mount, destroy };
+  return { applyThreads, setHiddenPaths, syncSidebar, handleMutations, destroy };
 })();

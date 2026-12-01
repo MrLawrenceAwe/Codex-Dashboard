@@ -3,8 +3,8 @@ import XCTest
 
 @MainActor
 final class ReviewFixVerificationTests: ReviewLoopTestCase {
-    private func verifying() async throws -> (ReviewLoopCoordinator, ReviewTestStore, ReviewTestDriver) {
-        let (coordinator, store, driver) = try make(limit: 1)
+    private func verifying(reloadExtension: Bool = false) async throws -> (ReviewLoopCoordinator, ReviewTestStore, ReviewTestDriver) {
+        let (coordinator, store, driver) = try make(limit: 1, reloadExtension: reloadExtension)
         await coordinator.advance(using: driver, threads: [])
         driver.review(priorities: [.p1])
         await coordinator.advance(using: driver, threads: [])
@@ -186,7 +186,7 @@ final class ReviewFixVerificationTests: ReviewLoopTestCase {
     }
 
     func testManualReloadContinuesVerificationWithReadOnlyPrompt() async throws {
-        let (coordinator, _, driver) = try await verifying()
+        let (coordinator, _, driver) = try await verifying(reloadExtension: true)
         driver.requestExtensionReload()
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(coordinator.loops[0].phase, .awaitingExtensionReload)

@@ -92,6 +92,11 @@ struct ReviewProject: Codable, Equatable, Sendable {
     let name: String
     let path: String
 
+    /// A display hint. Launch inspects the actual workspace before starting a turn.
+    var workspaceKindHint: ReviewWorkspaceKind {
+        GitMetadataLocator.markerURL(for: URL(fileURLWithPath: path)) == nil ? .folder : .git
+    }
+
     func matches(_ other: ReviewProject) -> Bool {
         id == other.id || FileSystemPath.canonicalPath(path) == FileSystemPath.canonicalPath(other.path)
     }
@@ -199,6 +204,10 @@ struct ReviewLoop: Codable, Equatable, Sendable {
     var updatedAt: TimeInterval? = nil
     /// Set only by the explicit Move to history action.
     var movedToHistoryAt: TimeInterval? = nil
+
+    var allowsExtensionReload: Bool {
+        liveTesting && reviewType.supportsLiveTesting && reloadExtensionBeforeTesting
+    }
 
     var completedRoundCount: Int {
         rounds.filter { $0.result != nil }.count

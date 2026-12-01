@@ -39,7 +39,7 @@ final class AccountCoordinator: ObservableObject {
     private let usageSession: AccountUsageSession
     private let accountOperationQueue = DispatchQueue(label: "codex-dashboard.account-operations")
     private var usageGeneration = 0
-    private var stateRefresh: (id: UUID, task: Task<(SavedAccountsDocument, String?), Error>)?
+    private var stateRefresh: (id: UUID, task: Task<SavedAccountState, Error>)?
     private var activeUsageRefresh: (id: UUID, task: Task<Void, Never>)?
     private var activeCodexAccountID: String?
 
@@ -85,19 +85,19 @@ final class AccountCoordinator: ObservableObject {
         let request = stateRefresh ?? (UUID(), Task { try await withManager { try $0.loadState() } })
         stateRefresh = request
         do {
-            let (document, identifier) = try await request.task.value
+            let state = try await request.task.value
             guard stateRefresh?.id == request.id else { return }
             stateRefresh = nil
-            let accounts = document.accounts.sorted {
+            let accounts = state.document.accounts.sorted {
                 if $0.lastUsedAt == $1.lastUsedAt { return $0.name < $1.name }
                 return $0.lastUsedAt > $1.lastUsedAt
             }
             if savedAccounts != accounts { savedAccounts = accounts }
             accountsRequiringSignIn.formIntersection(accounts.map(\.id))
-            let identityChanged = activeCodexAccountID != identifier
-            let savedAccountChanged = activeSavedAccountID != document.activeAccountID
-            activeCodexAccountID = identifier
-            if savedAccountChanged { activeSavedAccountID = document.activeAccountID }
+            let identityChanged = activeCodexAccountID != state.activeAccountIdentifier
+            let savedAccountChanged = activeSavedAccountID != state.activeAccountID
+            activeCodexAccountID = state.activeAccountIdentifier
+            if savedAccountChanged { activeSavedAccountID = state.activeAccountID }
             if identityChanged || savedAccountChanged {
                 usageGeneration += 1
                 usageSession.invalidate()

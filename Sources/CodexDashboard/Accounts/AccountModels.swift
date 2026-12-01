@@ -15,12 +15,16 @@ struct SavedAccount: Codable, Equatable, Identifiable, Sendable {
 }
 
 struct SavedAccountsDocument: Codable, Equatable, Sendable {
-    static let currentVersion = 6
+    static let currentVersion = 7
 
     var version = Self.currentVersion
     var accounts: [SavedAccount] = []
-    var activeAccountID: UUID?
+}
 
+struct SavedAccountState: Sendable {
+    let document: SavedAccountsDocument
+    let activeAccountID: UUID?
+    let activeAccountIdentifier: String?
 }
 
 struct CodexUsageWindow: Codable, Equatable, Sendable {

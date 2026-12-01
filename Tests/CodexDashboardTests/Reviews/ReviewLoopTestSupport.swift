@@ -15,11 +15,14 @@ class ReviewLoopTestCase: XCTestCase {
         return action
     }
 
-    func make(limit: Int = 5) throws -> (ReviewLoopCoordinator, ReviewTestStore, ReviewTestDriver) {
+    func make(limit: Int = 5, reloadExtension: Bool = false) throws -> (ReviewLoopCoordinator, ReviewTestStore, ReviewTestDriver) {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
-        try coordinator.apply(startAction(id: "start", kind: .start, projectID: project.id,
-                                              promptContext: .general, maxRounds: limit, loopID: nil), projects: [project])
+        var action = startAction(id: "start", kind: .start, projectID: project.id,
+                                 promptContext: .general, maxRounds: limit, loopID: nil)
+        action.liveTesting = reloadExtension
+        action.reloadExtensionBeforeTesting = reloadExtension
+        try coordinator.apply(action, projects: [project])
         return (coordinator, store, ReviewTestDriver())
     }
 

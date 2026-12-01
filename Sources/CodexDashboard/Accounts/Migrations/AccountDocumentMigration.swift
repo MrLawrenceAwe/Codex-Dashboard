@@ -10,8 +10,7 @@ enum AccountDocumentMigration {
 
     static func decode(
         _ data: Data,
-        version: Int,
-        codexAccountID: @escaping (UUID) -> String?
+        version: Int
     ) throws -> Result {
         switch version {
         case SavedAccountsDocument.currentVersion:
@@ -21,13 +20,13 @@ enum AccountDocumentMigration {
                 requiresIdentitySynchronization: false,
                 requiresRewrite: false
             )
-        case 5:
+        case 5, 6:
             var document = try JSONDecoder().decode(SavedAccountsDocument.self, from: data)
             document.version = SavedAccountsDocument.currentVersion
             return Result(
                 document: document,
                 requiresNameFallback: false,
-                requiresIdentitySynchronization: true,
+                requiresIdentitySynchronization: version == 5,
                 requiresRewrite: true
             )
         case 4:
@@ -46,7 +45,7 @@ enum AccountDocumentMigration {
             )
         case 1, 2:
             return Result(
-                document: try currentDocument(from: data, codexAccountID: codexAccountID),
+                document: try currentDocument(from: data),
                 requiresNameFallback: true,
                 requiresIdentitySynchronization: true,
                 requiresRewrite: true
@@ -56,10 +55,7 @@ enum AccountDocumentMigration {
         }
     }
 
-    private static func currentDocument(
-        from data: Data,
-        codexAccountID: ((UUID) -> String?)? = nil
-    ) throws -> SavedAccountsDocument {
+    private static func currentDocument(from data: Data) throws -> SavedAccountsDocument {
         let legacy = try JSONDecoder().decode(LegacySavedAccountsDocument.self, from: data)
         return SavedAccountsDocument(
             accounts: legacy.accounts.map { account in
@@ -69,10 +65,8 @@ enum AccountDocumentMigration {
                     createdAt: account.createdAt,
                     lastUsedAt: account.lastUsedAt,
                     codexAccountID: account.codexAccountID
-                        ?? codexAccountID?(account.id)
                 )
-            },
-            activeAccountID: legacy.activeAccountID
+            }
         )
     }
 }
@@ -92,10 +86,8 @@ private struct LegacySavedAccount: Decodable {
 
 private struct LegacySavedAccountsDocument: Decodable {
     let accounts: [LegacySavedAccount]
-    let activeAccountID: UUID?
 
     private enum CodingKeys: String, CodingKey {
         case accounts = "profiles"
-        case activeAccountID = "activeProfileID"
     }
 }

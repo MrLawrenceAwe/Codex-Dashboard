@@ -402,7 +402,7 @@ extension AppCoordinatorTests {
         XCTAssertEqual(runtime.restartCallCount, 1)
         XCTAssertEqual(runtime.synchronizeCallCount, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: authenticationURL.path))
-        XCTAssertNil(try accountManager.loadDocument().activeAccountID)
+        XCTAssertNil(try accountManager.loadState().activeAccountID)
         XCTAssertEqual(coordinator.connectionState, .rendererAvailable)
         XCTAssertEqual(
             coordinator.accounts.statusMessage,
@@ -451,7 +451,7 @@ extension AppCoordinatorTests {
 
         await coordinator.switchAccount(to: lawrence.id)
 
-        XCTAssertEqual(try accountManager.loadDocument().activeAccountID, lawrence.id)
+        XCTAssertEqual(try accountManager.loadState().activeAccountID, lawrence.id)
         XCTAssertEqual(try Data(contentsOf: authenticationURL), lawrenceCredential)
         XCTAssertEqual(runtime.restartCallCount, 1)
         XCTAssertEqual(runtime.synchronizeCallCount, 1)
@@ -517,7 +517,7 @@ extension AppCoordinatorTests {
 
         await coordinator.switchAccount(to: first.id)
 
-        XCTAssertEqual(try accountManager.loadDocument().activeAccountID, second.id)
+        XCTAssertEqual(try accountManager.loadState().activeAccountID, second.id)
         XCTAssertEqual(try Data(contentsOf: authenticationURL), secondCredential)
         XCTAssertEqual(runtime.restartCallCount, 0)
         XCTAssertEqual(

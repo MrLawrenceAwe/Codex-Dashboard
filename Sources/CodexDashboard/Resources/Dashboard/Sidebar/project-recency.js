@@ -3,7 +3,6 @@ const sidebarProjectRecency = (() => {
   const chatRecencyByID = new Map();
   const projectRecencyByID = new Map();
   let sidebar;
-  let observer;
   let requestedOrder;
 
   function updateOrder() {
@@ -51,35 +50,21 @@ const sidebarProjectRecency = (() => {
     updateOrder();
   }
 
-  function mount() {
+  function syncSidebar(nextSidebar) {
     if (!SORT_SIDEBAR_PROJECTS_BY_RECENCY) return;
-    const nextSidebar = codexHost.sidebar();
     if (sidebar !== nextSidebar) {
-      destroyObserver();
+      requestedOrder = undefined;
       sidebar = nextSidebar;
-      if (sidebar) {
-        observer = new MutationObserver(records => {
-          if (contract.changedIn(records) || codexUIContracts.sidebarThreads.changedIn(records)) updateOrder();
-        });
-        observer.observe(sidebar, { childList: true, subtree: true,
-          attributes: true, attributeFilter: [...contract.observedAttributes, ...codexUIContracts.sidebarThreads.observedAttributes] });
-      }
     }
     updateOrder();
   }
 
-  function destroyObserver() {
-    observer?.disconnect();
-    observer = undefined;
-    requestedOrder = undefined;
-  }
-
   function destroy() {
-    destroyObserver();
+    requestedOrder = undefined;
     sidebar = undefined;
     chatRecencyByID.clear();
     projectRecencyByID.clear();
   }
 
-  return { applyThreads, mount, destroy };
+  return { applyThreads, syncSidebar, updateOrder, destroy };
 })();

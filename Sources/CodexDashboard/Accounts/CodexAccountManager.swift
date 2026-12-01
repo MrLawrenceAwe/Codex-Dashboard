@@ -2,7 +2,7 @@ import Foundation
 
 struct AccountTransition: Sendable {
     fileprivate let previousCredential: Data?
-    fileprivate let previousDocument: SavedAccountsDocument
+    fileprivate let previousDocument: SavedAccountsDocument?
 }
 
 final class CodexAccountManager: @unchecked Sendable {
@@ -33,7 +33,6 @@ final class CodexAccountManager: @unchecked Sendable {
         documentStore = SavedAccountDocumentStore(
             metadataURL: metadataURL,
             vault: vault,
-            activeCredentialFile: activeCredentialFile,
             fileManager: fileManager
         )
         self.usageCacheStore = usageCacheStore ?? AccountUsageFileCache(
@@ -44,16 +43,22 @@ final class CodexAccountManager: @unchecked Sendable {
         self.now = now
     }
 
-    func loadState() throws -> (SavedAccountsDocument, String?) {
+    func loadState() throws -> SavedAccountState {
         try lock.withLock {
             let identity = try activeCredentialFile.read().flatMap(AccountIdentityDecoder.identity(in:))
-            let document = try documentStore.loadAndReconcile(activeIdentity: identity)
-            return (document, identity?.identifier)
+            let document = try documentStore.load(activeIdentity: identity)
+            return SavedAccountState(
+                document: document,
+                activeAccountID: identity.flatMap { active in
+                    document.accounts.first { $0.codexAccountID == active.identifier }?.id
+                },
+                activeAccountIdentifier: identity?.identifier
+            )
         }
     }
 
-    func loadDocument() throws -> SavedAccountsDocument {
-        try lock.withLock { try documentStore.loadAndReconcile() }
+    private func loadDocument() throws -> SavedAccountsDocument {
+        try documentStore.load(activeIdentity: (try? activeCredentialFile.read()).flatMap(AccountIdentityDecoder.identity(in:)))
     }
 
     func savedCredential(
@@ -61,7 +66,7 @@ final class CodexAccountManager: @unchecked Sendable {
         interactionAllowed: Bool
     ) throws -> Data {
         try lock.withLock {
-            let document = try documentStore.loadAndReconcile()
+            let document = try loadDocument()
             guard let account = document.accounts.first(where: { $0.id == accountID }) else {
                 throw CodexAccountError.accountNotFound
             }
@@ -81,7 +86,7 @@ final class CodexAccountManager: @unchecked Sendable {
         interactionAllowed: Bool
     ) throws {
         try lock.withLock {
-            let document = try documentStore.loadAndReconcile()
+            let document = try loadDocument()
             guard let account = document.accounts.first(where: { $0.id == accountID }) else {
                 throw CodexAccountError.accountNotFound
             }
@@ -109,7 +114,7 @@ final class CodexAccountManager: @unchecked Sendable {
             guard let identity = AccountIdentityDecoder.identity(in: credential) else {
                 throw CodexAccountError.accountIdentityUnavailable
             }
-            var document = try documentStore.loadAndReconcile()
+            var document = try documentStore.load(activeIdentity: identity)
             let timestamp = now()
             let account: SavedAccount
             if
@@ -120,7 +125,6 @@ final class CodexAccountManager: @unchecked Sendable {
                 document.accounts[index].name = identity.accountName
                 document.accounts[index].lastUsedAt = timestamp
                 document.accounts[index].codexAccountID = identity.identifier
-                document.activeAccountID = document.accounts[index].id
                 account = document.accounts[index]
             } else {
                 account = SavedAccount(
@@ -131,7 +135,6 @@ final class CodexAccountManager: @unchecked Sendable {
                     codexAccountID: identity.identifier
                 )
                 document.accounts.append(account)
-                document.activeAccountID = account.id
             }
             try vault.store(credential, for: account.id)
             try documentStore.save(document)
@@ -141,28 +144,27 @@ final class CodexAccountManager: @unchecked Sendable {
 
     func activate(accountID: UUID, expectedAccountIdentifier: String? = nil) throws -> AccountTransition {
         try lock.withLock {
-            var document = try documentStore.loadAndReconcile()
+            var document = try loadDocument()
             guard let index = document.accounts.firstIndex(where: { $0.id == accountID }) else {
                 throw CodexAccountError.accountNotFound
             }
             guard let targetCredential = try vault.credential(for: accountID) else {
                 throw CodexAccountError.missingCredential(document.accounts[index].name)
             }
-            if let expectedAccountIdentifier,
-               AccountIdentityDecoder.identity(in: targetCredential)?.identifier != expectedAccountIdentifier {
+            let targetIdentifier = AccountIdentityDecoder.identity(in: targetCredential)?.identifier
+            if let expectedAccountIdentifier, targetIdentifier != expectedAccountIdentifier {
                 throw CodexAccountError.credentialAccountMismatch
             }
+            let previousCredential = try activeCredentialFile.read()
+            let previousIdentity = previousCredential.flatMap(AccountIdentityDecoder.identity(in:))
             let transaction = AccountTransition(
-                previousCredential: try activeCredentialFile.read(), previousDocument: document
+                previousCredential: previousCredential, previousDocument: document
             )
             do {
-                try saveActiveCredentialIfKnown(document)
+                try saveActiveCredentialIfKnown(previousCredential, identity: previousIdentity, in: document)
                 try activeCredentialFile.write(targetCredential)
-                document.activeAccountID = accountID
                 document.accounts[index].lastUsedAt = now()
-                document.accounts[index].codexAccountID = AccountIdentityDecoder.identity(
-                    in: targetCredential
-                )?.identifier
+                document.accounts[index].codexAccountID = targetIdentifier
                 try documentStore.save(document)
                 return transaction
             } catch {
@@ -174,16 +176,13 @@ final class CodexAccountManager: @unchecked Sendable {
 
     func prepareForSignIn() throws -> AccountTransition {
         try lock.withLock {
-            let document = try documentStore.loadAndReconcile()
-            let transaction = AccountTransition(
-                previousCredential: try activeCredentialFile.read(), previousDocument: document
-            )
+            let previousCredential = try activeCredentialFile.read()
+            let identity = previousCredential.flatMap(AccountIdentityDecoder.identity(in:))
+            let document = try documentStore.load(activeIdentity: identity)
+            let transaction = AccountTransition(previousCredential: previousCredential, previousDocument: nil)
             do {
-                try saveActiveCredentialIfKnown(document)
+                try saveActiveCredentialIfKnown(previousCredential, identity: identity, in: document)
                 try activeCredentialFile.remove()
-                var signedOutDocument = document
-                signedOutDocument.activeAccountID = nil
-                try documentStore.save(signedOutDocument)
                 return transaction
             } catch {
                 try recover(transaction, after: error)
@@ -195,15 +194,15 @@ final class CodexAccountManager: @unchecked Sendable {
     func rollback(_ transaction: AccountTransition) throws {
         try lock.withLock {
             let currentCredential = try activeCredentialFile.read()
-            let currentDocument = try documentStore.loadAndReconcile()
+            let currentDocument = try transaction.previousDocument.map { _ in try loadDocument() }
             do {
                 try activeCredentialFile.restore(transaction.previousCredential)
-                try documentStore.save(transaction.previousDocument)
+                if let previousDocument = transaction.previousDocument { try documentStore.save(previousDocument) }
             } catch {
                 let rollbackError = error
                 do {
                     try activeCredentialFile.restore(currentCredential)
-                    try documentStore.save(currentDocument)
+                    if let currentDocument { try documentStore.save(currentDocument) }
                 } catch {
                     throw CodexAccountError.recoveryFailed(
                         "Rollback failed: \(rollbackError.localizedDescription) "
@@ -217,10 +216,9 @@ final class CodexAccountManager: @unchecked Sendable {
 
     func removeSavedAccount(_ accountID: UUID) throws {
         try lock.withLock {
-            var document = try documentStore.loadAndReconcile()
+            var document = try loadDocument()
             let previousDocument = document
             document.accounts.removeAll { $0.id == accountID }
-            if document.activeAccountID == accountID { document.activeAccountID = nil }
             try documentStore.save(document)
             do {
                 try vault.deleteCredential(for: accountID)
@@ -239,21 +237,20 @@ final class CodexAccountManager: @unchecked Sendable {
         }
     }
 
-    private func saveActiveCredentialIfKnown(_ document: SavedAccountsDocument) throws {
+    private func saveActiveCredentialIfKnown(
+        _ credential: Data?, identity: AccountIdentity?, in document: SavedAccountsDocument
+    ) throws {
         guard
-            let activeID = document.activeAccountID,
-            let account = document.accounts.first(where: { $0.id == activeID }),
-            let credential = try activeCredentialFile.read(),
-            let identity = AccountIdentityDecoder.identity(in: credential),
-            identity.identifier == account.codexAccountID
+            let credential, let identity,
+            let account = document.accounts.first(where: { $0.codexAccountID == identity.identifier })
         else { return }
-        try vault.store(credential, for: activeID)
+        try vault.store(credential, for: account.id)
     }
 
     private func recover(_ transaction: AccountTransition, after transitionError: Error) throws {
         do {
             try activeCredentialFile.restore(transaction.previousCredential)
-            try documentStore.save(transaction.previousDocument)
+            if let previousDocument = transaction.previousDocument { try documentStore.save(previousDocument) }
         } catch {
             throw CodexAccountError.recoveryFailed(
                 "The original operation failed: \(transitionError.localizedDescription) "

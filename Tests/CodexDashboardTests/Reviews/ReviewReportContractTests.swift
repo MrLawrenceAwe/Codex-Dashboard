@@ -142,8 +142,14 @@ final class ReviewReportContractTests: XCTestCase {
         let report = try ReviewReportContract.fix(text)
         XCTAssertEqual(report.addressedFindingCount, 1)
         XCTAssertEqual(report.withdrawn, [2])
+        for numbers in ["1,3", "1 , 3", "1,  3"] {
+            let multiple = text.replacingOccurrences(of: "Findings withdrawn: 2", with: "Findings withdrawn: \(numbers)")
+            XCTAssertEqual(try ReviewReportContract.fix(multiple).withdrawn, [1, 3])
+        }
         for invalid in [text.replacingOccurrences(of: "Findings withdrawn: 2", with: "Findings withdrawn: 0"),
                         text.replacingOccurrences(of: "Findings withdrawn: 2", with: "Findings withdrawn: 2, 2"),
+                        text.replacingOccurrences(of: "Findings withdrawn: 2", with: "Findings withdrawn: 1,,3"),
+                        text.replacingOccurrences(of: "Findings withdrawn: 2", with: "Findings withdrawn: 1,"),
                         text.replacingOccurrences(of: "Findings withdrawn: 2", with: "Findings withdrawn: "),
                         text + "\n\n## Extra\nUnexpected"] {
             XCTAssertThrowsError(try ReviewReportContract.fix(invalid))

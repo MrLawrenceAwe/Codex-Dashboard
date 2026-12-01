@@ -47,7 +47,7 @@ enum ReviewPrompts {
     }
 
     private static func extensionReloadInstruction(for loop: ReviewLoop, verifyingFixes: Bool = false) -> String {
-        guard loop.liveTesting && loop.reviewType.supportsLiveTesting && loop.reloadExtensionBeforeTesting else { return "" }
+        guard loop.allowsExtensionReload else { return "" }
         let timing = verifyingFixes
             ? "After changes, run any required build and reload the same extension before live verification."
             : "Reload the browser extension before live testing to establish the current behaviour."
@@ -84,12 +84,7 @@ enum ReviewPrompts {
     }
 
     static func extensionReloadContinuation(for loop: ReviewLoop, round: ReviewRound) -> String {
-        if loop.reviewType.isStructureReview {
-            return (round.fixRequested
-                ? "Continue the unfinished fix task. Preserve existing changes and return the final fix report."
-                : "Continue the unfinished read-only review and return the final review report.")
-                + (round.fixRequested ? fixVerificationInstruction(for: loop) : structureReviewInstruction(for: loop))
-        }
+        guard loop.allowsExtensionReload else { return interruptedContinuation(for: loop, round: round) }
         return "The user confirmed that the browser extension has been manually reloaded. Continue the unfinished "
             + (round.fixRequested ? "fix and verification task. Preserve existing changes, finish verification, and return the final fix report." : "read-only review and return the final review report.")
             + " If another manual reload is needed, return the extension reload request again."

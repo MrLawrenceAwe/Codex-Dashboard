@@ -300,7 +300,7 @@ Chrome may ask you to approve a debugging connection. See
 [extension testing details](development.md#review-loop-extension-testing) for the
 agent’s installation checks and connection cleanup.
 
-If the loop shows **Waiting for extension reload**, follow its instructions to
+When reload is enabled and the loop shows **Waiting for extension reload**, follow its instructions to
 reload the named extension, then select **Extension reloaded — continue**. The
 same chat and round resume with unfinished fixes preserved. Final review and
 commit checks still run before the round can complete.

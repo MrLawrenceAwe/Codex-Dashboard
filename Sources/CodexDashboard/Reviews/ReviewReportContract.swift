@@ -161,8 +161,9 @@ enum ReviewReportContract {
         if withdrawnValue == "none" {
             withdrawn = []
         } else {
-            withdrawn = try withdrawnValue.components(separatedBy: ", ").map { number in
-                guard let value = decimalInteger(number[...]), value > 0 else { throw invalid(withdrawnCorrection) }
+            withdrawn = try withdrawnValue.split(separator: ",", omittingEmptySubsequences: false).map { number in
+                let trimmed = number.trimmingCharacters(in: .whitespaces)
+                guard let value = decimalInteger(trimmed[...]), value > 0 else { throw invalid(withdrawnCorrection) }
                 return value
             }
         }

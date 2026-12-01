@@ -285,11 +285,11 @@ final class AccountCoordinatorTests: XCTestCase {
         await coordinator.removeSavedAccount(account.id)
         let synchronized = await coordinator.synchronizeActiveCredentialAfterFileChange()
         XCTAssertFalse(synchronized)
-        XCTAssertTrue(try manager.loadDocument().accounts.isEmpty)
+        XCTAssertTrue(try manager.loadState().document.accounts.isEmpty)
         XCTAssertNil(coordinator.activeSavedAccountID)
 
         let saved = await coordinator.saveCurrentAccount()
         XCTAssertTrue(saved)
-        XCTAssertEqual(try manager.loadDocument().accounts.count, 1)
+        XCTAssertEqual(try manager.loadState().document.accounts.count, 1)
     }
 }

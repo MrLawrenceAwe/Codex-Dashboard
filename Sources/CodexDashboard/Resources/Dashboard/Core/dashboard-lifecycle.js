@@ -102,16 +102,21 @@ function createDashboardLifecycle(hooks) {
       observedStructureRoot = structureRoot;
     }
     const sidebar = codexHost.sidebar();
-    if (sidebarObserver && sidebar !== observedMutationSidebar) {
+    const sidebarChanged = sidebar !== observedMutationSidebar;
+    if (sidebarChanged) {
       sidebarObserver.disconnect();
       if (sidebar) sidebarObserver.observe(sidebar, {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: codexUIContracts.sidebarThreads.observedAttributes,
+        attributeFilter: [
+          ...codexUIContracts.sidebarThreads.observedAttributes,
+          ...codexUIContracts.sidebarProjects.observedAttributes,
+        ],
       });
       observedMutationSidebar = sidebar;
     }
+    hooks.syncSidebarProjects(sidebar, sidebarChanged);
     const root = composerRoot();
     if (composerObserver && root !== observedComposerRoot) {
       composerObserver.disconnect();
@@ -154,12 +159,15 @@ function createDashboardLifecycle(hooks) {
     ));
     const dashboardElementIsMissing = hooks.pages.some(({ pageID, navigationID }) =>
       !document.getElementById(pageID) || !document.getElementById(navigationID));
-    if (!dashboardWasRemoved && !dashboardElementIsMissing && observedStructureRoot?.isConnected) return;
+    if (!dashboardWasRemoved && !dashboardElementIsMissing && observedStructureRoot?.isConnected
+      && observedMutationSidebar?.isConnected !== false) return;
     scheduleRepair({ rebindHosts: true });
   }
 
   function handleSidebarMutations(records) {
-    if (codexUIContracts.sidebarThreads.changedIn(records)) {
+    const threadsChanged = codexUIContracts.sidebarThreads.changedIn(records);
+    hooks.sidebarProjectsChanged(records, threadsChanged);
+    if (threadsChanged) {
       hooks.syncUsageLimitSidebarMarkers();
       scheduleRepair({ syncUnread: true });
     }
@@ -198,10 +206,10 @@ function createDashboardLifecycle(hooks) {
       structureObserver = new MutationObserver(handleStructureMutations);
       sidebarObserver = new MutationObserver(handleSidebarMutations);
       composerObserver = new MutationObserver(handleComposerMutations);
-      observeHosts();
       navigationEvents.forEach((type) => document.addEventListener(type, handleNavigation, true));
       routeEvents.forEach((type) => window.addEventListener(type, handleNavigation, true));
     }
+    observeHosts();
     if (!resizeObserver && typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(syncContentInset);
       observeSidebarSize();

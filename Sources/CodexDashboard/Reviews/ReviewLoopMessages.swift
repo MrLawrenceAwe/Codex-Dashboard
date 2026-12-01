@@ -76,6 +76,12 @@ struct ReviewLoopProgress: Encodable, Sendable {
 struct ReviewLoopDisplaySnapshot: Encodable, Sendable {
     let loop: ReviewLoop
 
+    init(loop: ReviewLoop) {
+        var displayLoop = loop
+        displayLoop.workspaceKind = loop.workspaceKind ?? loop.project.workspaceKindHint
+        self.loop = displayLoop
+    }
+
     private enum CodingKeys: String, CodingKey { case completedRoundCount, isFinished }
 
     func encode(to encoder: Encoder) throws {
@@ -96,7 +102,7 @@ struct ReviewProjectChoice: Encodable, Sendable {
     init(_ project: ReviewProject, requiresQueue: Bool) {
         id = project.id
         name = project.name
-        workspaceKind = GitMetadataLocator.markerURL(for: URL(fileURLWithPath: project.path)) == nil ? .folder : .git
+        workspaceKind = project.workspaceKindHint
         self.requiresQueue = requiresQueue
     }
 }

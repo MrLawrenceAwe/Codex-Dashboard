@@ -4,8 +4,6 @@ const sidebarProjectHighlights = (() => {
   const selector = projectContract.selector;
   const palette = { Yellow: '#d6b64c', Green: '#69b883', Blue: '#719fe8', Purple: '#ae87d9', Pink: '#d781af', Red: '#dc6b6b', Orange: '#d89459' };
   let colours = new Map();
-  let observer;
-  let sidebar;
   let dialog;
   let activeID;
   let activeRow;
@@ -149,30 +147,21 @@ const sidebarProjectHighlights = (() => {
     if (activeRow && !activeRow.isConnected) close();
   }
 
-  function mount() {
-    if (!observer) load();
-    const nextSidebar = codexHost.sidebar();
-    if (sidebar === nextSidebar) return;
-    observer?.disconnect();
-    sidebar = nextSidebar;
-    observer = new MutationObserver(handleMutations);
-    if (sidebar) {
-      observer.observe(sidebar, { childList: true, subtree: true, attributes: true,
-        attributeFilter: projectContract.observedAttributes });
-      updateRows(sidebar);
-    }
+  function syncSidebar(sidebar) {
+    if (activeRow && !activeRow.isConnected) close();
+    updateRows(sidebar);
   }
 
   const events = ['pointerdown', 'mousedown', 'click', 'keydown'];
   function start() {
-    mount();
     if (started) return;
+    load();
     started = true;
     events.forEach((type) => document.addEventListener(type, handle, true));
   }
 
   function destroy() {
-    observer?.disconnect(); observer = undefined; sidebar = undefined; started = false;
+    started = false;
     dialog?.remove(); dialog = undefined; activeID = undefined; activeRow = undefined; opener = undefined;
     events.forEach((type) => document.removeEventListener(type, handle, true));
     document.querySelectorAll('[data-codex-project-colour]').forEach((button) => button.remove());
@@ -181,5 +170,5 @@ const sidebarProjectHighlights = (() => {
       label.style.removeProperty('--codex-project-highlight');
     });
   }
-  return { destroy, mount, start };
+  return { destroy, handleMutations, start, syncSidebar };
 })();

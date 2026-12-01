@@ -96,8 +96,8 @@ final class CodexAccountManagerTests: XCTestCase {
         let reloaded = CodexAccountManager(
             metadataURL: metadataURL, authenticationURL: authenticationURL, vault: vault
         )
-        XCTAssertEqual(try reloaded.loadDocument().accounts, [first, second])
-        XCTAssertEqual(try reloaded.loadDocument().activeAccountID, second.id)
+        XCTAssertEqual(try reloaded.loadState().document.accounts, [first, second])
+        XCTAssertEqual(try reloaded.loadState().activeAccountID, second.id)
         XCTAssertEqual(try reloaded.savedCredential(for: first.id, interactionAllowed: false), firstCredential)
         XCTAssertEqual(try reloaded.savedCredential(for: second.id, interactionAllowed: false), secondCredential)
         XCTAssertEqual(try Data(contentsOf: authenticationURL), secondCredential)
@@ -113,7 +113,7 @@ final class CodexAccountManagerTests: XCTestCase {
         let second = try manager.saveCurrentAccount()
 
         XCTAssertEqual(second.id, first.id)
-        XCTAssertEqual(try manager.loadDocument().accounts.count, 1)
+        XCTAssertEqual(try manager.loadState().document.accounts.count, 1)
         XCTAssertEqual(vault.credential(for: first.id), rotated)
     }
 
@@ -128,7 +128,7 @@ final class CodexAccountManagerTests: XCTestCase {
                 return XCTFail("Unexpected error: \(error)")
             }
         }
-        XCTAssertEqual(try manager.loadDocument().accounts, [first])
+        XCTAssertEqual(try manager.loadState().document.accounts, [first])
         XCTAssertEqual(vault.credential(for: first.id), original)
     }
 
@@ -139,7 +139,7 @@ final class CodexAccountManagerTests: XCTestCase {
         let unidentified = Data(#"{"OPENAI_API_KEY":"synthetic-key"}"#.utf8)
         try unidentified.write(to: authenticationURL)
 
-        XCTAssertNil(try manager.loadDocument().activeAccountID)
+        XCTAssertNil(try manager.loadState().activeAccountID)
         _ = try manager.prepareForSignIn()
         XCTAssertEqual(vault.credential(for: account.id), original)
     }
@@ -156,7 +156,7 @@ final class CodexAccountManagerTests: XCTestCase {
         XCTAssertEqual(vault.credential(for: account.id), original)
         try manager.rollback(transition)
         XCTAssertEqual(try Data(contentsOf: authenticationURL), unidentified)
-        XCTAssertNil(try manager.loadDocument().activeAccountID)
+        XCTAssertNil(try manager.loadState().activeAccountID)
         XCTAssertEqual(vault.credential(for: account.id), original)
     }
 
@@ -204,17 +204,17 @@ final class CodexAccountManagerTests: XCTestCase {
         try credential.write(to: authenticationURL)
 
         let account = try manager.saveCurrentAccount()
-        let document = try manager.loadDocument()
+        let state = try manager.loadState()
 
         XCTAssertEqual(account.name, "Personal")
-        XCTAssertEqual(document.accounts, [account])
-        XCTAssertEqual(document.activeAccountID, account.id)
+        XCTAssertEqual(state.document.accounts, [account])
+        XCTAssertEqual(state.activeAccountID, account.id)
         XCTAssertEqual(vault.credential(for: account.id), credential)
         let metadata = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(contentsOf: metadataURL)) as? [String: Any]
         )
         XCTAssertNotNil(metadata["accounts"])
-        XCTAssertEqual(metadata["activeAccountID"] as? String, account.id.uuidString)
+        XCTAssertNil(metadata["activeAccountID"])
         XCTAssertNil(metadata["profiles"])
         XCTAssertNil(metadata["activeProfileID"])
         XCTAssertFalse(String(data: try Data(contentsOf: metadataURL), encoding: .utf8)!.contains("secret"))
@@ -228,9 +228,9 @@ final class CodexAccountManagerTests: XCTestCase {
             metadataURL: metadataURL, authenticationURL: authenticationURL, vault: vault, fileManager: fileManager
         )
 
-        let (document, identity) = try refreshingManager.loadState()
-        XCTAssertEqual(document.activeAccountID, account.id)
-        XCTAssertEqual(identity, "account-personal")
+        let state = try refreshingManager.loadState()
+        XCTAssertEqual(state.activeAccountID, account.id)
+        XCTAssertEqual(state.activeAccountIdentifier, "account-personal")
         XCTAssertEqual(fileManager.credentialReads, 1)
     }
 
@@ -256,11 +256,11 @@ final class CodexAccountManagerTests: XCTestCase {
 
         XCTAssertEqual(try Data(contentsOf: authenticationURL), personal)
         XCTAssertEqual(vault.credential(for: workAccount.id), rotatedWork)
-        XCTAssertEqual(try manager.loadDocument().activeAccountID, personalAccount.id)
+        XCTAssertEqual(try manager.loadState().activeAccountID, personalAccount.id)
 
         try manager.rollback(transaction)
         XCTAssertEqual(try Data(contentsOf: authenticationURL), rotatedWork)
-        XCTAssertEqual(try manager.loadDocument().activeAccountID, workAccount.id)
+        XCTAssertEqual(try manager.loadState().activeAccountID, workAccount.id)
     }
 
     func testSignInPreparationSignsOutAndCanRollback() throws {
@@ -268,13 +268,19 @@ final class CodexAccountManagerTests: XCTestCase {
         try credential.write(to: authenticationURL)
         let account = try manager.saveCurrentAccount()
 
+        let metadata = try Data(contentsOf: metadataURL)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 100)], ofItemAtPath: metadataURL.path)
         let transaction = try manager.prepareForSignIn()
         XCTAssertFalse(FileManager.default.fileExists(atPath: authenticationURL.path))
-        XCTAssertNil(try manager.loadDocument().activeAccountID)
+        XCTAssertNil(try manager.loadState().activeAccountID)
+        XCTAssertEqual(try Data(contentsOf: metadataURL), metadata)
 
         try manager.rollback(transaction)
         XCTAssertEqual(try Data(contentsOf: authenticationURL), credential)
-        XCTAssertEqual(try manager.loadDocument().activeAccountID, account.id)
+        XCTAssertEqual(try manager.loadState().activeAccountID, account.id)
+        XCTAssertEqual(try Data(contentsOf: metadataURL), metadata)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: metadataURL.path)[.modificationDate] as? Date,
+                       Date(timeIntervalSince1970: 100))
     }
 
     func testUnsupportedMetadataVersionIsNotOverwritten() throws {
@@ -327,7 +333,7 @@ final class CodexAccountManagerTests: XCTestCase {
         XCTAssertThrowsError(try manager.removeSavedAccount(account.id)) { error in
             XCTAssertTrue(error is MemoryAccountCredentialVault.TestError)
         }
-        XCTAssertEqual(try manager.loadDocument().accounts, [account])
+        XCTAssertEqual(try manager.loadState().document.accounts, [account])
         XCTAssertEqual(vault.credential(for: account.id), credential)
     }
 
@@ -357,7 +363,7 @@ final class CodexAccountManagerTests: XCTestCase {
         XCTAssertEqual(vault.credential(for: account.id), credential)
     }
 
-    func testReconcilesStaleActiveAccountWithCurrentCodexAccount() throws {
+    func testMigratesV6RegistryAndDerivesActiveAccountForEachWindow() throws {
         let lawrenceCredential = credential(accountID: "account-lawrence", name: "Lawrence")
         try lawrenceCredential.write(to: authenticationURL)
         let lawrence = try manager.saveCurrentAccount()
@@ -372,12 +378,23 @@ final class CodexAccountManagerTests: XCTestCase {
         var metadata = try JSONSerialization.jsonObject(
             with: Data(contentsOf: metadataURL)
         ) as! [String: Any]
+        metadata["version"] = 6
         metadata["activeAccountID"] = lawrence.id.uuidString
         try JSONSerialization.data(withJSONObject: metadata).write(to: metadataURL)
 
-        let document = try manager.loadDocument()
+        let state = try manager.loadState()
 
-        XCTAssertEqual(document.activeAccountID, oluwatoyin.id)
+        XCTAssertEqual(state.activeAccountID, oluwatoyin.id)
+        XCTAssertEqual(state.document.accounts, [lawrence, oluwatoyin])
+        let migratedData = try Data(contentsOf: metadataURL)
+        let migrated = try XCTUnwrap(JSONSerialization.jsonObject(with: migratedData) as? [String: Any])
+        XCTAssertEqual(migrated["version"] as? Int, SavedAccountsDocument.currentVersion)
+        XCTAssertNil(migrated["activeAccountID"])
+        let otherAuthURL = authenticationURL.deletingLastPathComponent().appendingPathComponent("other-auth.json")
+        try lawrenceCredential.write(to: otherAuthURL)
+        let otherWindow = CodexAccountManager(metadataURL: metadataURL, authenticationURL: otherAuthURL, vault: vault)
+        XCTAssertEqual(try otherWindow.loadState().activeAccountID, lawrence.id)
+        XCTAssertEqual(try Data(contentsOf: metadataURL), migratedData)
     }
 
     func testIdentityUsesDirectAccountIDWhenIDTokenClaimsCannotBeDecoded() throws {
@@ -435,7 +452,7 @@ final class CodexAccountManagerTests: XCTestCase {
         XCTAssertEqual(savedCredential, credential)
         XCTAssertEqual(vault.interactiveReads, 1)
         XCTAssertEqual(vault.backgroundReads, 0)
-        XCTAssertEqual(try manager.loadDocument().activeAccountID, account.id)
+        XCTAssertEqual(try manager.loadState().activeAccountID, account.id)
     }
 
     func testUsageCredentialUpdateNeverRequestsInteractiveVaultAccess() throws {
@@ -495,7 +512,7 @@ final class CodexAccountManagerTests: XCTestCase {
         ]
         try JSONSerialization.data(withJSONObject: legacy).write(to: metadataURL)
 
-        let reloaded = try manager.loadDocument()
+        let reloaded = try manager.loadState().document
 
         XCTAssertEqual(reloaded.accounts.first(where: { $0.id == account.id })?.name, "Lawrence Awe")
     }
@@ -510,7 +527,7 @@ final class CodexAccountManagerTests: XCTestCase {
         document["version"] = 5
         try JSONSerialization.data(withJSONObject: document).write(to: metadataURL)
 
-        let reloaded = try manager.loadDocument()
+        let reloaded = try manager.loadState().document
 
         XCTAssertEqual(reloaded.version, SavedAccountsDocument.currentVersion)
         XCTAssertEqual(reloaded.accounts.first(where: { $0.id == account.id })?.name, "Lawrence Awe")
@@ -525,17 +542,17 @@ final class CodexAccountManagerTests: XCTestCase {
         )
         legacy["version"] = 4
         legacy["profiles"] = legacy.removeValue(forKey: "accounts")
-        legacy["activeProfileID"] = legacy.removeValue(forKey: "activeAccountID")
+        legacy["activeProfileID"] = account.id.uuidString
         try JSONSerialization.data(withJSONObject: legacy).write(to: metadataURL)
 
-        XCTAssertEqual(try manager.loadDocument().activeAccountID, account.id)
+        XCTAssertEqual(try manager.loadState().activeAccountID, account.id)
 
         let migrated = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(contentsOf: metadataURL)) as? [String: Any]
         )
         XCTAssertEqual(migrated["version"] as? Int, SavedAccountsDocument.currentVersion)
         XCTAssertNotNil(migrated["accounts"])
-        XCTAssertNotNil(migrated["activeAccountID"])
+        XCTAssertNil(migrated["activeAccountID"])
         XCTAssertNil(migrated["profiles"])
         XCTAssertNil(migrated["activeProfileID"])
     }
@@ -577,16 +594,17 @@ final class CodexAccountManagerTests: XCTestCase {
         )
         try JSONSerialization.data(withJSONObject: legacy).write(to: metadataURL)
 
-        let document = try manager.loadDocument()
+        let state = try manager.loadState()
 
-        XCTAssertEqual(document.version, SavedAccountsDocument.currentVersion)
-        XCTAssertEqual(document.activeAccountID, oluwatoyinID)
+        XCTAssertEqual(state.document.version, SavedAccountsDocument.currentVersion)
+        XCTAssertEqual(state.activeAccountID, oluwatoyinID)
+        XCTAssertEqual(vault.backgroundReads, 2)
         XCTAssertEqual(
-            document.accounts.first(where: { $0.id == lawrenceID })?.codexAccountID,
+            state.document.accounts.first(where: { $0.id == lawrenceID })?.codexAccountID,
             "account-lawrence"
         )
         XCTAssertEqual(
-            document.accounts.first(where: { $0.id == oluwatoyinID })?.codexAccountID,
+            state.document.accounts.first(where: { $0.id == oluwatoyinID })?.codexAccountID,
             "account-oluwatoyin"
         )
     }
@@ -609,12 +627,12 @@ final class CodexAccountManagerTests: XCTestCase {
         )
         try JSONSerialization.data(withJSONObject: metadata).write(to: metadataURL)
 
-        let document = try manager.loadDocument()
+        let state = try manager.loadState()
 
-        XCTAssertEqual(document.version, SavedAccountsDocument.currentVersion)
-        XCTAssertEqual(document.activeAccountID, oluwatoyinID)
+        XCTAssertEqual(state.document.version, SavedAccountsDocument.currentVersion)
+        XCTAssertEqual(state.activeAccountID, oluwatoyinID)
         XCTAssertEqual(
-            document.accounts.first(where: { $0.id == oluwatoyinID })?.codexAccountID,
+            state.document.accounts.first(where: { $0.id == oluwatoyinID })?.codexAccountID,
             "account-oluwatoyin"
         )
     }

@@ -45,17 +45,26 @@ const dashboardLifecycle = createDashboardLifecycle({
     pushControls.start();
     gitToolbar.mount();
     sidebarProjectHighlights.start();
-    sidebarProjectGitIndicators.mount();
-    sidebarProjectRecency.mount();
     promptLibrary.mount();
     accountPopover.mount();
   },
   rebindFeatures() {
     gitToolbar.sync();
-    sidebarProjectHighlights.mount();
-    sidebarProjectGitIndicators.mount();
-    sidebarProjectRecency.mount();
     promptLibraryButton.scheduleSync();
+  },
+  syncSidebarProjects(sidebar, sidebarChanged) {
+    if (sidebarChanged) sidebarProjectHighlights.syncSidebar(sidebar);
+    sidebarProjectGitIndicators.syncSidebar(sidebar);
+    sidebarProjectRecency.syncSidebar(sidebar);
+  },
+  sidebarProjectsChanged(records, threadsChanged) {
+    const contract = codexUIContracts.sidebarProjects;
+    const projectRecords = records.filter(record =>
+      record.type !== 'attributes' || contract.observedAttributes.includes(record.attributeName));
+    const projectsChanged = contract.changedIn(projectRecords);
+    sidebarProjectHighlights.handleMutations(projectRecords);
+    sidebarProjectGitIndicators.handleMutations(projectRecords, projectsChanged);
+    if (projectsChanged || threadsChanged) sidebarProjectRecency.updateOrder();
   },
   syncComposer: promptLibraryButton.scheduleSync,
   requestRender: chatOverview.requestRender,

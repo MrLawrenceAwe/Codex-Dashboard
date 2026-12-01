@@ -3,57 +3,35 @@ import Foundation
 final class SavedAccountDocumentStore: @unchecked Sendable {
     private let metadataURL: URL
     private let vault: any AccountCredentialVault
-    private let activeCredentialFile: ActiveCodexCredentialFile
     private let fileManager: FileManager
 
     init(
         metadataURL: URL,
         vault: any AccountCredentialVault,
-        activeCredentialFile: ActiveCodexCredentialFile,
         fileManager: FileManager
     ) {
         self.metadataURL = metadataURL
         self.vault = vault
-        self.activeCredentialFile = activeCredentialFile
         self.fileManager = fileManager
     }
 
-    func loadAndReconcile() throws -> SavedAccountsDocument {
-        let identity = (try? activeCredentialFile.read()).flatMap(AccountIdentityDecoder.identity(in:))
-        return try loadAndReconcile(activeIdentity: identity)
-    }
-
-    func loadAndReconcile(activeIdentity: AccountIdentity?) throws -> SavedAccountsDocument {
+    func load(activeIdentity: @autoclosure () -> AccountIdentity?) throws -> SavedAccountsDocument {
         guard fileManager.fileExists(atPath: metadataURL.path) else {
             return SavedAccountsDocument()
         }
         let data = try Data(contentsOf: metadataURL)
         let storedVersion = (try? JSONSerialization.jsonObject(with: data))
             .flatMap { $0 as? [String: Any] }?["version"] as? Int
-        let migration = try AccountDocumentMigration.decode(
-            data,
-            version: storedVersion ?? 0,
-            codexAccountID: { [vault] accountID in
-                (try? vault.credentialWithoutUserInteraction(for: accountID))
-                    .flatMap { AccountIdentityDecoder.identity(in: $0)?.identifier }
-            }
-        )
+        let migration = try AccountDocumentMigration.decode(data, version: storedVersion ?? 0)
+        guard migration.requiresRewrite else { return migration.document }
         var document = migration.document
-        var original = document
         if migration.requiresIdentitySynchronization {
             synchronizeSavedAccountIdentities(in: &document)
         }
-        reconcileActiveAccount(in: &document, identity: activeIdentity, allowNameFallback: migration.requiresNameFallback)
-        // The active principal belongs to this manager's auth file. Switching
-        // focus between windows must not continually rewrite the shared registry.
-        original.activeAccountID = document.activeAccountID
-        if document != original
-            || migration.requiresNameFallback
-            || migration.requiresIdentitySynchronization
-            || migration.requiresRewrite
-        {
-            try save(document)
+        if migration.requiresNameFallback, let identity = activeIdentity() {
+            backfillLegacyAccountIdentifier(in: &document, identity: identity)
         }
+        try save(document)
         return document
     }
 
@@ -80,35 +58,15 @@ final class SavedAccountDocumentStore: @unchecked Sendable {
         try encoder.encode(document).write(to: metadataURL, options: [.atomic])
     }
 
-    private func reconcileActiveAccount(
-        in document: inout SavedAccountsDocument,
-        identity: AccountIdentity?,
-        allowNameFallback: Bool
-    ) {
-        guard let identity else {
-            document.activeAccountID = nil
-            return
+    private func backfillLegacyAccountIdentifier(in document: inout SavedAccountsDocument, identity: AccountIdentity) {
+        guard let displayName = identity.displayName,
+              !document.accounts.contains(where: { $0.codexAccountID == identity.identifier }) else { return }
+        let candidates = document.accounts.indices.filter {
+            document.accounts[$0].codexAccountID == nil
+                && AccountIdentityDecoder.accountName(document.accounts[$0].name, matches: displayName)
         }
-        if let account = document.accounts.first(where: {
-            $0.codexAccountID == identity.identifier
-        }) {
-            document.activeAccountID = account.id
-            return
+        if candidates.count == 1, let index = candidates.first {
+            document.accounts[index].codexAccountID = identity.identifier
         }
-        if allowNameFallback, let displayName = identity.displayName {
-            let candidates = document.accounts.indices.filter {
-                document.accounts[$0].codexAccountID == nil
-                    && AccountIdentityDecoder.accountName(
-                        document.accounts[$0].name,
-                        matches: displayName
-                    )
-            }
-            if candidates.count == 1, let index = candidates.first {
-                document.accounts[index].codexAccountID = identity.identifier
-                document.activeAccountID = document.accounts[index].id
-                return
-            }
-        }
-        document.activeAccountID = nil
     }
 }

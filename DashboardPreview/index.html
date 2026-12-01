@@ -22,14 +22,6 @@
       </aside>
       <main class="mock-main">Conversation surface</main>
     </div>
-    <script>
-      document.documentElement.dataset.mockHostNavigationCount = '0';
-      document.querySelector('.mock-sidebar').addEventListener('click', () => {
-        document.documentElement.dataset.mockHostNavigationCount = String(
-          Number(document.documentElement.dataset.mockHostNavigationCount) + 1,
-        );
-      }, true);
-    </script>
     <script src="./injection.js"></script>
     <script src="./preview.js"></script>
   </body>

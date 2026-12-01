@@ -159,7 +159,8 @@ highlights persist separately.
 
 `CodexAccountManager` handles account transactions through isolated credential-file,
 identity-decoding, document-store, and vault components. The non-secret saved list
-is `~/Library/Application Support/Codex Dashboard/accounts.json`; credential blobs
+is `~/Library/Application Support/Codex Dashboard/accounts.json`. Each window
+derives its active account from its own credential file. Credential blobs
 stay in macOS Keychain. `CodexDashboardKeychainHelper` verifies the Dashboard caller
 and accesses them over pipes. `DashboardKeychainProtocol` shares typed messages;
 `DashboardKeychain` contains the native vault independently of Dashboard UI builds.

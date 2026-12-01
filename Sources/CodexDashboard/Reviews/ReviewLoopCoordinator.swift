@@ -534,6 +534,9 @@ final class ReviewLoopCoordinator {
         threads: [RendererThread], threadID: String
     ) async throws -> Bool {
         guard let instructions = try ReviewReportContract.extensionReloadRequest(turn.finalMessage) else { return false }
+        guard loop.allowsExtensionReload else {
+            throw ReviewLoopError("Extension reload is disabled for this loop. Ask the chat for a report within the configured review scope, then Resume.")
+        }
         guard let round = loop.rounds.last else { throw ReviewLoopError("Missing review round.") }
         _ = try await validateWorkspace(using: driver, loop: loop, threads: threads, threadID: threadID,
                                        policy: continuationWorkspacePolicy(for: round))
@@ -747,11 +750,5 @@ final class ReviewLoopCoordinator {
             thread.id != excluding && thread.runState == .running
                 && FileSystemPath.overlaps(FileSystemPath.canonicalPath(thread.checkoutPath), root)
         } || workspaceReservations.hasRunningChat(in: root, excluding: excluding)
-    }
-
-    var progress: [String: ReviewLoopProgress] {
-        Dictionary(uniqueKeysWithValues: loops.compactMap { loop in
-            ReviewLoopPresentation.progress(for: loop).map { (loop.id.uuidString, $0) }
-        })
     }
 }

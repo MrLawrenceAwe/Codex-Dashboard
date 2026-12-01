@@ -3,6 +3,26 @@ import XCTest
 
 @MainActor
 final class ReviewLoopPresentationTests: ReviewLoopTestCase {
+    func testQueuedFolderPreviewUsesSetupHintUntilWorkspaceIsInspected() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let project = ReviewProject(id: "folder", name: "Ordinary folder", path: folder.path)
+        let choice = ReviewProjectChoice(project, requiresQueue: true)
+        var loop = ReviewLoop(id: UUID(), startActionID: "queue", project: project,
+                              promptContext: .general, maxRounds: 5, phase: .queued)
+        let display = ReviewLoopDisplaySnapshot(loop: loop)
+        XCTAssertNil(loop.workspaceKind)
+        XCTAssertEqual(choice.workspaceKind, .folder)
+        XCTAssertEqual(display.loop.workspaceKind, choice.workspaceKind)
+        let preview = ReviewLoopPresentation.progress(for: display.loop)?.upcoming.preview?.text
+        XCTAssertTrue(preview?.contains("This is an ordinary folder.") == true)
+
+        loop.workspaceKind = .git
+        let inspected = ReviewLoopDisplaySnapshot(loop: loop)
+        XCTAssertEqual(inspected.loop.workspaceKind, .git)
+    }
+
     func testDisplayCountIncludesCompletedRoundsAndExcludesUnfinishedRounds() throws {
         var loop = ReviewLoop(id: UUID(), startActionID: "display", project: project,
                               promptContext: .general, maxRounds: 5)
@@ -44,33 +64,33 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
         let (coordinator, _, driver) = try make()
         let reviewFormat = "\n\n" + ReviewReportContract.instructions(for: .review(coordinator.loops.last?.priorityLimit))
         let fixFormat = "\n\n" + ReviewReportContract.instructions(for: .fix)
-        XCTAssertNil(coordinator.progress[coordinator.loops.last!.id.uuidString]?.current)
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note,
+        XCTAssertNil(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.current)
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.note,
                        "After the project is idle and workspace checks pass.")
         await coordinator.advance(using: driver, threads: [])
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.step, "Reviewing")
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.current?.text, driver.prompts.last.map { $0 + reviewFormat })
-        XCTAssertTrue(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note.contains("Only if") == true)
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.step, "Reviewing")
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.current?.text, driver.prompts.last.map { $0 + reviewFormat })
+        XCTAssertTrue(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.note.contains("Only if") == true)
         driver.review(priorities: [.p1, .p2])
         await coordinator.advance(using: driver, threads: [])
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.step, "Preparing fixes")
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note,
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.step, "Preparing fixes")
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.note,
                        "After workspace checks pass.")
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Fix both findings and commit. Verify each finding first. Mark invalid findings as withdrawn; if all are invalid, make no commit." + fixFormat)
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.text, "Fix both findings and commit. Verify each finding first. Mark invalid findings as withdrawn; if all are invalid, make no commit." + fixFormat)
         await coordinator.advance(using: driver, threads: [])
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.current?.text, driver.prompts.last.map { $0 + fixFormat })
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.current?.text, driver.prompts.last.map { $0 + fixFormat })
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)
         try coordinator.apply(action(.pause, for: coordinator), projects: [project])
-        XCTAssertTrue(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note.contains("resume") == true)
+        XCTAssertTrue(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.note.contains("resume") == true)
         driver.finish(findings: 2, commit: "fixed")
         await coordinator.advance(using: driver, threads: [])
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.step, "Paused")
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.note,
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.step, "Paused")
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.note,
                        "After you resume and workspace checks pass.")
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)
         try coordinator.apply(action(.stop, for: coordinator), projects: [project])
-        XCTAssertNil(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview)
+        XCTAssertNil(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview)
     }
 
     func testProgressDoesNotQueuePastRoundLimitOrCleanReview() async throws {
@@ -78,22 +98,22 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
         await coordinator.advance(using: driver, threads: [])
         driver.review(priorities: [.p1])
         await coordinator.advance(using: driver, threads: [])
-        XCTAssertNotNil(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview)
+        XCTAssertNotNil(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview)
         await coordinator.advance(using: driver, threads: [])
-        XCTAssertNil(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.preview)
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.message,
+        XCTAssertNil(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview)
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.message,
                        "Final round in progress; no further review scheduled.")
         driver.finish(findings: 1, commit: "fixed")
         await coordinator.advance(using: driver, threads: [])
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.step, "Round limit reached")
-        XCTAssertEqual(coordinator.progress[coordinator.loops.last!.id.uuidString]?.upcoming.message,
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.step, "Round limit reached")
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.message,
                        "No further prompts scheduled.")
         let (clean, _, cleanDriver) = try make()
         await clean.advance(using: cleanDriver, threads: [])
         cleanDriver.review(priorities: [])
         await clean.advance(using: cleanDriver, threads: [])
-        XCTAssertEqual(clean.progress[clean.loops.last!.id.uuidString]?.step, "Complete")
-        XCTAssertNil(clean.progress[clean.loops.last!.id.uuidString]?.upcoming.preview)
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: clean.loops.last)?.step, "Complete")
+        XCTAssertNil(ReviewLoopPresentation.progress(for: clean.loops.last)?.upcoming.preview)
     }
 
     func testUpcomingPromptEncodesOneStateForRenderer() throws {

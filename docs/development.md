@@ -218,7 +218,8 @@ The `restartForSignIn` action uses `prepareForSignIn` to prepare a signed-out
 state for either a new account or reauthentication. Accounts are saved separately
 through `saveCurrentAccount`.
 `codex-ui-contracts.js` owns sidebar project-row selectors, metadata access, and
-observed attributes; project highlights and to-do monitoring consume that contract.
+observed attributes. The dashboard lifecycle binds one sidebar observer and routes
+mutations to project highlights, Git indicators, recency sorting, and thread refresh.
 Its `sidebarThreads` contract owns thread selectors, local ID decoding, title lookup,
 and mutation detection for lifecycle repair, to-do actions, and usage-limit indicators.
 `review-loop-setup-view.js` owns setup markup, rendering, and settings extraction;
@@ -281,6 +282,10 @@ preserving unfinished fixes. Final review and commit checks still run before the
 round can complete.
 
 ## Storage migrations
+
+Saved-account registry version 7 drops the active-account ID from shared metadata.
+The migration preserves saved accounts and still reconciles identifiers in older
+formats. Each window derives its active account from its own credential file.
 
 `PromptLibraryMigration` upgrades native version 3 presets from `light` to `low`
 when loading or importing a native document. Native migration creates a backup

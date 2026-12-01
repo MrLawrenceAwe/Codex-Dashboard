@@ -3,8 +3,27 @@ import XCTest
 
 @MainActor
 final class ReviewExtensionReloadTests: ReviewLoopTestCase {
+    func testReloadReportBlocksLoopsWithoutReloadEnabled() async throws {
+        for (type, live, reload) in [(ReviewType.bugs, false, true), (.bugs, true, false), (.organisation, true, true)] {
+            let coordinator = ReviewLoopCoordinator(store: ReviewTestStore())
+            var action = startAction(id: "start", kind: .start, projectID: project.id,
+                                     promptContext: .general, maxRounds: 2, loopID: nil)
+            action.reviewType = type
+            action.liveTesting = live
+            action.reloadExtensionBeforeTesting = reload
+            try coordinator.apply(action, projects: [project])
+            let driver = ReviewTestDriver()
+            await coordinator.advance(using: driver, threads: [])
+            driver.requestExtensionReload()
+            await coordinator.advance(using: driver, threads: [])
+            XCTAssertEqual(coordinator.loops[0].phase, .blocked)
+            XCTAssertTrue(coordinator.loops[0].message.contains("Extension reload is disabled"))
+            XCTAssertEqual(driver.prompts.count, 1)
+        }
+    }
+
     func testReviewWaitsAndContinuesInSameChatOnlyAfterConfirmation() async throws {
-        let (coordinator, store, driver) = try make()
+        let (coordinator, store, driver) = try make(reloadExtension: true)
         await coordinator.advance(using: driver, threads: [])
         driver.requestExtensionReload()
         await coordinator.advance(using: driver, threads: [])
@@ -36,7 +55,7 @@ final class ReviewExtensionReloadTests: ReviewLoopTestCase {
     }
 
     func testFixContinuationPreservesDirtyWorkAndSupportsRepeatedReloads() async throws {
-        let (coordinator, _, driver) = try make(limit: 1)
+        let (coordinator, _, driver) = try make(limit: 1, reloadExtension: true)
         await coordinator.advance(using: driver, threads: [])
         driver.review(priorities: [.p1])
         await coordinator.advance(using: driver, threads: [])
@@ -67,7 +86,7 @@ final class ReviewExtensionReloadTests: ReviewLoopTestCase {
     }
 
     func testChangedCheckoutPreventsReviewContinuation() async throws {
-        let (coordinator, _, driver) = try make()
+        let (coordinator, _, driver) = try make(reloadExtension: true)
         await coordinator.advance(using: driver, threads: [])
         driver.requestExtensionReload()
         await coordinator.advance(using: driver, threads: [])
@@ -81,7 +100,7 @@ final class ReviewExtensionReloadTests: ReviewLoopTestCase {
     func testReloadHandlingRejectsChangedWorkspaceRootForReviewAndFix() async throws {
         for fixing in [false, true] {
             for changeWhileWaiting in [false, true] {
-                let (coordinator, _, driver) = try make()
+                let (coordinator, _, driver) = try make(reloadExtension: true)
                 await coordinator.advance(using: driver, threads: [])
                 if fixing {
                     driver.review(priorities: [.p1])
@@ -106,7 +125,7 @@ final class ReviewExtensionReloadTests: ReviewLoopTestCase {
     }
 
     func testStopWhileAwaitingReloadReleasesLoopWithoutContinuing() async throws {
-        let (coordinator, _, driver) = try make()
+        let (coordinator, _, driver) = try make(reloadExtension: true)
         await coordinator.advance(using: driver, threads: [])
         driver.requestExtensionReload()
         await coordinator.advance(using: driver, threads: [])
