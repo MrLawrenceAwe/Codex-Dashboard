@@ -11,6 +11,7 @@ final class ReviewLoopBridge {
     private var stopTasks: [UUID: Task<Void, Never>] = [:]
     private var models: [ReviewModel] = []
     private var projects: [ReviewProject] = []
+    private var pushableProjectIDs: Set<String> = []
     private var lastChoicesRefresh: Date?
     private var lastAdvance: Date?
     private var acknowledgedActionID: String?
@@ -65,7 +66,14 @@ final class ReviewLoopBridge {
             do {
                 let latestProjects = try await driver.projects()
                 let latestModels = try await driver.models()
+                var latestPushableIDs: Set<String> = []
+                for project in latestProjects where project.workspaceKindHint == .git {
+                    if await ReviewGitPublisher.hasPushDestination(at: project.path) {
+                        latestPushableIDs.insert(project.id)
+                    }
+                }
                 projects = latestProjects
+                pushableProjectIDs = latestPushableIDs
                 models = latestModels
                 lastChoicesRefresh = .now
                 actionError = nil
@@ -92,6 +100,7 @@ final class ReviewLoopBridge {
                             try openFile(for: action)
                         } else {
                             try validateSelections(in: action)
+                            try await validatePush(in: action)
                             try coordinator.apply(action, projects: projects)
                             if action.kind == .stop, let id = action.loopID {
                                 scheduleStop(for: id, using: driver)
@@ -155,12 +164,22 @@ final class ReviewLoopBridge {
         }
     }
 
+    private func validatePush(in action: ReviewLoopAction) async throws {
+        guard [.start, .queue].contains(action.kind), action.pushToRemote == true,
+              let project = projects.first(where: { $0.id == action.projectID }) else { return }
+        guard project.workspaceKindHint == .git, await ReviewGitPublisher.hasPushDestination(at: project.path) else {
+            pushableProjectIDs.remove(project.id)
+            throw ReviewLoopError("This project needs a Git push destination. Configure a branch upstream, origin, or a single remote, or start with local commits.")
+        }
+    }
+
     private func deliver(to target: DevToolsTarget) async throws {
         let loops = coordinator.loops.map(ReviewLoopDisplaySnapshot.init(loop:))
         let progress = Dictionary(uniqueKeysWithValues: loops.compactMap { display in
             ReviewLoopPresentation.progress(for: display.loop).map { (display.loop.id.uuidString, $0) }
         })
-        let snapshot = ReviewPageSnapshot(projects: coordinator.projectChoices(for: projects), models: models,
+        let snapshot = ReviewPageSnapshot(projects: coordinator.projectChoices(for: projects, pushableProjectIDs: pushableProjectIDs),
+                                         models: models,
                                          reviewTypes: ReviewType.allCases.map(ReviewTypeOption.init),
                                          loops: loops,
                                          progress: progress,

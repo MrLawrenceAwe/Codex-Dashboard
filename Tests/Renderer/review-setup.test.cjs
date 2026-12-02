@@ -51,7 +51,7 @@ function setup() {
     Option: function (textContent, value) { Object.assign(this, { textContent, value }); },
   });
   const snapshot = {
-    projects: [{ id: 'alias', name: 'Alias', requiresQueue: true, workspaceKind: 'git' }],
+    projects: [{ id: 'alias', name: 'Alias', requiresQueue: true, workspaceKind: 'git', canPush: true }],
     models: [{ modelID: 'available', displayName: 'Available', supportedReasoningEfforts: ['high'] }],
     reviewTypes: [{ id: 'bugs', usesPriorities: true, supportsLiveTesting: true, supportsProjectContext: true }],
   };
@@ -93,27 +93,41 @@ test('model removal and repeated snapshots keep reasoning controls disabled', ()
   assert.equal(effort.disabled, false);
 });
 
-test('folder and pending restrictions survive model changes and acknowledgement', () => {
+test('push availability follows the selected project and clears local-only selections', () => {
   const { view, get, snapshot } = setup();
+  snapshot.projects.push(
+    { id: 'local', name: 'Local repository', workspaceKind: 'git', canPush: false },
+    { id: 'folder', name: 'Folder', workspaceKind: 'folder', canPush: false },
+  );
   view.render(snapshot, null);
-  get('[data-review-push]').value = 'true';
-  snapshot.projects[0].workspaceKind = 'folder';
-  view.render(snapshot, null);
+  const project = get('[data-review-project]');
+  const push = get('[data-review-push]');
+  push.value = 'true';
+  assert.equal(view.readSettings().pushToRemote, true);
+  project.value = 'local';
+  view.renderReviewSettings();
   assert.equal(get('.review-remote-push').hidden, true);
-  assert.equal(get('[data-review-push]').value, 'false');
+  assert.equal(get('.review-push-help').hidden, true);
+  assert.equal(get('[data-review-workspace-help]').textContent, 'Fixes are committed locally.');
+  assert.equal(push.value, 'false');
   assert.equal(view.readSettings().pushToRemote, false);
   get('[data-review-model]').value = 'available';
   view.updateReasoningOptions('review');
-  assert.equal(get('[data-review-push]').disabled, true);
+  assert.equal(push.disabled, true);
   view.render(snapshot, { kind: 'queue' });
   assert.equal(get('[data-review-effort]').disabled, true);
   view.render(snapshot, null);
   assert.equal(get('[data-review-effort]').disabled, false);
-  assert.equal(get('[data-review-push]').disabled, true);
-  snapshot.projects[0].workspaceKind = 'git';
-  view.render(snapshot, null);
+  assert.equal(push.disabled, true);
+  project.value = 'folder';
+  view.renderReviewSettings();
+  assert.equal(get('.review-remote-push').hidden, true);
+  assert.equal(push.disabled, true);
+  project.value = 'alias';
+  view.renderReviewSettings();
   assert.equal(get('.review-remote-push').hidden, false);
-  assert.equal(get('[data-review-push]').disabled, false);
+  assert.equal(push.disabled, false);
+  assert.equal(push.value, 'false');
   snapshot.projects = [];
   view.render(snapshot, null);
   assert.equal(get('[data-review-start]').disabled, true);

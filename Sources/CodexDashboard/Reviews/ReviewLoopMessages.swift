@@ -98,11 +98,13 @@ struct ReviewProjectChoice: Encodable, Sendable {
     let name: String
     let workspaceKind: ReviewWorkspaceKind
     let requiresQueue: Bool
+    let canPush: Bool
 
-    init(_ project: ReviewProject, requiresQueue: Bool) {
+    init(_ project: ReviewProject, requiresQueue: Bool, canPush: Bool) {
         id = project.id
         name = project.name
         workspaceKind = project.workspaceKindHint
         self.requiresQueue = requiresQueue
+        self.canPush = canPush
     }
 }

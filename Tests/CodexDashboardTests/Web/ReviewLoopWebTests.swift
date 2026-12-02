@@ -112,8 +112,8 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
         let result = try await webView.evaluateAsyncJavaScript("""
         (() => {
           const api = window.__codexDashboard;
-          const git = {id:'git',name:'Code',path:'/tmp/code',workspaceKind:'git'};
-          const folder = {id:'folder',name:'Documents',path:'/tmp/docs',workspaceKind:'folder'};
+          const git = {id:'git',name:'Code',path:'/tmp/code',workspaceKind:'git',canPush:true};
+          const folder = {id:'folder',name:'Documents',path:'/tmp/docs',workspaceKind:'folder',canPush:false};
           api.applyReviewPageSnapshot({reviewTypes: \(Self.reviewTypesJSON), models: \(Self.modelsJSON),projects:[git,folder],loops:[]});
           api.openReviews();
           const project = document.querySelector('[data-review-project]');
@@ -315,7 +315,7 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
         (() => {
           const api = window.__codexDashboard;
           api.applyReviewPageSnapshot({reviewTypes: \(Self.reviewTypesJSON), models: \(Self.modelsJSON),
-            projects:[{id:'p',name:'Example',path:'/tmp/example'}],loops:[],error:null});
+            projects:[{id:'p',name:'Example',workspaceKind:'git',canPush:true}],loops:[],error:null});
           api.openReviews();
           const select = document.querySelector('[data-review-push]');
           const defaultValue = select.value;

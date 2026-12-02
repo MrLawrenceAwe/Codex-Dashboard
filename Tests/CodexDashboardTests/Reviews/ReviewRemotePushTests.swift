@@ -56,6 +56,24 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertEqual(statuses[checkout], .clean)
     }
 
+    func testSetupDetectsConfiguredPushDestinations() async throws {
+        let (checkout, remote) = try await fixture()
+        let cases: [([String], Bool)] = [
+            (["remote", "add", "backup", remote], true),
+            (["remote", "rename", "origin", "team"], false),
+            (["remote", "remove", "backup"], true),
+            (["remote", "add", "backup", remote], false),
+            (["push", "--set-upstream", "team", "main"], true),
+            (["remote", "remove", "backup"], true),
+            (["remote", "remove", "team"], false),
+        ]
+        for (command, expected) in cases {
+            _ = try await git(command, at: checkout)
+            let canPush = await ReviewGitPublisher.hasPushDestination(at: checkout)
+            XCTAssertEqual(canPush, expected, command.joined(separator: " "))
+        }
+    }
+
     func testPublicationChecksStopAgainAfterFetching() async throws {
         let (checkout, remote) = try await fixture()
         _ = try await git(["push", "-u", "origin", "main"], at: checkout)

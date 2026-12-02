@@ -47,8 +47,8 @@ const reviewLoopSetupView = (() => {
         <label class="review-extension">Reload browser extension<select data-review-extension aria-describedby="review-extension-help"><option value="false" selected>No</option><option value="true">Yes</option></select></label>
         <p id="review-extension-help" class="review-field-help review-extension-help">Reload before live testing and after fixes that need live verification. If a reload fails, the loop waits for you to reload it.</p>
         <label class="review-mute-test-playback"><input type="checkbox" data-review-mute-test-playback> Mute test playback</label>
-        <label class="review-remote-push">Remote push<select data-review-push aria-label="Push review fixes to remote"><option value="false" selected>Keep commits local</option><option value="true">Push after each fix round</option></select></label>
-        <p class="review-field-help review-push-help">Requires an upstream, origin, or sole remote. Dashboard checks for remote changes and verifies the fixes again if it needs to merge. If push fails, resolve the issue and select Resume.</p>
+        <label class="review-remote-push" hidden>Remote push<select data-review-push aria-label="Push review fixes to remote"><option value="false" selected>Keep commits local</option><option value="true">Push after each fix round</option></select></label>
+        <p class="review-field-help review-push-help" hidden>Dashboard checks for remote changes and verifies the fixes again if it needs to merge. If push fails, resolve the issue and select Resume.</p>
         </fieldset>
         </details>
         <div data-review-error role="alert" hidden></div>
@@ -81,7 +81,7 @@ const reviewLoopSetupView = (() => {
       preserveUICopy: reviewType?.supportsPreservingUICopy === true && root.querySelector('[data-review-preserve-ui-copy]').checked,
       reloadExtensionBeforeTesting: liveTesting && value('[data-review-extension]') === 'true',
       muteTestPlayback: liveTesting && root.querySelector('[data-review-mute-test-playback]').checked,
-      pushToRemote: project?.workspaceKind !== 'folder' && value('[data-review-push]') === 'true',
+      pushToRemote: project?.canPush === true && value('[data-review-push]') === 'true',
       speed: value('[data-review-speed]'),
       promptContext: { kind: reviewType?.supportsProjectContext ? value('[data-review-prompt-context]') || 'general' : 'general' },
       priorityLimit: reviewType?.usesPriorities ? value('[data-review-priority]') : null,
@@ -99,13 +99,14 @@ const reviewLoopSetupView = (() => {
       ? (pending.kind === 'queue' ? 'Queueing…' : 'Starting…')
       : queued ? 'Queue review &amp; fix <span aria-hidden="true">→</span>' : 'Start review &amp; fix <span aria-hidden="true">→</span>';
     const folder = project?.workspaceKind === 'folder';
+    const canPush = project?.canPush === true;
     const push = root.querySelector('[data-review-push]');
-    if (folder) push.value = 'false';
-    root.querySelector('.review-remote-push').hidden = folder;
+    if (!canPush) push.value = 'false';
+    root.querySelector('.review-remote-push').hidden = !canPush;
     root.querySelector('[data-review-workspace-help]').textContent = folder
       ? 'Fixes are saved and verified in this folder.'
-      : 'Fixes are committed locally. Remote push is optional.';
-    root.querySelector('.review-push-help').hidden = folder;
+      : canPush ? 'Fixes are committed locally. Remote push is optional.' : project ? 'Fixes are committed locally.' : '';
+    root.querySelector('.review-push-help').hidden = !canPush;
     const reviewTypeID = root.querySelector('[data-review-type]').value;
     const reviewType = reviewTypes.find(type => type.id === reviewTypeID);
     root.querySelector('[data-review-type-help]').textContent = reviewType?.scopeDescription || '';

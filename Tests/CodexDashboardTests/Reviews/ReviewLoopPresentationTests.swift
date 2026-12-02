@@ -8,7 +8,7 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let project = ReviewProject(id: "folder", name: "Ordinary folder", path: folder.path)
-        let choice = ReviewProjectChoice(project, requiresQueue: true)
+        let choice = ReviewProjectChoice(project, requiresQueue: true, canPush: false)
         var loop = ReviewLoop(id: UUID(), startActionID: "queue", project: project,
                               promptContext: .general, maxRounds: 5, phase: .queued)
         let display = ReviewLoopDisplaySnapshot(loop: loop)

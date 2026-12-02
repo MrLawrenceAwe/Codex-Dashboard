@@ -82,7 +82,7 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         let alias = ReviewProject(id: "alias", name: "Alias", path: "/tmp/example/../example")
         try enqueue(coordinator, id: "alias-loop", project: alias)
         let other = ReviewProject(id: "other", name: "Other", path: "/tmp/other")
-        XCTAssertEqual(coordinator.projectChoices(for: [project, alias, other]).map(\.requiresQueue),
+        XCTAssertEqual(coordinator.projectChoices(for: [project, alias, other], pushableProjectIDs: []).map(\.requiresQueue),
                        [true, true, false])
         XCTAssertThrowsError(try coordinator.apply(
             startAction(id: "alias-start", kind: .start, projectID: alias.id,
@@ -97,9 +97,9 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
     func testProjectChoicesReleaseAliasesAfterTheLastLoopFinishes() async throws {
         let (coordinator, _, _) = try make()
         let alias = ReviewProject(id: "alias", name: "Alias", path: "/tmp/example/../example")
-        XCTAssertTrue(try XCTUnwrap(coordinator.projectChoices(for: [alias]).first).requiresQueue)
+        XCTAssertTrue(try XCTUnwrap(coordinator.projectChoices(for: [alias], pushableProjectIDs: []).first).requiresQueue)
         try cancel(coordinator, at: 0)
-        XCTAssertFalse(try XCTUnwrap(coordinator.projectChoices(for: [alias]).first).requiresQueue)
+        XCTAssertFalse(try XCTUnwrap(coordinator.projectChoices(for: [alias], pushableProjectIDs: []).first).requiresQueue)
     }
 
     func testCompletedPredecessorReleasesQueueAndLaunchStillChecksWorkspace() async throws {

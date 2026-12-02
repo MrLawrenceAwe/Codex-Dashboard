@@ -54,28 +54,8 @@ struct ReviewGitPublisher: ReviewGitPublishing {
               try await workspaceCheckpoint.isAncestor(commit, of: expectedWorkspace.revision, at: path) else {
             throw ReviewLoopError("The reported fix commit is not in the current checkout history. Inspect it before pushing.")
         }
-        let remotes = try await ReviewGitCommand.output(["remote"], at: path).split(separator: "\n").map(String.init)
         let branch = git.branch
-        let configuredRemote = try await configuration("branch.\(branch).remote", at: path)
-        let configuredMerge = try await configuration("branch.\(branch).merge", at: path)
-        let remote: String
-        let destination: String
-        let needsUpstream: Bool
-        if let configuredRemote, let configuredMerge {
-            remote = configuredRemote
-            destination = configuredMerge
-            needsUpstream = false
-        } else {
-            guard let selected = remotes.contains("origin") ? "origin" : remotes.count == 1 ? remotes.first : nil else {
-                throw ReviewLoopError("Push needs a remote: configure a branch upstream, origin, or a single remote, then resume the loop.")
-            }
-            remote = selected
-            destination = "refs/heads/" + branch
-            needsUpstream = true
-        }
-        guard remotes.contains(remote), destination.hasPrefix("refs/heads/") else {
-            throw ReviewLoopError("Push needs a configured remote branch upstream. Inspect the branch settings before resuming.")
-        }
+        let (remote, destination, needsUpstream) = try await Self.pushBranch(for: branch, at: path)
         // Push only the verified commit to one branch, regardless of push.default,
         // followTags, mirror, or force settings.
         do {
@@ -84,8 +64,8 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             let inspectLaterCommits = ReviewLoopError("The reported fix commit differs from the verified checkout. Review the later commits, push the verified HEAD if intended, then resume.")
             let verifiedTree = try await tree(of: verifiedCommit, at: path)
             let fixTree = commit == verifiedCommit ? verifiedTree : try await tree(of: commit, at: path)
-            let fetchURL = try await remoteURLs(["remote", "get-url", "--", remote], at: path).first
-            let pushURLs = try await remoteURLs(["remote", "get-url", "--push", "--all", "--", remote], at: path)
+            let fetchURL = try await Self.remoteURLs(["remote", "get-url", "--", remote], at: path).first
+            let pushURLs = try await Self.remoteURLs(["remote", "get-url", "--push", "--all", "--", remote], at: path)
             guard !pushURLs.isEmpty else { throw ReviewLoopError("The remote has no push destination.") }
             let options = try await remoteOptions(remote, at: path)
             var updates: [(target: RemoteTarget, revision: String, remoteCommit: String?)] = []
@@ -225,7 +205,34 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         try await ReviewGitCommand.output(["rev-parse", "\(revision)^{tree}"], at: path)
     }
 
-    private func remoteURLs(_ arguments: [String], at path: String) async throws -> [String] {
+    static func hasPushDestination(at path: String) async -> Bool {
+        let branchPrefix = "refs/heads/"
+        guard let ref = try? await ReviewGitCommand.output(["symbolic-ref", "--quiet", "HEAD"], at: path),
+              ref.hasPrefix(branchPrefix),
+              let target = try? await pushBranch(for: String(ref.dropFirst(branchPrefix.count)), at: path),
+              let urls = try? await remoteURLs(["remote", "get-url", "--push", "--all", "--", target.remote], at: path)
+        else { return false }
+        return !urls.isEmpty
+    }
+
+    private static func pushBranch(for branch: String, at path: String) async throws
+        -> (remote: String, destination: String, needsUpstream: Bool) {
+        let remotes = try await ReviewGitCommand.output(["remote"], at: path).split(separator: "\n").map(String.init)
+        let configuredRemote = try await configuration("branch.\(branch).remote", at: path)
+        let configuredMerge = try await configuration("branch.\(branch).merge", at: path)
+        if let remote = configuredRemote, let destination = configuredMerge {
+            guard remotes.contains(remote), destination.hasPrefix("refs/heads/") else {
+                throw ReviewLoopError("Push needs a configured remote branch upstream. Inspect the branch settings before resuming.")
+            }
+            return (remote, destination, false)
+        }
+        guard let remote = remotes.contains("origin") ? "origin" : remotes.count == 1 ? remotes.first : nil else {
+            throw ReviewLoopError("Push needs a remote: configure a branch upstream, origin, or a single remote, then resume the loop.")
+        }
+        return (remote, "refs/heads/" + branch, true)
+    }
+
+    private static func remoteURLs(_ arguments: [String], at path: String) async throws -> [String] {
         let result = try await ReviewGitCommand.run(arguments, at: path)
         guard result.terminationStatus == 0 else {
             throw ReviewLoopError("Could not resolve the configured Git remote.")
@@ -323,7 +330,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
             isolation: #isolation)
     }
 
-    private func configuration(_ key: String, at path: String) async throws -> String? {
+    private static func configuration(_ key: String, at path: String) async throws -> String? {
         let result = try await ReviewGitCommand.run(["config", "--get", key], at: path)
         if result.terminationStatus == 1 { return nil }
         guard result.terminationStatus == 0 else { throw ReviewLoopError("Could not read the branch push configuration.") }

@@ -736,11 +736,11 @@ final class ReviewLoopCoordinator {
         return loop
     }
 
-    func projectChoices(for projects: [ReviewProject]) -> [ReviewProjectChoice] {
+    func projectChoices(for projects: [ReviewProject], pushableProjectIDs: Set<String>) -> [ReviewProjectChoice] {
         projects.map { project in
             ReviewProjectChoice(project, requiresQueue: loops.contains {
                 !$0.phase.isFinished && $0.project.matches(project)
-            })
+            }, canPush: pushableProjectIDs.contains(project.id))
         }
     }
 
