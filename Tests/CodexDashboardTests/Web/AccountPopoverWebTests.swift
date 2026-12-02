@@ -5,8 +5,8 @@ import XCTest
 
 @MainActor
 final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
-    func testAccountWindowOffersOtherWindowsWithoutReplacingItsSignIn() async throws {
-        for (mode, actionName) in [("separate", "openSeparateAccountWindow"), ("sharedChat", "openSharedChatWindow")] {
+    func testSecondaryAccountWindowOffersSharedWindowForOtherAccount() async throws {
+        for mode in ["separate", "sharedChat"] {
             let webView = try await DashboardWebTestHarness.mountedWebView(html: """
             <!doctype html><html><body><main>Conversation</main>
               <div role="menu"><button>Settings</button><button>Log out</button></div>
@@ -22,7 +22,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
               const panel = document.getElementById('codex-accounts-panel');
               const hasSwitch = !!panel.querySelector('[data-account-action="switchAccount"]');
               const hasAdd = !!panel.querySelector('[data-account-global="restartForSignIn"]');
-              const buttons = panel.querySelectorAll('[data-account-action="\(actionName)"]');
+              const buttons = panel.querySelectorAll('[data-account-action="openSharedChatWindow"]');
               buttons[0].click();
               const action = JSON.parse(window.__codexDashboard.readQueuedAccountPopoverAction());
               return [hasSwitch, hasAdd, buttons.length, action.kind, action.accountID];
@@ -32,7 +32,7 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
             XCTAssertEqual(values[0] as? Bool, false)
             XCTAssertEqual(values[1] as? Bool, false)
             XCTAssertEqual(values[2] as? Int, 1)
-            XCTAssertEqual(values[3] as? String, actionName)
+            XCTAssertEqual(values[3] as? String, "openSharedChatWindow")
             XCTAssertEqual(values[4] as? String, "other")
         }
     }
@@ -53,23 +53,28 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
           document.querySelector('[data-codex-accounts-trigger]').click();
           const panel = document.getElementById('codex-accounts-panel');
           const buttons = panel.querySelectorAll('[data-account-action="switchAccount"]');
+          const windowButtons = Array.from(panel.querySelectorAll('[data-account-action="openSharedChatWindow"]'));
+          const windowAccountIDs = windowButtons.map(button => button.closest('[data-account-id]').dataset.accountId);
+          const windowLabels = windowButtons.map(button => button.textContent);
+          const hasSeparateWindow = !!panel.querySelector('[data-account-action="openSeparateAccountWindow"]');
           buttons[0].click();
           const action = JSON.parse(window.__codexDashboard.readQueuedAccountPopoverAction());
           return [buttons.length,
             !!panel.querySelector('[data-account-global="restartForSignIn"], [data-account-action="restartForSignIn"]'),
-            panel.querySelectorAll('[data-account-action="openSeparateAccountWindow"]').length,
-            action.kind, action.accountID];
+            windowAccountIDs, windowLabels, hasSeparateWindow, action.kind, action.accountID];
         })()
         """) as? [Any]
         let values = try XCTUnwrap(result)
         XCTAssertEqual(values[0] as? Int, 1)
         XCTAssertEqual(values[1] as? Bool, true)
-        XCTAssertEqual(values[2] as? Int, 2)
-        XCTAssertEqual(values[3] as? String, "switchAccount")
-        XCTAssertEqual(values[4] as? String, "other")
+        XCTAssertEqual(values[2] as? [String], ["other"])
+        XCTAssertEqual(values[3] as? [String], ["Open in new window"])
+        XCTAssertEqual(values[4] as? Bool, false)
+        XCTAssertEqual(values[5] as? String, "switchAccount")
+        XCTAssertEqual(values[6] as? String, "other")
     }
 
-    func testSeparateWindowButtonQueuesSelectedAccountWithoutSwitching() async throws {
+    func testNewWindowButtonQueuesSharedWindowWithoutSwitching() async throws {
         let webView = try await DashboardWebTestHarness.mountedWebView(html: """
         <!doctype html><html><body><main>Conversation</main>
           <div role="menu"><button>Settings</button><button>Log out</button></div>
@@ -83,14 +88,14 @@ final class AccountPopoverWebTests: SerializedDashboardWebTestCase {
             isRefreshing: false, requiresSignIn: false,
           }], activeAccountID: null, statusMessage: null, isBusy: false});
           document.querySelector('[data-codex-accounts-trigger]').click();
-          document.querySelector('[data-account-action="openSeparateAccountWindow"]').click();
+          document.querySelector('[data-account-action="openSharedChatWindow"]').click();
           const action = JSON.parse(window.__codexDashboard.readQueuedAccountPopoverAction());
           return [action.kind, action.accountID,
             document.querySelector('[data-account-action="switchAccount"]').disabled];
         })()
         """) as? [Any]
         let values = try XCTUnwrap(result)
-        XCTAssertEqual(values[0] as? String, "openSeparateAccountWindow")
+        XCTAssertEqual(values[0] as? String, "openSharedChatWindow")
         XCTAssertEqual(values[1] as? String, "11111111-1111-1111-1111-111111111111")
         XCTAssertEqual(values[2] as? Bool, true)
     }

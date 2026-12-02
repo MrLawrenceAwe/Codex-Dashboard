@@ -35,10 +35,6 @@ extension AppCoordinator {
             guard let accountID = action.accountID else { return .unavailable }
             await openSharedChatWindow(accountID)
             presentationAlreadyUpdated = false
-        case .openSeparateAccountWindow:
-            guard let accountID = action.accountID else { return .unavailable }
-            await openSeparateAccountWindow(accountID)
-            presentationAlreadyUpdated = false
         case .switchAccount:
             guard let accountID = action.accountID else { return .unavailable }
             await switchAccount(to: accountID)
@@ -105,14 +101,8 @@ extension AppCoordinator {
     }
 
     func switchAccount(to accountID: UUID) async {
-        switch accounts.windowMode {
-        case .main:
-            await performAccountTransition { try await self.accounts.activate(accountID) }
-        case .separate:
-            await openSeparateAccountWindow(accountID)
-        case .sharedChat:
-            await openSharedChatWindow(accountID)
-        }
+        guard accounts.windowMode == .main else { return }
+        await performAccountTransition { try await self.accounts.activate(accountID) }
     }
 
     func prepareForSignIn() async {

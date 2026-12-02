@@ -298,7 +298,7 @@ Codex updates.
 
 Normal ChatGPT and separate account windows use native app-server launches.
 Their coordinators read their own profile databases. The **Shared Chat Windows**
-menu and **Open shared chat window** account action launch isolated managed
+menu and **Open in new window** account action launch isolated managed
 profiles through `ManagedChatController`. Dashboard uses per-process routing for
 these windows, and their coordinators read the managed history database.
 `ManagedProjectSidebarMirror` reads live order and pins from the shared backend

@@ -73,11 +73,8 @@ const accountPopover = (() => {
     const initial = domUtils.escapeHTML(account.name.trim().slice(0, 1).toUpperCase() || '?');
     const usage = account.usageRows.map(usageMarkup).join('');
     const isMainWindow = snapshot.windowMode === 'main';
-    const isSharedChatWindow = snapshot.windowMode === 'sharedChat';
     const canSwitch = !account.isActive && isMainWindow;
-    const canOpenSeparateWindow = !isSharedChatWindow
-      && (isMainWindow ? !account.requiresSignIn : !account.isActive);
-    const canOpenSharedChatWindow = isSharedChatWindow ? !account.isActive : !account.requiresSignIn;
+    const canOpenWindow = !account.isActive && !account.requiresSignIn;
     return `<section class="codex-accounts-card" data-account-id="${account.id}">
       <div class="codex-accounts-heading">
         <span class="codex-accounts-avatar">${initial}</span>
@@ -89,8 +86,7 @@ const accountPopover = (() => {
       ${account.requiresSignIn && canSwitch ? '<div class="codex-accounts-usage-note">Codex will restart signed out. Sign in to this account, then choose Save current account.</div>' : ''}
       <div class="codex-accounts-actions">
         ${canSwitch ? `<button class="is-primary" data-account-action="${account.requiresSignIn ? 'restartForSignIn' : 'switchAccount'}"${disabled}>${account.requiresSignIn ? 'Restart to sign in…' : 'Switch'}</button>` : ''}
-        ${canOpenSeparateWindow ? `<button data-account-action="openSeparateAccountWindow"${disabled}>Open separate window</button>` : ''}
-        ${canOpenSharedChatWindow ? `<button data-account-action="openSharedChatWindow"${disabled}>Open shared chat window</button>` : ''}
+        ${canOpenWindow ? `<button data-account-action="openSharedChatWindow"${disabled}>Open in new window</button>` : ''}
         <button data-account-action="refreshUsage"${disabled}>${account.isRefreshing ? 'Refreshing usage…' : 'Refresh usage'}</button>
         <button class="is-danger" data-account-action="removeSavedAccount"${disabled}>Remove saved account</button>
       </div>

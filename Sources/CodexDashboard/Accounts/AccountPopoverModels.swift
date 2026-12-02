@@ -43,7 +43,6 @@ struct AccountPopoverAction: Codable, Equatable, Sendable {
         case refreshUsage
         case refreshInactiveUsage
         case saveCurrentAccount
-        case openSeparateAccountWindow
         case openSharedChatWindow
         case switchAccount
         case restartForSignIn

@@ -106,11 +106,12 @@ the list. Do not commit, export, or manually copy `~/.codex/auth.json`.
 
 ### Shared chat windows
 
-Choose **Open shared chat window** on a saved account or **Shared Chat Windows →
-Open shared account windows** in the Dashboard menu bar. Each managed window
-uses its selected account. Managed windows share an isolated chat history and
-run one turn at a time. Opening a shared window for a newly saved account adds
-it to the running broker without interrupting other windows.
+Choose **Open in new window** on another saved account in Accounts, or use
+**Shared Chat Windows → Open shared account windows** in the Dashboard menu bar.
+Each window uses its selected account. These windows share one chat history,
+separate from the main Codex window, and run one turn at a time. Opening a shared
+window for a newly saved account adds it to the running broker without
+interrupting other windows.
 
 Use **Recover shared windows** to restart the managed connection and reopen its
 windows when it is safe to stop. If a turn must be interrupted, use **Stop
@@ -123,8 +124,8 @@ chats and credentials stay in their original locations.
 
 ### Separate account windows
 
-Choose **Open separate window** on a saved account, or use the menu-bar app's
-**Open Account Window → account name**. This opens an independent desktop instance
+Use the menu-bar app's **Open Account Window → account name** to access an
+independent account profile. This opens an independent desktop instance
 without restarting the main window. Selecting it again focuses that account's
 existing instance. Dashboard brings the specific account renderer to the front
 and switches it into Codex mode. It verifies that the window is visible and
@@ -159,8 +160,8 @@ Git controls, prompts, to-dos, review loops, account controls, and usage trackin
 operate against that window’s own state. Prompts are seeded from the main library
 once, then saved independently; to-dos and review loops also remain independent.
 Saved-account registrations are shared, while the active account comes from each
-window's sign-in. Open another account from its **Open separate window** button;
-account switching in a secondary window opens or focuses that account's window.
+window's sign-in. **Open in new window** in Accounts opens the other account in
+the shared chat workspace.
 Add saved accounts in the main window, and renew a secondary window's sign-in
 through Codex's own account menu. Background allowance notifications remain managed
 by the main Dashboard.
