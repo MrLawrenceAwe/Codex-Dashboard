@@ -32,9 +32,11 @@ extension AppCoordinator {
             updatePublished(\.connectionError, to: Self.incompatibleContractMessage)
             return
         }
-        if dashboardRuntime.maintainsDashboard, !targets.isEmpty {
+        if dashboardRuntime.maintainsDashboard, let target = targets.first {
             do {
                 try await publishSnapshot(to: targets, using: dashboardRuntime)
+                guard !Task.isCancelled, !isPerformingAction, dashboardRuntime.maintainsDashboard else { return }
+                await retryModelSettingsWarning(using: dashboardRuntime, in: target)
                 guard !Task.isCancelled, !isPerformingAction, dashboardRuntime.maintainsDashboard else { return }
                 await recordSuccessfulDashboardMount()
             } catch {

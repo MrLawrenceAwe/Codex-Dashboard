@@ -2,6 +2,8 @@ import Foundation
 
 @MainActor
 struct RendererCompatibilityChecker {
+    static let modelSettingsID = "model-picker"
+
     private let devTools: any DevToolsServing
     private let contractSource: String
 
@@ -99,8 +101,14 @@ struct RendererCompatibilityChecker {
             failureDetail: "The compatible profile-menu entry point was not found.",
             in: target
         ))
-        checks.append(await inspect(
-            id: "model-picker",
+        checks.append(await checkModelSettings(in: target))
+        checks += await GitControlsBridge(devTools: devTools).synchronize(in: targets)
+        return checks
+    }
+
+    func checkModelSettings(in target: DevToolsTarget) async -> CompatibilityCheck {
+        await inspect(
+            id: Self.modelSettingsID,
             title: "Model settings controls",
             expression: contractExpression(
                 "codexUIContracts.probeModelPickerControls()"
@@ -109,9 +117,7 @@ struct RendererCompatibilityChecker {
             compatibleDetail: "Codex exposes the model-picker and reasoning controls used by saved prompt presets.",
             failureDetail: "The model-picker or reasoning controls used by saved prompt presets were not found.",
             in: target
-        ))
-        checks += await GitControlsBridge(devTools: devTools).synchronize(in: targets)
-        return checks
+        )
     }
 
     private func contractExpression(_ expression: String) -> String {

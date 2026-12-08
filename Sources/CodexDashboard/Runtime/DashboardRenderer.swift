@@ -332,6 +332,10 @@ final class DashboardRenderer {
         await compatibilityChecker.check(hasThreads: lastSnapshot.map { !$0.threads.isEmpty } ?? true)
     }
 
+    func checkModelSettings(in target: DevToolsTarget) async -> CompatibilityCheck {
+        await compatibilityChecker.checkModelSettings(in: target)
+    }
+
     private func deliverThreads(
         _ threads: [RendererThread],
         to targets: [DevToolsTarget]

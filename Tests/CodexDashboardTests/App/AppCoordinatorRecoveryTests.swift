@@ -5,7 +5,51 @@ import XCTest
 @MainActor
 final class AppCoordinatorRecoveryTests: XCTestCase {
     private var warning: CompatibilityCheck {
-        CompatibilityCheck(id: "model-picker", title: "Model settings controls", status: .warning, detail: "Controls missing")
+        CompatibilityCheck(id: "composer-controls", title: "Composer controls", status: .warning, detail: "Controls missing")
+    }
+
+    private var modelSettingsWarning: CompatibilityCheck {
+        CompatibilityCheck(id: RendererCompatibilityChecker.modelSettingsID,
+                           title: "Model settings controls", status: .warning, detail: "Controls missing")
+    }
+
+    func testSuccessfulLiveModelSettingsCheckClearsWarningWhileCodexIsForeground() async {
+        let foregrounder = RecordingCodexForegrounder()
+        foregrounder.isCodexFrontmost = true
+        let runtime = StubDashboardRuntime(codexIsRunning: true, maintainsDashboard: true)
+        runtime.modelSettingsStatus = .compatible
+        let coordinator = makeAppCoordinator(codexForegrounder: foregrounder, runtimeFactory: { _ in runtime })
+        let renderer = CompatibilityCheck(id: "renderer", title: "Renderer", status: .compatible, detail: "Available")
+        coordinator.compatibilityReport = CompatibilityReport(checks: [renderer, modelSettingsWarning])
+
+        await coordinator.synchronizeDashboard()
+        await coordinator.synchronizeDashboard()
+
+        XCTAssertEqual(runtime.modelSettingsCheckCount, 1)
+        XCTAssertEqual(runtime.restartCallCount, 0)
+        XCTAssertEqual(coordinator.compatibilityReport?.checks.map(\.status), [.compatible, .compatible])
+        XCTAssertEqual(coordinator.compatibilityReport?.checks.first, renderer)
+    }
+
+    func testModelSettingsWarningStaysVisibleUntilLiveProbePassesWithoutRestartingCodex() async {
+        let runtime = StubDashboardRuntime(codexIsRunning: true, maintainsDashboard: true)
+        let coordinator = makeAppCoordinator(runtimeFactory: { _ in runtime })
+        coordinator.compatibilityReport = CompatibilityReport(checks: [modelSettingsWarning])
+
+        await coordinator.synchronizeDashboard()
+        await coordinator.synchronizeDashboard()
+
+        XCTAssertEqual(runtime.modelSettingsCheckCount, 1)
+        XCTAssertEqual(runtime.restartCallCount, 0)
+        XCTAssertEqual(coordinator.compatibilityReport?.checks, [modelSettingsWarning])
+
+        coordinator.nextModelSettingsRetry = .now
+        runtime.modelSettingsStatus = .compatible
+        await coordinator.synchronizeDashboard()
+
+        XCTAssertEqual(runtime.modelSettingsCheckCount, 2)
+        XCTAssertEqual(runtime.restartCallCount, 0)
+        XCTAssertEqual(coordinator.compatibilityReport?.checks.first?.status, .compatible)
     }
 
     func testMountedDashboardWithWarningTriggersBackgroundRestart() async {

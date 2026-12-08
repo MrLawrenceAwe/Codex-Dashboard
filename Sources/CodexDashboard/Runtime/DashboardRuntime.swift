@@ -33,6 +33,7 @@ protocol DashboardRuntime: AnyObject {
     func useStoredPromptLibraryOnNextSync()
     func flushPromptLibrary() async throws
     func rendererCompatibilityChecks() async -> [CompatibilityCheck]
+    func checkModelSettings(in target: DevToolsTarget) async -> CompatibilityCheck
 }
 
 extension DashboardRuntime {
@@ -143,5 +144,9 @@ final class CodexDashboardRuntime: DashboardRuntime {
 
     func rendererCompatibilityChecks() async -> [CompatibilityCheck] {
         await renderer.compatibilityChecks()
+    }
+
+    func checkModelSettings(in target: DevToolsTarget) async -> CompatibilityCheck {
+        await renderer.checkModelSettings(in: target)
     }
 }

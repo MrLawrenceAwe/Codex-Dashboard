@@ -425,6 +425,10 @@ a short settling period. Dashboard pages, dialogs, and chats without a Git check
 leave this check pending. The warning clears when the shortcuts return or you
 leave the eligible chat.
 
+Dashboard retries a **Model settings controls** warning during normal synchronization.
+A successful check clears the warning in Diagnostics and the menu bar. A model
+settings warning by itself does not trigger an automatic Codex restart.
+
 **Disable dashboard integration** waits for current synchronization and review operations
 to finish, then removes the injected controls. Remote publication can delay removal.
 A normal Codex restart also removes the controls. The signed Codex application bundle
@@ -433,14 +437,15 @@ is never modified.
 ### Automatic dashboard recovery
 
 While Codex is running in the background and no chats are running, Dashboard
-restarts Codex automatically if its integration is missing, a mount fails, or the
-menu-bar compatibility warning is showing.
+restarts Codex automatically if its integration is missing, a mount fails, or a
+compatibility issue eligible for automatic recovery is showing.
 Automatic restarts keep Codex in the background and pause while speech input is
 active. Each attempt checks chat activity again before restarting. If chat activity
 cannot be checked or a required compatibility check fails, Codex is left running.
 
 Recovery stops after three actual restarts for the same failure. A successful
-mount with no compatibility warnings resets the limit; **Restart & Enable** also starts a fresh attempt manually.
+mount resets the limit once the issues that can trigger recovery have cleared.
+**Restart & Enable** starts a fresh attempt manually.
 Recovery runs on the normal monitoring polls. **Disable dashboard integration**
 turns off automatic recovery until you enable integration again. Before restarting,
 Dashboard rechecks compatibility. If the renderer was missing or the mount failed,

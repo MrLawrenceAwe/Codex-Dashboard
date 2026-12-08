@@ -48,6 +48,7 @@ final class AppCoordinator: ObservableObject {
     let phoneUsageNotifier: any PhoneUsageNotifying
     let synchronizationCoalescer = SynchronizationCoalescer()
     var compatibilityCheckTask: Task<Void, Never>?
+    var nextModelSettingsRetry: ContinuousClock.Instant?
     private(set) var dashboardRuntime: (any DashboardRuntime)?
     var refreshGeneration = 0
     var automaticRestartAttempts = 0
@@ -257,7 +258,7 @@ final class AppCoordinator: ObservableObject {
         guard !Task.isCancelled else { return }
         if automatically {
             // Rechecking may clear a stale warning without restarting a healthy mount.
-            guard requiresRemount || dashboardHasCompatibilityWarning else {
+            guard requiresRemount || dashboardHasRestartableCompatibilityWarning else {
                 automaticRestartAttempts = 0
                 return
             }
