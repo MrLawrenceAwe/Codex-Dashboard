@@ -5,6 +5,40 @@ import XCTest
 
 @MainActor
 extension ChatOverviewWebTests {
+    func testUnreadRefreshKeepsFocusOnUnchangedChatInSameProject() async throws {
+        let webView = try await DashboardWebTestHarness.chatOverviewWebView()
+        let threads: [ThreadSummary] = [
+            .fixture(id: "other", recencyEpochMillis: 2, isUnread: true),
+            .fixture(id: "focused", isUnread: true),
+        ]
+        let payload = try DashboardWebTestHarness.snapshotPayload(for: threads)
+        let initiallyFocused = try await webView.evaluateJavaScript(
+            """
+            (() => {
+              const dashboard = window.__codexDashboard;
+              const threads = (\(payload)).threads;
+              dashboard.applyThreads(threads);
+              dashboard.openChatOverview();
+              document.querySelector('[data-filter="unread"]').click();
+              window.__focusedChat = document.querySelector('[data-open-thread="focused"]');
+              window.__focusedChat.focus();
+              const focused = document.activeElement === window.__focusedChat;
+              dashboard.applyThreads([{ ...threads[0], isUnread: false }, threads[1]]);
+              return focused;
+            })()
+            """
+        ) as? Bool
+        XCTAssertEqual(initiallyFocused, true)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "document.querySelector('[data-open-thread=\"other\"]') === null",
+            in: webView
+        )
+        let focusPreserved = try await webView.evaluateJavaScript(
+            "document.activeElement === window.__focusedChat && window.__focusedChat.isConnected"
+        ) as? Bool
+        XCTAssertEqual(focusPreserved, true)
+    }
+
     func testMarkAllAsReadAppearsOnlyOnUnreadFilter() async throws {
         let webView = try await DashboardWebTestHarness.chatOverviewWebView()
         let payload = try DashboardWebTestHarness.snapshotPayload(for: [

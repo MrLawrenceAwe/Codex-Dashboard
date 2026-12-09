@@ -22,6 +22,16 @@ struct RolloutRecordReader<Record> {
         cache = cache.filter { paths.contains($0.key) }
     }
 
+    mutating func establishBaseline(at path: String) {
+        let url = URL(fileURLWithPath: path)
+        guard let signature = try? FileSignature.read(at: url) else { return }
+        cache[path] = CacheEntry(
+            signature: signature,
+            endsWithNewline: fileEndsWithNewline(url, size: signature.size),
+            event: nil
+        )
+    }
+
     mutating func latestRecordedEvent(at path: String) -> Record? {
         let fileURL = URL(fileURLWithPath: path)
         guard let signature = try? FileSignature.read(at: fileURL) else { return nil }

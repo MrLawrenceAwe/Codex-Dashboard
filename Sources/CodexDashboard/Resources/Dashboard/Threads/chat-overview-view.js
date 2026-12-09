@@ -37,9 +37,21 @@ const chatOverviewView = (() => {
       return `section:${element.dataset.dashboardSection}`;
     }
     if (element.matches('[data-dashboard-section-heading]')) return 'section-heading';
+    if (element.matches('.dashboard-project-heading')) return 'project-heading';
+    if (element.matches('.dashboard-project-list')) return 'project-list';
     if (element.matches('[data-dashboard-hidden-indicators]')) return 'hidden-indicators';
     if (element.matches('[data-dashboard-empty]')) return 'empty';
     return '';
+  }
+
+  function patchContainer(current, next) {
+    for (const { name } of [...current.attributes]) {
+      if (!next.hasAttribute(name)) current.removeAttribute(name);
+    }
+    for (const { name, value } of next.attributes) {
+      if (current.getAttribute(name) !== value) current.setAttribute(name, value);
+    }
+    updateMarkup(current, next.innerHTML);
   }
 
   function updateMarkup(element, markup) {
@@ -55,15 +67,18 @@ const chatOverviewView = (() => {
     if (!canPatch) {
       element.replaceChildren(template.content);
     } else {
+      const focused = document.activeElement;
       const children = nextChildren.map((nextChild) => {
         const key = childKey(nextChild);
         const currentChild = currentByKey.get(key);
-        let child = currentChild?.outerHTML === nextChild.outerHTML ? currentChild : nextChild;
-        if (currentChild && child === nextChild && key.startsWith('section:')) {
-          updateMarkup(currentChild, nextChild.innerHTML);
-          child = currentChild;
+        if (currentChild?.outerHTML === nextChild.outerHTML) return currentChild;
+        if (currentChild && nextChild.matches(
+          '[data-dashboard-section], [data-dashboard-project-group], .dashboard-project-list',
+        )) {
+          patchContainer(currentChild, nextChild);
+          return currentChild;
         }
-        return child;
+        return nextChild;
       });
       const retained = new Set(children);
       currentChildren.forEach((child) => {
@@ -76,6 +91,9 @@ const chatOverviewView = (() => {
           element.insertBefore(child, element.children[index] || null);
         }
       });
+      if (focused !== document.activeElement && element.contains(focused)) {
+        focused.focus({ preventScroll: true });
+      }
     }
     renderedMarkup.set(element, markup);
   }

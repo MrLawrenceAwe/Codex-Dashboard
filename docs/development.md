@@ -189,9 +189,10 @@ including tool working directories and absolute patch paths recorded in chats
 outside a Git checkout. Linked worktrees retain separate checkpoints. A changed
 fingerprint latches the block across aborts and usage limits until a new normal
 completion and no active response in the worktree. Git staging and commits preserve
-the content fingerprint. Checks share one worktree read per catalog refresh and
-stop comparing after a block until a new completion. Renderer remounts preserve
-the native catalog provider's checkpoints.
+the content fingerprint. Catalog refreshes check worktrees with bounded concurrency
+and reuse regular-file digests while their filesystem identity, size, mode, and
+modification and change times match. Checks stop comparing after a block until a
+new completion. Renderer remounts preserve the native catalog provider's checkpoints.
 
 ## Renderer contracts
 

@@ -59,6 +59,7 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
     private let stateDatabaseURL: URL
     private let loadedThreadLimit: Int
     private var rolloutQuestionReader = RolloutQuestionReader()
+    private var hasEstablishedQuestionBaseline = false
     private var rolloutActivityReader = RolloutActivityReader()
     private var rolloutGitActivityReader = RolloutGitActivityReader()
     private let gitActionAvailability = GitActionAvailability()
@@ -145,7 +146,6 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
         let activityPaths = Set(threads.map(\.rolloutPath))
         rolloutActivityReader.retainCache(for: activityPaths)
         rolloutGitActivityReader.retainCache(for: activityPaths)
-        rolloutQuestionReader.retainCache(for: activityPaths)
         var repositoryRoots: [String: String] = [:]
         var resolvedRepositoryPaths = Set<String>()
         func repositoryRoot(_ path: String) -> String? {
@@ -211,7 +211,6 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
                 latestLifecycleEvent: latestLifecycleEvent,
                 projectGitStatus: .notRepository
             )
-            summary.latestQuestionEvent = rolloutQuestionReader.latestRecordedEvent(at: thread.rolloutPath)
             summary.threadSource = thread.threadSource
             // Folder grouping also includes projectless automation chats. Keep
             // explicit membership separate from the folder used for Git status.
@@ -243,7 +242,18 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
             }
         }
         let blockedWorktrees = await gitActionAvailability.blockedWorktrees(activity: worktreeActivity)
+        rolloutQuestionReader.retainCache(for: activityPaths)
+        let observesQuestions = hasEstablishedQuestionBaseline
+        if !observesQuestions {
+            // The first snapshot never opens historical questions. Record the
+            // existing ends so subsequent snapshots can inspect appends.
+            rolloutQuestionReader.establishBaseline(for: activityPaths)
+            hasEstablishedQuestionBaseline = true
+        }
         for index in candidates.indices {
+            if observesQuestions {
+                candidates[index].latestQuestionEvent = rolloutQuestionReader.latestRecordedEvent(at: threads[index].rolloutPath)
+            }
             if let worktree = worktreeByThreadID[candidates[index].id] {
                 candidates[index].gitActionsBlockedUntilCompletion = blockedWorktrees.contains(worktree)
             }

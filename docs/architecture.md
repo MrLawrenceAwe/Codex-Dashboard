@@ -71,8 +71,9 @@ events and reconciles them against the current Codex launch so interrupted work
 does not stay running indefinitely. `RolloutQuestionReader` observes structured async
 question items and blocking question calls, with replies and interruptions clearing
 the previous question. Both readers share a cached reverse JSONL scanner.
-`ThreadQuestionTracker` consumes each newly observed question once; initial
-snapshots establish a baseline without opening historical questions.
+`ThreadQuestionTracker` consumes each newly observed question once. The initial
+catalog records existing rollout ends so question scanning starts with subsequent
+appends and the dashboard can publish chat activity without scanning question history.
 
 Project grouping uses saved projects and canonical roots, including symlink aliases.
 When a chat's checkout is inside another saved project, its dashboard group uses

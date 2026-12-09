@@ -22,6 +22,20 @@ final class RolloutQuestionReaderTests: XCTestCase {
         XCTAssertEqual(reader.latestRecordedEvent(at: url.path)?.id, "question-1")
     }
 
+    func testBaselineSkipsHistoryAndReadsAppendedQuestions() throws {
+        let url = try rollout([asyncQuestion])
+        var reader = RolloutQuestionReader()
+        reader.establishBaseline(for: [url.path])
+        XCTAssertNil(reader.latestRecordedEvent(at: url.path))
+
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        let newQuestion = asyncQuestion.replacingOccurrences(of: "question-1", with: "question-2")
+        try handle.write(contentsOf: Data((newQuestion + "\n").utf8))
+        XCTAssertEqual(reader.latestRecordedEvent(at: url.path)?.id, "question-2")
+    }
+
     func testAppendReplyClearsQuestionAndNextQuestionIsDetected() throws {
         let url = try rollout([asyncQuestion])
         var reader = RolloutQuestionReader()

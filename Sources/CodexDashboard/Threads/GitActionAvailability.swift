@@ -10,18 +10,25 @@ actor GitActionAvailability {
         var blocked = false
     }
 
+    private struct Check: Sendable {
+        let path: String
+        let completion: Date?
+    }
+
+    private static let maximumConcurrentChecks = 4
     private var checkpoints: [String: Checkpoint] = [:]
     private var refreshID: UInt64 = 0
-    private let fingerprint: FingerprintLoader
+    private let fingerprinter = GitWorktreeFingerprint()
+    private let loadFingerprint: FingerprintLoader?
 
-    init(fingerprint: @escaping FingerprintLoader = { await GitWorktreeFingerprint.load(at: $0) }) {
-        self.fingerprint = fingerprint
+    init(fingerprint: FingerprintLoader? = nil) {
+        loadFingerprint = fingerprint
     }
 
     func blockedWorktrees(activity: [String: [ThreadLifecycleEvent]]) async -> Set<String> {
         refreshID &+= 1
         let currentRefreshID = refreshID
-        for (path, events) in activity {
+        let checks = activity.compactMap { path, events -> Check? in
             let previous = checkpoints[path]
             // A concurrent response may still be editing the same worktree.
             // An older completion cannot supersede a later abort or usage limit.
@@ -34,14 +41,35 @@ actor GitActionAvailability {
                       previous.map({ $0.completion < event.timestamp }) ?? true else { return nil }
                 return event.timestamp
             }
-            guard completion != nil || previous?.blocked == false else { continue }
-            let current = await fingerprint(path)
-            guard currentRefreshID == refreshID else { break }
-            if let completion, let current {
-                checkpoints[path] = Checkpoint(completion: completion, fingerprint: current)
-            } else if var checkpoint = previous {
-                checkpoint.blocked = current != checkpoint.fingerprint
-                checkpoints[path] = checkpoint
+            guard completion != nil || previous?.blocked == false else { return nil }
+            return Check(path: path, completion: completion)
+        }
+        let fingerprinter = self.fingerprinter
+        await fingerprinter.retainCache(for: Set(checks.map(\.path)))
+        guard currentRefreshID == refreshID else {
+            return Set(activity.keys.filter { checkpoints[$0]?.blocked ?? true })
+        }
+        let loadFingerprint = self.loadFingerprint ?? { await fingerprinter.load(at: $0) }
+        await withTaskGroup(of: (Check, String?).self) { group in
+            let initial = checks.prefix(Self.maximumConcurrentChecks)
+            var pending = checks.dropFirst(initial.count).makeIterator()
+            for check in initial {
+                group.addTask { (check, await loadFingerprint(check.path)) }
+            }
+            while let (check, current) = await group.next() {
+                guard currentRefreshID == refreshID, !Task.isCancelled else {
+                    group.cancelAll()
+                    break
+                }
+                if let completion = check.completion, let current {
+                    checkpoints[check.path] = Checkpoint(completion: completion, fingerprint: current)
+                } else if var checkpoint = checkpoints[check.path] {
+                    checkpoint.blocked = current != checkpoint.fingerprint
+                    checkpoints[check.path] = checkpoint
+                }
+                if let next = pending.next() {
+                    group.addTask { (next, await loadFingerprint(next.path)) }
+                }
             }
         }
         return Set(activity.keys.filter { checkpoints[$0]?.blocked ?? true })

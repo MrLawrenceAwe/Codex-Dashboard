@@ -13,6 +13,10 @@ struct RolloutQuestionReader {
         records.retainCache(for: paths)
     }
 
+    mutating func establishBaseline(for paths: Set<String>) {
+        for path in paths { records.establishBaseline(at: path) }
+    }
+
     mutating func latestRecordedEvent(at path: String) -> ThreadQuestionEvent? {
         records.latestRecordedEvent(at: path)
     }
