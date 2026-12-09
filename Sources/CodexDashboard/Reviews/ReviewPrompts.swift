@@ -149,12 +149,30 @@ enum ReviewPrompts {
         }
         prompt += fixVerificationInstruction(for: loop)
         prompt += extensionReloadInstruction(for: loop, verifyingFixes: true) + testPlaybackInstruction(for: loop)
-        guard let review = round.review, accepted.count != review.findings.count else { return prompt }
-        let scope = accepted.map { number, finding in
+        guard let review = round.review else { return prompt }
+        prompt += "\n\nDashboard expects \(accepted.count) findings to be accounted for. Before submitting, check that the number addressed plus the number of withdrawn findings equals this total."
+        guard accepted.count != review.findings.count else { return prompt }
+        return prompt
+            + "\n\nAddress only these findings from the review. Use their original numbers for withdrawn findings:\n\n"
+            + numberedTitles(accepted)
+    }
+
+    static func correctFixReport(for loop: ReviewLoop, review: ReviewReport, mismatch: ReviewFixCheckpoint.CountMismatch) -> String {
+        let accepted = review.numberedFindings(upTo: loop.priorityLimit)
+        return """
+        The completed fix report accounted for \(mismatch.accounted) of \(mismatch.expected) findings. Reconcile the report against every finding below and the work already completed. Count only verified fixes as addressed and use original numbers for invalid findings that were withdrawn. The addressed count plus the number withdrawn must equal \(mismatch.expected). If any finding still needs work or you cannot verify the result from the existing files and checks, return a blocked fix report and name the unresolved findings.
+
+        This is a read-only report correction. Preserve the current workspace and any fix commit already made. Do not edit files, create commits, push, run live tests, or reload extensions. Return the full corrected fix report in the required format.
+
+        Findings to account for:
+        \(numberedTitles(accepted))
+        """
+    }
+
+    private static func numberedTitles(_ findings: [(number: Int, finding: ReviewFinding)]) -> String {
+        findings.map { number, finding in
             let priority = finding.priority.map { "[\($0.rawValue)] " } ?? ""
             return "- Finding \(number): \(priority)\(finding.title)"
         }.joined(separator: "\n")
-        return prompt
-            + "\n\nAddress only these findings from the review. Use their original numbers for withdrawn findings:\n\n" + scope
     }
 }

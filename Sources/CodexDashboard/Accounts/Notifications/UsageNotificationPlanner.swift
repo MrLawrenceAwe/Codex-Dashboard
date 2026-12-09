@@ -3,7 +3,9 @@ import Foundation
 enum UsageNotificationPlanner {
     private static let resetTimeCorrectionTolerance: TimeInterval = 5 * 60
     private static let oneHour: TimeInterval = 60 * 60
-    private static let extendedLeadTimes: [TimeInterval] = [72, 48, 36, 24, 12, 5, 1]
+    private static let weeklyResetLeadTimes = stride(from: 48.0, to: 0, by: -5)
+        .map { $0 * oneHour }
+    private static let bankedResetExpiryLeadTimes: [TimeInterval] = [72, 48, 36, 24, 12, 5, 1]
         .map { $0 * oneHour }
 
     private enum UsageWindowKind {
@@ -17,7 +19,7 @@ enum UsageNotificationPlanner {
             self == .fiveHour ? .fiveHourReset : .weeklyReset
         }
         var leadTimes: [TimeInterval] {
-            self == .fiveHour ? [UsageNotificationPlanner.oneHour] : UsageNotificationPlanner.extendedLeadTimes
+            self == .fiveHour ? [UsageNotificationPlanner.oneHour] : UsageNotificationPlanner.weeklyResetLeadTimes
         }
         var thresholds: [Int] { self == .fiveHour ? [50, 20] : [80, 50, 20] }
         func window(in usage: CodexAccountUsage) -> CodexUsageWindow? {
@@ -310,7 +312,7 @@ enum UsageNotificationPlanner {
         guard let resets, resets.availableCount > 0, let expiration = resets.nextExpiration, expiration > now else {
             return []
         }
-        return extendedLeadTimes.map { leadTime in
+        return bankedResetExpiryLeadTimes.map { leadTime in
             let leadTimeDescription = description(for: leadTime)
             return ScheduledUsageNotification(
                 notificationID: UsageDeadlineNotificationID(accountID: account.id, kind: .bankedResetExpiry,

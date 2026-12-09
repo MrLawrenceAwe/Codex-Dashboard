@@ -122,6 +122,8 @@ struct ReviewRound: Codable, Equatable, Sendable {
     var reviewSubmissionPending: Bool?
     var fixTurnID: String?
     var fixRequested = false
+    /// Records the one automatic report correction and the workspace it must leave untouched.
+    var fixReportCorrectionRevision: String?
     /// Allows reconciliation of additional turns after explicit Resume or native submission.
     var allowsFollowUpTurns = false
     /// Consumed when the confirmed extension-reload continuation is submitted.

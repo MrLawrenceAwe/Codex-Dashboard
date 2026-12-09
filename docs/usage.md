@@ -203,7 +203,8 @@ macOS alerts and optional phone alerts use these rules:
 | Alert | Trigger |
 | --- | --- |
 | Five-hour reset reminder | One hour before reset, while both limits have allowance |
-| Weekly reset or banked-reset expiry reminder | 72, 48, 36, 24, 12, 5, and 1 hours before the deadline |
+| Weekly reset reminder | Starts 48 hours before reset and repeats every five hours, with the last reminder three hours before reset |
+| Banked-reset expiry reminder | 72, 48, 36, 24, 12, 5, and 1 hours before expiry |
 | Low five-hour allowance | Below 50% and 20% remaining |
 | Low weekly allowance | Below 80%, 50%, and 20% remaining |
 | Observed reset | Scheduled reset or an unexpected drop in usage before reset |
@@ -262,9 +263,11 @@ branch and checkout. Ordinary folders work without Git. Dashboard validates the
 review report and automatically starts a separate fix turn in that chat when
 qualifying findings remain. Git fixes are committed; folder fixes are
 saved and verified within the fix task. Dashboard checks the fix report and folder
-fingerprint before completing the round; it does not send a separate verification
-turn for folder fixes. The priority limit restricts which findings the review is
-asked to report. Saved reports retain any excluded findings already present, but
+fingerprint before completing the round. If a completed fix report accounts for the
+wrong number of findings, Dashboard asks the same chat once for a read-only correction.
+The corrected report must pass the usual checks, and the loop blocks if the chat
+still cannot account for every finding. The priority limit restricts which findings
+the review is asked to report. Saved reports retain any excluded findings already present, but
 those findings are excluded from fixes and later verification decisions. Findings
 are verified before fixes; invalid findings are withdrawn. All-withdrawn and no-qualifying-finding
 reviews finish without a commit. A clean review is an assessment, not proof that

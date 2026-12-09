@@ -262,6 +262,9 @@ final class ReviewLoopCoordinator {
                                                 workspace: workspace, using: driver, threadID: threadID)
                 return
             }
+            if round.fixReportCorrectionRevision != nil, round.fixTurnID == nil || round.fixTurnID == latest.id {
+                throw ReviewLoopError("The automatic fix report correction did not complete. Ask the chat to reconcile the report, then Resume.")
+            }
             try await continueInterruptedTurn(loop: updated, round: round, using: driver, threads: threads, threadID: threadID)
             return
         }
@@ -359,13 +362,23 @@ final class ReviewLoopCoordinator {
         }
         if fixTurn.status == .inProgress { return }
         try requireCompleted(fixTurn)
-        if try await waitForExtensionReload(fixTurn, loop: updated, using: driver, threads: threads, threadID: threadID) { return }
+        let correctionRevision = round.fixVerification == nil && (round.fixTurnID == nil || round.fixTurnID == fixTurn.id)
+            ? round.fixReportCorrectionRevision : nil
+        if correctionRevision == nil,
+           try await waitForExtensionReload(fixTurn, loop: updated, using: driver, threads: threads, threadID: threadID) { return }
         let fixReport = try ReviewReportContract.fix(fixTurn.finalMessage, workspaceKind: updated.workspaceKind ?? .git)
         guard fixReport.status != .blocked else { throw ReviewLoopError("Fixes need attention: \(fixReport.summary)") }
         let fixesReported = fixReport.status == .fixed
-        try ReviewFixCheckpoint.validateFindings(fixReport, against: report, priorityLimit: updated.priorityLimit)
+        do {
+            try ReviewFixCheckpoint.validateFindings(fixReport, against: report, priorityLimit: updated.priorityLimit)
+        } catch let mismatch as ReviewFixCheckpoint.CountMismatch where round.fixReportCorrectionRevision == nil && round.fixVerification == nil {
+            try await requestFixReportCorrection(mismatch, review: report, loop: updated, using: driver,
+                                                 threads: threads, threadID: threadID)
+            return
+        }
         if updated.workspaceKind == .folder {
             let workspace = try await validateWorkspace(using: driver, loop: updated, threads: threads, threadID: threadID)
+            try ReviewFixCheckpoint.validateCorrection(workspace, expectedRevision: correctionRevision)
             if !fixesReported {
                 guard workspace.revision == round.baseRevision else {
                     throw ReviewLoopError("Files changed although all findings were withdrawn. Inspect the changes before resuming.")
@@ -389,6 +402,7 @@ final class ReviewLoopCoordinator {
         guard let current = activeLoop(matching: updated.id, phase: .running) else { return }
         updated = current
         let workspace = try await validateWorkspace(using: driver, loop: updated, threads: threads, threadID: threadID)
+        try ReviewFixCheckpoint.validateCorrection(workspace, expectedRevision: correctionRevision)
         guard let current = activeLoop(matching: updated.id, phase: .running) else { return }
         updated = current
         try await inspectGitProcess {
@@ -411,6 +425,29 @@ final class ReviewLoopCoordinator {
         try finalizeRound(loopID: updated.id, fixReport: fixReport,
                         fixCommit: fixesReported ? reportedCommit : nil,
                         workspace: workspace, fixTurnID: fixTurn.id)
+    }
+
+    private func requestFixReportCorrection(
+        _ mismatch: ReviewFixCheckpoint.CountMismatch, review: ReviewReport, loop: ReviewLoop,
+        using driver: any ReviewLoopDriving, threads: [RendererThread], threadID: String
+    ) async throws {
+        let workspace = try await validateWorkspace(using: driver, loop: loop, threads: threads, threadID: threadID)
+        let turnID = try await driver.startTurn(
+            threadID: threadID, projectPath: loop.project.path, expectedWorkspace: workspace,
+            prompt: ReviewPrompts.correctFixReport(for: loop, review: review, mismatch: mismatch),
+            kind: .fix, selection: loop.fixSelection, speed: loop.speed
+        ) {
+            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            let index = current.rounds.count - 1
+            current.rounds[index].fixReportCorrectionRevision = workspace.revision
+            current.rounds[index].fixTurnID = nil
+            current.rounds[index].allowsFollowUpTurns = true
+            current.message = "Checking the fix report in the same chat. It accounted for \(mismatch.accounted) of \(mismatch.expected) findings."
+            try self.persist(current)
+        }
+        guard var current = matchingLoop(loop.id) else { return }
+        current.rounds[current.rounds.count - 1].fixTurnID = turnID
+        try persist(current)
     }
 
     private enum RoundCompletionReadiness { case readyToFinalize, deferFinalization }

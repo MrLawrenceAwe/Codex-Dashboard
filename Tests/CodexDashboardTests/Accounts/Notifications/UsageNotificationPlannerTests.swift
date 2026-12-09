@@ -56,7 +56,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
             previousObservations: [savedAccount.id: previous],
             previousDeadlines: [:], sentUpdates: [:], now: now
         )
-        XCTAssertEqual(plan.scheduled.count, 14)
+        XCTAssertEqual(plan.scheduled.count, 17)
         XCTAssertEqual(plan.immediate.count, 1)
         XCTAssertEqual(plan.immediate.first?.title, "Codex weekly usage reset")
     }
@@ -125,12 +125,13 @@ final class UsageNotificationPlannerTests: XCTestCase {
     func testPlansFiveHourWeeklyAndBankedExpiryWarningsAtRequestedLeadTimes() {
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         let account = account(named: "Personal")
+        let weeklyReset = now.addingTimeInterval(96 * 60 * 60)
         let notifications = scheduledNotifications(
             for: [account],
             usageByAccountID: [
                 account.id: snapshot(
                     fiveHourReset: now.addingTimeInterval(2 * 60 * 60),
-                    weeklyReset: now.addingTimeInterval(96 * 60 * 60),
+                    weeklyReset: weeklyReset,
                     bankedResetExpiration: now.addingTimeInterval(96 * 60 * 60),
                     now: now
                 ),
@@ -138,24 +139,21 @@ final class UsageNotificationPlannerTests: XCTestCase {
             now: now
         )
 
-        XCTAssertEqual(notifications.count, 15)
+        XCTAssertEqual(notifications.count, 18)
         XCTAssertTrue(notifications.allSatisfy { $0.identifier.hasPrefix("codex-dashboard-account-deadline-v2-") })
         let fiveHourReminder = notifications.first { $0.identifier.contains("-5-hour-1h") }
         XCTAssertEqual(fiveHourReminder?.kind, .fiveHourReset)
         XCTAssertEqual(fiveHourReminder?.title, "Codex 5-hour usage resets in one hour")
         XCTAssertTrue(notifications.allSatisfy { !$0.body.contains("\n") })
-        XCTAssertEqual(
-            Set(notifications.filter { $0.identifier.contains("weekly") }.map(\.title)),
-            [
-                "Codex weekly usage resets in 24 hours",
-                "Codex weekly usage resets in 36 hours",
-                "Codex weekly usage resets in 48 hours",
-                "Codex weekly usage resets in 72 hours",
-                "Codex weekly usage resets in 12 hours",
-                "Codex weekly usage resets in 5 hours",
-                "Codex weekly usage resets in one hour",
-            ]
-        )
+        let weeklyReminders = notifications.filter { $0.kind == .weeklyReset }
+            .sorted { $0.notificationDate < $1.notificationDate }
+        let weeklyLeadHours = [48, 43, 38, 33, 28, 23, 18, 13, 8, 3]
+        XCTAssertEqual(weeklyReminders.map(\.notificationDate), weeklyLeadHours.map {
+            weeklyReset.addingTimeInterval(-TimeInterval($0 * 60 * 60))
+        })
+        XCTAssertEqual(weeklyReminders.map(\.title), weeklyLeadHours.map {
+            "Codex weekly usage resets in \($0) hours"
+        })
         XCTAssertEqual(
             Set(notifications.filter { $0.identifier.contains("banked-reset-expiry") }.map(\.title)),
             [

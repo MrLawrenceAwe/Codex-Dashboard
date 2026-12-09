@@ -9,9 +9,10 @@ final class ReviewFolderLoopTests: ReviewLoopTestCase {
         return (coordinator, store, driver)
     }
 
-    private func startFix(_ coordinator: ReviewLoopCoordinator, _ driver: ReviewTestDriver) async {
+    private func startFix(_ coordinator: ReviewLoopCoordinator, _ driver: ReviewTestDriver,
+                          priorities: [ReviewFinding.Priority] = [.p1]) async {
         await coordinator.advance(using: driver, threads: [])
-        driver.review(priorities: [.p1])
+        driver.review(priorities: priorities)
         await coordinator.advance(using: driver, threads: [])
         await coordinator.advance(using: driver, threads: [])
     }
@@ -83,6 +84,58 @@ final class ReviewFolderLoopTests: ReviewLoopTestCase {
         XCTAssertEqual(driver.prompts.count, 2)
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(driver.prompts.count, 2)
+    }
+
+    func testAutomaticFixReportCorrectionFinishesFolderRoundAndReleasesQueue() async throws {
+        let (coordinator, _, driver) = try folderLoop(limit: 1)
+        try coordinator.apply(startAction(id: "queued", kind: .queue, projectID: project.id,
+                            promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+        await startFix(coordinator, driver, priorities: [.p1, .p2])
+        finishFolderFix(driver)
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(driver.createdThreads, ["thread-1"])
+        XCTAssertEqual(driver.prompts.count, 3)
+        let correction = try XCTUnwrap(driver.prompts.last)
+        XCTAssertTrue(correction.contains("accounted for 1 of 2 findings"))
+        XCTAssertTrue(correction.contains("- Finding 2: [P2] Example issue"))
+        XCTAssertTrue(correction.contains("read-only report correction"))
+        XCTAssertEqual(coordinator.loops[1].phase, .queued)
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(driver.prompts.count, 3)
+        driver.finishTurn("# Fixes applied\nFindings addressed: 2\nFindings withdrawn: none\n\n## Summary\nBoth fixes were verified.")
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops[0].phase, .limitReached)
+        XCTAssertEqual(coordinator.loops[0].rounds[0].result?.addressedFindingCount, 2)
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops[1].phase, .running)
+        XCTAssertEqual(driver.createdThreads, ["thread-1", "thread-2"])
+    }
+
+    func testRestoredCorrectionBlocksOnAnotherMismatchOrWorkspaceChange() async throws {
+        for changedFiles in [false, true] {
+            let (coordinator, store, driver) = try folderLoop(limit: 1)
+            await startFix(coordinator, driver)
+            driver.commit = "changed-files"
+            let mismatchedReport = "# Fixes applied\nFindings addressed: 2\nFindings withdrawn: none\n\n## Summary\nWrong total."
+            driver.finishTurn(mismatchedReport)
+            await coordinator.advance(using: driver, threads: [])
+            XCTAssertEqual(driver.prompts.count, 3)
+
+            let saved = try JSONEncoder().encode(ReviewLoopsDocument(version: ReviewLoopsDocument.currentVersion, loops: store.loops))
+            store.loops = try ReviewLoopDocumentMigration.decode(saved)
+            let restored = ReviewLoopCoordinator(store: store)
+            try restored.apply(action(.resume, for: restored), projects: [project])
+            if changedFiles {
+                finishFolderFix(driver)
+                driver.commit = "unexpected-files"
+            } else {
+                driver.finishTurn(mismatchedReport)
+            }
+            await restored.advance(using: driver, threads: [])
+            XCTAssertEqual(restored.loops[0].phase, .blocked)
+            XCTAssertEqual(driver.prompts.count, 3)
+            XCTAssertTrue(restored.loops[0].message.contains(changedFiles ? "workspace changed" : "accounted for 2 of 1 findings"))
+        }
     }
 
     func testFolderFixSurvivesRestartAndHonoursRoundLimit() async throws {

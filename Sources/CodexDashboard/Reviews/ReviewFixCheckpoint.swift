@@ -2,6 +2,21 @@ import Foundation
 
 /// Validates a completed fix report without changing loop state or publishing commits.
 enum ReviewFixCheckpoint {
+    struct CountMismatch: LocalizedError {
+        let accounted: Int
+        let expected: Int
+
+        var errorDescription: String? {
+            "Fix checkpoint failed: the fix report accounted for \(accounted) of \(expected) findings."
+        }
+    }
+
+    static func validateCorrection(_ workspace: ReviewWorkspaceState, expectedRevision: String?) throws {
+        if let expectedRevision, workspace.revision != expectedRevision {
+            throw ReviewLoopError("The workspace changed during the read-only fix report correction. Inspect the changes and the report before resuming.")
+        }
+    }
+
     static func validateFindings(
         _ fixReport: ReviewReportContract.FixReport,
         against review: ReviewReport,
@@ -9,10 +24,13 @@ enum ReviewFixCheckpoint {
     ) throws {
         let findings = review.numberedFindings(upTo: priorityLimit)
         let acceptedNumbers = Set(findings.map(\.number))
-        let accountedCount = fixReport.addressedFindingCount + fixReport.withdrawn.count
-        guard accountedCount == findings.count,
-              fixReport.withdrawn.allSatisfy({ acceptedNumbers.contains($0) }) else {
-            throw ReviewLoopError("Fix checkpoint failed: the fix report accounted for \(accountedCount) of \(findings.count) findings.")
+        guard fixReport.withdrawn.allSatisfy({ acceptedNumbers.contains($0) }) else {
+            throw ReviewLoopError("Fix checkpoint failed: the fix report withdrew findings outside the review scope.")
+        }
+        let (accountedCount, overflow) = fixReport.addressedFindingCount.addingReportingOverflow(fixReport.withdrawn.count)
+        guard !overflow else { throw ReviewLoopError("Fix checkpoint failed: the fix report count is too large.") }
+        guard accountedCount == findings.count else {
+            throw CountMismatch(accounted: accountedCount, expected: findings.count)
         }
     }
 

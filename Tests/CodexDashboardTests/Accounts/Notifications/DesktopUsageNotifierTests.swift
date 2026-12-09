@@ -130,7 +130,7 @@ final class DesktopUsageNotifierTests: XCTestCase {
                                    lastUsedAt: now, codexAccountID: nil)
         let snapshot = CodexAccountUsageSnapshot(
             usage: CodexAccountUsage(fiveHour: nil, weekly: CodexUsageWindow(
-                usedPercent: 20, resetsAt: now.addingTimeInterval(2 * 60 * 60)
+                usedPercent: 20, resetsAt: now.addingTimeInterval(4 * 60 * 60)
             )),
             fetchedAt: now
         )

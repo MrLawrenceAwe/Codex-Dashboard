@@ -77,7 +77,12 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
         XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.step, "Preparing fixes")
         XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.note,
                        "After workspace checks pass.")
-        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.text, "Fix both findings and commit. Verify each finding first. Mark invalid findings as withdrawn; if all are invalid, make no commit." + fixFormat)
+        let fixPrompt = """
+        Fix both findings and commit. Verify each finding first. Mark invalid findings as withdrawn; if all are invalid, make no commit.
+
+        Dashboard expects 2 findings to be accounted for. Before submitting, check that the number addressed plus the number of withdrawn findings equals this total.
+        """
+        XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.text, fixPrompt + fixFormat)
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.current?.text, driver.prompts.last.map { $0 + fixFormat })
         XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.text, "Review project for bugs and issues." + reviewBoundary + reviewFormat)

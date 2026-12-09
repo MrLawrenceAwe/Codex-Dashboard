@@ -126,7 +126,7 @@ final class NtfyUsageNotifierTests: XCTestCase {
             usage: CodexAccountUsage(
                 fiveHour: nil,
                 weekly: CodexUsageWindow(
-                    usedPercent: 20, resetsAt: currentDate.addingTimeInterval(60 * 60 + 0.01)
+                    usedPercent: 20, resetsAt: currentDate.addingTimeInterval(3 * 60 * 60 + 0.01)
                 )
             ),
             fetchedAt: currentDate
@@ -228,7 +228,7 @@ final class NtfyUsageNotifierTests: XCTestCase {
         let account = SavedAccount(
             id: UUID(), name: "Personal", createdAt: now, lastUsedAt: now, codexAccountID: nil
         )
-        let reset = now.addingTimeInterval(60 * 60 + 0.01)
+        let reset = now.addingTimeInterval(3 * 60 * 60 + 0.01)
         let available = CodexAccountUsageSnapshot(
             usage: CodexAccountUsage(fiveHour: nil, weekly: CodexUsageWindow(usedPercent: 20, resetsAt: reset)),
             fetchedAt: now
@@ -268,7 +268,7 @@ final class NtfyUsageNotifierTests: XCTestCase {
                 fiveHour: nil,
                 weekly: CodexUsageWindow(
                     usedPercent: 18,
-                    resetsAt: now.addingTimeInterval(60 * 60 + 0.01)
+                    resetsAt: now.addingTimeInterval(3 * 60 * 60 + 0.01)
                 )
             ),
             fetchedAt: now
@@ -306,7 +306,7 @@ final class NtfyUsageNotifierTests: XCTestCase {
         let account = SavedAccount(
             id: UUID(), name: "Personal", createdAt: now, lastUsedAt: now, codexAccountID: nil
         )
-        let reset = now.addingTimeInterval(60 * 60 + 0.01)
+        let reset = now.addingTimeInterval(3 * 60 * 60 + 0.01)
         let scheduled = CodexAccountUsageSnapshot(
             usage: CodexAccountUsage(
                 fiveHour: nil,
@@ -490,7 +490,7 @@ final class NtfyUsageNotifierTests: XCTestCase {
         let initialUsage = CodexAccountUsageSnapshot(
             usage: CodexAccountUsage(
                 fiveHour: nil,
-                weekly: CodexUsageWindow(usedPercent: 20, resetsAt: now.addingTimeInterval(2 * 60 * 60))
+                weekly: CodexUsageWindow(usedPercent: 20, resetsAt: now.addingTimeInterval(4 * 60 * 60))
             ),
             fetchedAt: now
         )
@@ -533,7 +533,7 @@ final class NtfyUsageNotifierTests: XCTestCase {
         let usage = CodexAccountUsageSnapshot(
             usage: CodexAccountUsage(
                 fiveHour: nil,
-                weekly: CodexUsageWindow(usedPercent: 20, resetsAt: now.addingTimeInterval(60 * 60 + 0.01))
+                weekly: CodexUsageWindow(usedPercent: 20, resetsAt: now.addingTimeInterval(3 * 60 * 60 + 0.01))
             ),
             fetchedAt: now
         )
