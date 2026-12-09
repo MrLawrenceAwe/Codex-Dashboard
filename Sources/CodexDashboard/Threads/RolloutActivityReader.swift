@@ -37,7 +37,7 @@ struct RolloutActivityReader {
         records.latestRecordedEvent(at: path)
     }
 
-    private static func inspect(
+    static func inspect(
         _ lineData: Data
     ) -> ThreadLifecycleEvent? {
         guard

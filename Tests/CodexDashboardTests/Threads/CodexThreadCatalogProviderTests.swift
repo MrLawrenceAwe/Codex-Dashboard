@@ -50,6 +50,76 @@ final class CodexThreadCatalogProviderTests: XCTestCase {
         XCTAssertFalse(current.gitActionsBlockedUntilCompletion)
     }
 
+    func testProjectlessToolWorkUnlocksOnlyItsCheckoutAfterSuccessfulCompletion() async throws {
+        let now: Int64 = 2_000_000_000
+        let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: workspace) }
+        let project = workspace.appendingPathComponent("Tab Tidy")
+        let other = workspace.appendingPathComponent("Other Project")
+        let outside = workspace.appendingPathComponent("Projectless")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        for root in [project, other] {
+            let git = try await Subprocess.run(executableURL: GitExecutable.url,
+                arguments: ["init", root.path], timeout: 3)
+            XCTAssertEqual(git.terminationStatus, 0)
+            try Data("initial".utf8).write(to: root.appendingPathComponent("notes.txt"))
+        }
+        let db = try CodexTestFixtures.makeStateDatabase(now: now, runningWorkspacePath: project.path,
+            runningLifecycleEvents: ["task_complete"], testCase: self)
+        let setup = """
+        UPDATE threads SET cwd = \(sqlStringLiteral(outside.path)), project_id = NULL WHERE id = 'updated';
+        UPDATE threads SET cwd = \(sqlStringLiteral(other.path)), project_id = 'other' WHERE id = 'idle';
+        INSERT INTO projects (id, name) VALUES ('other', 'Other Project');
+        INSERT INTO project_roots (project_id, path) VALUES ('other', \(sqlStringLiteral(other.path)));
+        SELECT rollout_path FROM threads WHERE id = 'updated';
+        """
+        let query = try await Subprocess.run(executableURL: URL(fileURLWithPath: "/usr/bin/sqlite3"),
+            arguments: [db.path, setup], timeout: 3)
+        XCTAssertEqual(query.terminationStatus, 0, String(decoding: query.standardError, as: UTF8.self))
+        let rollout = URL(fileURLWithPath: String(decoding: query.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+        let provider = CodexThreadCatalogProvider(stateDatabaseURL: db)
+        func append(_ payload: [String: String], type: String = "event_msg", at time: Int64) throws {
+            let timestamp = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: TimeInterval(time)))
+            var line = try JSONSerialization.data(withJSONObject: ["timestamp": timestamp, "type": type, "payload": payload])
+            line.append(10)
+            let handle = try FileHandle(forWritingTo: rollout)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: line)
+        }
+        func blocked() async throws -> [Bool] {
+            let catalog = try await provider.loadCatalog(codexLaunchDate: Date(timeIntervalSince1970: TimeInterval(now)),
+                requiredThreadIDs: [])
+            return try ["running", "idle"].map { id in
+                try XCTUnwrap(catalog.threads.first { $0.id == id }).gitActionsBlockedUntilCompletion
+            }
+        }
+        var state = try await blocked()
+        XCTAssertEqual(state, [false, false])
+        try append(["type": "task_started"], at: now + 1)
+        try append(["type": "custom_tool_call", "name": "exec",
+                    "input": #"text(await tools.exec_command({cmd: "edit", workdir: "\#(project.path)"}))"#],
+                   type: "response_item", at: now + 2)
+        for root in [project, other] {
+            try Data("edited".utf8).write(to: root.appendingPathComponent("notes.txt"))
+        }
+        state = try await blocked()
+        XCTAssertEqual(state, [true, true])
+        try append(["type": "turn_aborted"], at: now + 3)
+        try append(["type": "task_started"], at: now + 4)
+        try append(["type": "task_complete"], at: now + 5)
+        state = try await blocked()
+        XCTAssertEqual(state, [true, true], "An unrelated completed turn cannot release either checkout")
+
+        try append(["type": "task_started"], at: now + 6)
+        try append(["type": "custom_tool_call", "name": "apply_patch",
+                    "input": "*** Begin Patch\n*** Update File: \(project.path)/notes.txt\n*** End Patch"],
+                   type: "response_item", at: now + 7)
+        try append(["type": "task_complete"], at: now + 8)
+        state = try await blocked()
+        XCTAssertEqual(state, [false, true], "A projectless completion unlocks only the checkout used by its tools")
+    }
+
     private func sqlStringLiteral(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "''") + "'"
     }

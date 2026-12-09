@@ -36,22 +36,21 @@ final class GitActionAvailabilityTests: XCTestCase {
             try await git(["commit", "--quiet", "-m", "Checkpoint"], at: directory)
         }
         try await git(["submodule", "absorbgitdirs"], at: root)
-        let thread = ThreadSummary.fixture(checkoutPath: root.path)
         let availability = GitActionAvailability()
         let completion = ThreadLifecycleEvent(kind: .completed, timestamp: .distantPast)
-        var result = await availability.apply(to: [thread], events: [thread.id: completion])
-        XCTAssertFalse(result[0].gitActionsBlockedUntilCompletion)
+        var result = await availability.blockedWorktrees(activity: [root.path: [completion]])
+        XCTAssertFalse(result.contains(root.path))
         let original = await GitWorktreeFingerprint.load(at: root.path)
         XCTAssertNotNil(original)
         let file = nested.appendingPathComponent("notes.txt")
         try Data("edited".utf8).write(to: file)
-        result = await availability.apply(to: [thread], events: [thread.id: completion])
-        XCTAssertTrue(result[0].gitActionsBlockedUntilCompletion)
+        result = await availability.blockedWorktrees(activity: [root.path: [completion]])
+        XCTAssertTrue(result.contains(root.path))
         try Data("first".utf8).write(to: file)
-        result = await availability.apply(to: [thread], events: [thread.id: completion])
-        XCTAssertTrue(result[0].gitActionsBlockedUntilCompletion)
-        result = await availability.apply(to: [thread], events: [thread.id: .init(kind: .completed, timestamp: .now)])
-        XCTAssertFalse(result[0].gitActionsBlockedUntilCompletion)
+        result = await availability.blockedWorktrees(activity: [root.path: [completion]])
+        XCTAssertTrue(result.contains(root.path))
+        result = await availability.blockedWorktrees(activity: [root.path: [.init(kind: .completed, timestamp: .now)]])
+        XCTAssertFalse(result.contains(root.path))
         let restored = await GitWorktreeFingerprint.load(at: root.path)
         XCTAssertEqual(original, restored)
 
@@ -84,9 +83,8 @@ final class GitActionAvailabilityTests: XCTestCase {
         let identity = WorktreeIdentity()
         let availability = GitActionAvailability(fingerprint: { _ in await identity.load() })
         func blocked(_ kind: ThreadLifecycleEventKind, _ time: TimeInterval) async -> Bool {
-            let thread = ThreadSummary.fixture(runState: kind == .started ? .running : .idle)
-            let result = await availability.apply(to: [thread], events: [thread.id: .init(kind: kind, timestamp: Date(timeIntervalSince1970: time))])
-            return result[0].gitActionsBlockedUntilCompletion
+            let result = await availability.blockedWorktrees(activity: ["/tmp/project": [.init(kind: kind, timestamp: Date(timeIntervalSince1970: time))]])
+            return result.contains("/tmp/project")
         }
         var value = await blocked(.completed, 1)
         XCTAssertFalse(value)
@@ -108,40 +106,58 @@ final class GitActionAvailabilityTests: XCTestCase {
         XCTAssertFalse(value)
     }
 
+    func testConcurrentResponseKeepsChangedCheckoutBlockedAfterAnotherResponseCompletes() async {
+        let identity = WorktreeIdentity()
+        let availability = GitActionAvailability(fingerprint: { _ in await identity.load() })
+        let path = "/tmp/project"
+        func event(_ kind: ThreadLifecycleEventKind, _ time: TimeInterval) -> ThreadLifecycleEvent {
+            ThreadLifecycleEvent(kind: kind, timestamp: Date(timeIntervalSince1970: time))
+        }
+        _ = await availability.blockedWorktrees(activity: [path: [event(.completed, 1)]])
+        await identity.set("concurrent edits")
+        let completed = event(.completed, 3)
+        var blocked = await availability.blockedWorktrees(activity: [path: [event(.started, 2), completed]])
+        XCTAssertTrue(blocked.contains(path))
+        blocked = await availability.blockedWorktrees(activity: [path: [event(.aborted, 4), completed]])
+        XCTAssertTrue(blocked.contains(path))
+        blocked = await availability.blockedWorktrees(activity: [path: [event(.completed, 5), completed]])
+        XCTAssertFalse(blocked.contains(path))
+    }
+
     func testAbortChecksForWritesBetweenTheLastRunningPollAndTheStop() async {
         let identity = WorktreeIdentity()
         let availability = GitActionAvailability(fingerprint: { _ in await identity.load() })
-        let thread = ThreadSummary.fixture()
-        _ = await availability.apply(to: [thread], events: [thread.id: .init(kind: .completed, timestamp: .distantPast)])
+        let path = "/tmp/project"
+        _ = await availability.blockedWorktrees(activity: [path: [.init(kind: .completed, timestamp: .distantPast)]])
         await identity.set("late edit")
-        let result = await availability.apply(to: [thread], events: [thread.id: .init(kind: .aborted, timestamp: .now)])
-        XCTAssertTrue(result[0].gitActionsBlockedUntilCompletion)
+        let result = await availability.blockedWorktrees(activity: [path: [.init(kind: .aborted, timestamp: .now)]])
+        XCTAssertTrue(result.contains(path))
     }
 
     func testEditsAfterCompletionAlsoBlockBeforeAnotherResponseStarts() async {
         let identity = WorktreeIdentity()
         let availability = GitActionAvailability(fingerprint: { _ in await identity.load() })
-        let thread = ThreadSummary.fixture()
+        let path = "/tmp/project"
         let event = ThreadLifecycleEvent(kind: .completed, timestamp: .distantPast)
-        _ = await availability.apply(to: [thread], events: [thread.id: event])
+        _ = await availability.blockedWorktrees(activity: [path: [event]])
         await identity.set("edit after completion")
-        let result = await availability.apply(to: [thread], events: [thread.id: event])
-        XCTAssertTrue(result[0].gitActionsBlockedUntilCompletion)
+        let result = await availability.blockedWorktrees(activity: [path: [event]])
+        XCTAssertTrue(result.contains(path))
     }
 
     func testMissingCheckpointAndReadFailuresWaitForACompletedCheckpoint() async {
         let identity = WorktreeIdentity()
         let availability = GitActionAvailability(fingerprint: { _ in await identity.load() })
-        let thread = ThreadSummary.fixture()
-        var result = await availability.apply(to: [thread], events: [thread.id: .init(kind: .started, timestamp: .distantPast)])
-        XCTAssertTrue(result[0].gitActionsBlockedUntilCompletion)
+        let path = "/tmp/project"
+        var result = await availability.blockedWorktrees(activity: [path: [.init(kind: .started, timestamp: .distantPast)]])
+        XCTAssertTrue(result.contains(path))
         await identity.set(nil)
         let completed = ThreadLifecycleEvent(kind: .completed, timestamp: .now)
-        result = await availability.apply(to: [thread], events: [thread.id: completed])
-        XCTAssertTrue(result[0].gitActionsBlockedUntilCompletion)
+        result = await availability.blockedWorktrees(activity: [path: [completed]])
+        XCTAssertTrue(result.contains(path))
         await identity.set("available again")
-        result = await availability.apply(to: [thread], events: [thread.id: completed])
-        XCTAssertFalse(result[0].gitActionsBlockedUntilCompletion)
+        result = await availability.blockedWorktrees(activity: [path: [completed]])
+        XCTAssertFalse(result.contains(path))
     }
 
     func testFingerprintDetectsDirtyToDirtyEditsButIgnoresStagingAndCommits() async throws {

@@ -109,8 +109,6 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
   function disabledReason(context, action) {
     if (context.workflowRunning || projectGitActions.isRunning(context.path)) return 'Wait for the current Git operation to finish.';
     if (!context.newChat && !context.menu && !context.openCommitDialog) return 'Codex is preparing Git actions for this chat.';
-    const thread = findThread(context.threadID);
-    if (thread?.gitActionsBlockedUntilCompletion) return 'Wait for a response to finish without interruption before committing or pushing these files.';
     if (action !== 'commit') {
       const remote = remoteState(context.path);
       if (remote !== true) return remote === false
@@ -124,8 +122,11 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       return 'Repository status is not available yet.';
     }
     if (action === 'push' && !gitStatus.hasUnpushedCommits(status)) return 'No unpushed commits.';
-    if (action === 'push' && combinedPushChecks.has(context.path)) return 'Checking for unpushed commits…';
     if (action !== 'push' && !gitStatus.hasUncommittedChanges(status)) return 'No changes to commit.';
+    if (findThread(context.threadID)?.gitActionsBlockedUntilCompletion) {
+      return 'Wait for a response working in this checkout to finish without interruption before committing or pushing these files.';
+    }
+    if (action === 'push' && combinedPushChecks.has(context.path)) return 'Checking for unpushed commits…';
     if (action !== 'push' && commitChecks.has(context.path)) return 'Checking for uncommitted changes…';
     return '';
   }
@@ -328,13 +329,15 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       toolbar.setAttribute('role', 'group');
       toolbar.setAttribute('aria-label', 'Repository actions');
       for (const action of actions) {
+        const control = document.createElement('span');
+        control.className = 'dashboard-git-control';
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = actionLabels[action];
         button.dataset.gitAction = action;
-        button.title = actionLabels[action];
         button.addEventListener('click', () => activate(action, button));
-        toolbar.append(button);
+        control.append(button);
+        toolbar.append(control);
       }
     }
     if (!feedback) {
@@ -347,11 +350,17 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     if (!feedback.hidden) feedback.textContent = feedbackMessage;
     if (toolbar.parentElement !== host) host.prepend(toolbar);
     for (const button of toolbar.querySelectorAll('button')) {
-      const reason = disabledReason(context, button.dataset.gitAction);
-      const disabled = Boolean(pending) || Boolean(reason);
+      const reason = pending ? 'Wait for the current Git operation to finish.' : disabledReason(context, button.dataset.gitAction);
+      const disabled = Boolean(reason);
       if (button.disabled !== disabled) button.disabled = disabled;
       const title = reason || actionLabels[button.dataset.gitAction];
-      if (button.title !== title) button.title = title;
+      // Disabled buttons do not reliably receive pointer events in Chromium.
+      if (button.parentElement.title !== title) button.parentElement.title = title;
+      if (reason) {
+        if (button.getAttribute('aria-description') !== reason) button.setAttribute('aria-description', reason);
+      } else if (button.hasAttribute('aria-description')) {
+        button.removeAttribute('aria-description');
+      }
     }
     positionMenu();
     if (positionedMenu && !positionedMenu.isConnected) restoreMenu();

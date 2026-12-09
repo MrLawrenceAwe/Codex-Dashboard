@@ -492,10 +492,12 @@ in a temporary read-only session. Progress and errors appear beneath the shortcu
 A failed push preserves the local commit for retry with Push. Project or branch
 changes cancel any remaining steps before the next Git write.
 The shortcuts disappear on Dashboard pages. A running response keeps Git shortcuts
-available until repository files differ from the last normally completed response.
-New edits block all three shortcuts until a response finishes normally; stopping,
-interrupting, or reaching a usage limit does not release that block. Staging or
-committing existing files alone does not count as a new file edit. If Dashboard
-has not observed a completed response checkpoint, shortcuts wait for one.
+available until the checkout's files differ from the last normally completed response.
+Once edits block the shortcuts, a response working in the same checkout can unlock
+them for every chat using that checkout. This includes chats started outside a
+project when their tools record a working directory or patch path in the checkout.
+Dashboard waits for active responses working there to finish. Stopping,
+interrupting, or reaching a usage limit keeps the block in place. Staging or
+committing existing files alone does not count as a new file edit.
 Dashboard restores the controls after navigation or
 header replacement and removes them when the integration is disabled.

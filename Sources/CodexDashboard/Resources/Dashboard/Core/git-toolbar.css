@@ -7,6 +7,7 @@
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
+.dashboard-git-control { display: inline-flex; }
 .dashboard-git-toolbar button {
   height: var(--height-button-toolbar, 28px);
   padding: 0 9px;
@@ -26,7 +27,7 @@
   outline: 2px solid var(--color-ring, currentColor);
   outline-offset: -2px;
 }
-.dashboard-git-toolbar button:disabled { opacity: 0.4; cursor: default; }
+.dashboard-git-toolbar button:disabled { opacity: 0.4; pointer-events: none; }
 :is(.codex-dashboard-open, .codex-todo-open, .codex-review-open) .dashboard-git-toolbar { display: none; }
 [data-dashboard-git-menu] {
   left: var(--dashboard-git-menu-x) !important;

@@ -60,6 +60,7 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
     private let loadedThreadLimit: Int
     private var rolloutQuestionReader = RolloutQuestionReader()
     private var rolloutActivityReader = RolloutActivityReader()
+    private var rolloutGitActivityReader = RolloutGitActivityReader()
     private let gitActionAvailability = GitActionAvailability()
     private var cachedDatabaseSignature: DatabaseSignature?
     private var cachedLaunchMilliseconds: Int64?
@@ -143,6 +144,7 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
         }
         let activityPaths = Set(threads.map(\.rolloutPath))
         rolloutActivityReader.retainCache(for: activityPaths)
+        rolloutGitActivityReader.retainCache(for: activityPaths)
         rolloutQuestionReader.retainCache(for: activityPaths)
         var repositoryRoots: [String: String] = [:]
         var resolvedRepositoryPaths = Set<String>()
@@ -154,8 +156,11 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
         }
         // Any loaded task can be resumed or hit a usage limit without a database
         // write. The reader checks file signatures and only parses changed rollouts.
-        var recordedEvents: [String: ThreadLifecycleEvent] = [:]
-        let candidates: [ThreadSummary] = threads.map { thread in
+        var worktreeActivity: [String: [ThreadLifecycleEvent]] = [:]
+        var worktreeByThreadID: [String: String] = [:]
+        var externalRollouts: Set<String> = []
+        var candidates: [ThreadSummary] = []
+        for thread in threads {
             let cwd = FileSystemPath.canonicalPath(thread.checkoutPath)
             // Project membership can differ from the checkout (for example, a
             // CV chat working in Job Hunting). Label and scan the same folder.
@@ -178,7 +183,6 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
                 return names.count > 1 ? URL(fileURLWithPath: checkout.path).lastPathComponent : checkout.name
             }
             let recordedEvent = rolloutActivityReader.latestRecordedEvent(at: thread.rolloutPath)
-            recordedEvents[thread.id] = recordedEvent
             let isCurrentEvent = recordedEvent.map { event in
                 codexLaunchDate.map { event.timestamp >= $0 } ?? false
             } ?? false
@@ -213,13 +217,38 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
             // explicit membership separate from the folder used for Git status.
             summary.projectID = assignedRoot?.id
             summary.projectGroupPath = groupPath
-            if let groupPath, let repository = repositoryRoot(groupPath) {
-                summary.sharesGroupRepository = repositoryRoot(cwd) == repository
+            if let worktree = repositoryRoot(cwd) {
+                if let groupPath, repositoryRoot(groupPath) == worktree {
+                    summary.sharesGroupRepository = true
+                    worktreeByThreadID[thread.id] = worktree
+                }
+                if let recordedEvent, recordedEvent.kind != .started || isCurrentEvent {
+                    worktreeActivity[worktree, default: []].append(recordedEvent)
+                }
+            } else if recordedEvent != nil {
+                externalRollouts.insert(thread.rolloutPath)
             }
-            return summary
+            candidates.append(summary)
         }
-        let availableCandidates = await gitActionAvailability.apply(to: candidates, events: recordedEvents)
-        let threadSummaries = availableCandidates.filter { $0.preview != "" || $0.runState == .running }.sorted { left, right in
+        let worktrees = Set(worktreeByThreadID.values)
+        worktreeActivity = worktreeActivity.filter { worktrees.contains($0.key) }
+        for worktree in worktrees where worktreeActivity[worktree] == nil { worktreeActivity[worktree] = [] }
+        if !worktrees.isEmpty {
+            for rollout in externalRollouts {
+                for (directory, event) in rolloutGitActivityReader.activity(at: rollout, startedSince: codexLaunchDate) {
+                    if let worktree = repositoryRoot(directory), worktrees.contains(worktree) {
+                        worktreeActivity[worktree, default: []].append(event)
+                    }
+                }
+            }
+        }
+        let blockedWorktrees = await gitActionAvailability.blockedWorktrees(activity: worktreeActivity)
+        for index in candidates.indices {
+            if let worktree = worktreeByThreadID[candidates[index].id] {
+                candidates[index].gitActionsBlockedUntilCompletion = blockedWorktrees.contains(worktree)
+            }
+        }
+        let threadSummaries = candidates.filter { $0.preview != "" || $0.runState == .running }.sorted { left, right in
             if left.recencyEpochMillis == right.recencyEpochMillis {
                 return left.id < right.id
             }
