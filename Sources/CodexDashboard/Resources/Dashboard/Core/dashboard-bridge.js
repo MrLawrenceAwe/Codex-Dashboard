@@ -92,6 +92,17 @@ function ensureDashboardMounted() {
   return mounted;
 }
 
+function applyThreads(nextThreads) {
+  threadCatalog.applyThreads(nextThreads);
+  sidebarProjectGitIndicators.applyThreads(threadCatalog.currentThreads());
+  sidebarProjectRecency.applyThreads(threadCatalog.currentThreads());
+  gitToolbar.sync();
+  chatOverview.applyThreads();
+  todoList.refreshThreadOptions();
+  todoList.refreshSidebarActions();
+  return true;
+}
+
 window.__codexDashboard = {
   version: DASHBOARD_VERSION,
   editDictationStatus: sentMessageDictation.status,
@@ -111,15 +122,10 @@ window.__codexDashboard = {
   isOpen: dashboardNavigation.isOpen,
   openReviews: () => dashboardNavigation.openPage(reviewLoopPage),
   openTodos: () => dashboardNavigation.openPage(todoList),
-  applyThreads(nextThreads) {
-    threadCatalog.applyThreads(nextThreads);
-    sidebarProjectGitIndicators.applyThreads(threadCatalog.currentThreads());
-    sidebarProjectRecency.applyThreads(threadCatalog.currentThreads());
-    gitToolbar.sync();
-    chatOverview.applyThreads();
-    todoList.refreshThreadOptions();
-    todoList.refreshSidebarActions();
-    return true;
+  applyThreads,
+  applyThreadChanges(changes) {
+    const nextThreads = threadCatalog.threadsWithChanges(changes);
+    return nextThreads !== null && applyThreads(nextThreads);
   },
   applyAccountPopoverSnapshot: accountPopover.applySnapshot,
   readQueuedAccountPopoverAction: accountPopover.readQueuedAction,

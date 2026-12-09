@@ -3,6 +3,59 @@ import XCTest
 
 @MainActor
 final class ReviewLoopBridgeTests: ReviewLoopTestCase {
+    func testResumeAdvancesIndependentlyWhileAnotherLoopInspectsItsWorkspace() async throws {
+        let store = ReviewTestStore()
+        let coordinator = ReviewLoopCoordinator(store: store)
+        let driver = ReviewTestDriver()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let first = ReviewProject(id: "first", name: "First", path: root.appendingPathComponent("first").path)
+        try coordinator.apply(startAction(id: "first", kind: .start, projectID: first.id,
+                                          promptContext: nil, maxRounds: 2, loopID: nil), projects: [first])
+        let slowID = try XCTUnwrap(store.loops.first?.id)
+        let other = ReviewProject(id: "other", name: "Other", path: root.appendingPathComponent("other").path)
+        try coordinator.apply(startAction(id: "other", kind: .start, projectID: other.id,
+                                          promptContext: nil, maxRounds: 2, loopID: nil), projects: [other])
+        let otherID = try XCTUnwrap(store.loops.last?.id)
+        let devTools = ReviewBridgeDevTools()
+        let bridge = ReviewLoopBridge(devTools: devTools, store: store,
+                                      stateDatabaseURL: CodexConfiguration.stateDatabaseURL, makeDriver: { _ in driver })
+        let inspecting = expectation(description: "First workspace inspection started")
+        var release: CheckedContinuation<Void, Never>?
+        driver.onWorkspaceAsync = {
+            await withCheckedContinuation { continuation in
+                release = continuation
+                inspecting.fulfill()
+            }
+        }
+        try await devTools.queue(ReviewLoopAction(id: "resume-first", kind: .resume, projectID: nil,
+                                                 promptContext: nil, maxRounds: nil, loopID: slowID))
+        try await bridge.synchronize(targets: [target], threads: [])
+        await fulfillment(of: [inspecting], timeout: 2)
+        driver.onWorkspaceAsync = nil
+        defer { release?.resume() }
+
+        let launched = expectation(description: "Other review submitted its turn")
+        driver.onStartTurn = { launched.fulfill() }
+        try await devTools.queue(ReviewLoopAction(id: "resume-other", kind: .resume, projectID: nil,
+                                                 promptContext: nil, maxRounds: nil, loopID: otherID))
+        try await bridge.synchronize(targets: [target], threads: [])
+        await fulfillment(of: [launched], timeout: 2)
+        XCTAssertEqual(store.loops.first { $0.id == otherID }?.phase, .running)
+        XCTAssertEqual(store.loops.first { $0.id == slowID }?.phase, .waiting)
+
+        driver.onStartTurn = nil
+        release?.resume()
+        release = nil
+        await bridge.waitForOperations()
+        XCTAssertEqual(driver.createCalls, 2)
+        for id in [slowID, otherID] {
+            try await devTools.queue(ReviewLoopAction(id: "stop-\(id)", kind: .stop, projectID: nil,
+                                                     promptContext: nil, maxRounds: nil, loopID: id))
+            try await bridge.synchronize(targets: [target], threads: [])
+            await bridge.waitForOperations()
+        }
+    }
+
     func testSlowInspectionDoesNotBlockSnapshotsOrStopReceiptAndStillDrains() async throws {
         let (_, store, driver) = try make()
         let loopID = try XCTUnwrap(store.loops.first?.id)

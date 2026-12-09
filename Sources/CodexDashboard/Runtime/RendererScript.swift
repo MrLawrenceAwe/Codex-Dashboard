@@ -45,6 +45,20 @@ enum RendererScript {
         """
     }
 
+    static func deliverThreadChanges(_ threads: [RendererThread], since previous: [RendererThread]) throws -> String {
+        struct Changes: Encodable {
+            let updatedThreads: [RendererThread]
+            let orderedIDs: [String]?
+        }
+        let previousByID = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let ids = threads.map(\.id)
+        let changes = Changes(
+            updatedThreads: threads.filter { previousByID[$0.id] != $0 },
+            orderedIDs: ids == previous.map(\.id) ? nil : ids
+        )
+        return "window.__codexDashboard?.applyThreadChanges?.(\(try encodeJSON(changes))) === true"
+    }
+
     static func deliverAccountPopover(_ snapshot: AccountPopoverSnapshot?) throws -> String {
         let json = try encodeJSON(snapshot)
         return "(() => window.__codexDashboard?.applyAccountPopoverSnapshot?.(\(json)) === true)()"

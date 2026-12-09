@@ -18,6 +18,7 @@ final class DashboardRenderer {
     private let promptLibraryBridge: PromptLibraryBridge?
     private var mountedTargetIDs: Set<String> = []
     private var lastSnapshot: DashboardSnapshot?
+    private var requiresFullThreadSnapshot = false
     private var synchronizationWaiters: [CheckedContinuation<Void, Never>] = []
     private var synchronizationInProgress = false
     private var pendingSynchronization: PendingSynchronization?
@@ -173,7 +174,7 @@ final class DashboardRenderer {
 
         let targetIDs = Set(targets.map(\.id))
         let snapshotChanged = snapshot != lastSnapshot || targetIDs != mountedTargetIDs
-        var didMountAnyTarget = false
+        var newlyMountedTargets: [DevToolsTarget] = []
         var previouslyHealthyTargets: [DevToolsTarget] = []
 
         for target in targets {
@@ -200,7 +201,7 @@ final class DashboardRenderer {
                     )
                 }
                 guard !Task.isCancelled, maintainsDashboard else { return }
-                didMountAnyTarget = true
+                newlyMountedTargets.append(target)
                 lastHealthCheckByTargetID[target.id] = now()
             } else {
                 previouslyHealthyTargets.append(target)
@@ -208,6 +209,7 @@ final class DashboardRenderer {
         }
 
         guard !Task.isCancelled, maintainsDashboard else { return }
+        let didMountAnyTarget = !newlyMountedTargets.isEmpty
         if didMountAnyTarget || promptLibrarySynchronizationIsDue() {
             try await promptLibraryBridge?.synchronize(
                 targets: targets,
@@ -216,10 +218,21 @@ final class DashboardRenderer {
             )
             lastPromptLibrarySynchronization = now()
         }
-        let threadsChanged = snapshot.threads != lastSnapshot?.threads
         let accountPopoverChanged = snapshot.accountPopover != lastSnapshot?.accountPopover
-        if didMountAnyTarget || threadsChanged {
-            try await deliverThreads(snapshot.threads, to: targets)
+        if !targets.isEmpty {
+            let previousThreads = requiresFullThreadSnapshot ? nil : lastSnapshot?.threads
+            let fullSnapshotTargets = previousThreads == nil ? targets : newlyMountedTargets
+            if !fullSnapshotTargets.isEmpty {
+                requiresFullThreadSnapshot = true
+                try await deliver(RendererScript.deliverThreads(snapshot.threads), to: fullSnapshotTargets, subject: "thread data")
+            }
+            if let previousThreads, snapshot.threads != previousThreads, !previouslyHealthyTargets.isEmpty {
+                // A failed delivery may already have updated some windows. Repair
+                // them with a full snapshot before computing another delta.
+                requiresFullThreadSnapshot = true
+                let expression = try RendererScript.deliverThreadChanges(snapshot.threads, since: previousThreads)
+                try await deliver(expression, to: previouslyHealthyTargets, subject: "thread changes")
+            }
         }
         if didMountAnyTarget || accountPopoverChanged {
             try await deliverAccountPopover(snapshot.accountPopover, to: targets)
@@ -228,6 +241,7 @@ final class DashboardRenderer {
             guard !Task.isCancelled, maintainsDashboard else { return }
             lastSnapshot = snapshot
         }
+        if !targets.isEmpty { requiresFullThreadSnapshot = false }
         try await reviewLoopBridge?.synchronize(targets: targets, threads: snapshot.threads)
         gitControlsCompatibilityChecks = await GitControlsBridge(devTools: devTools).synchronize(in: targets)
         mountedTargetIDs = targetIDs
@@ -336,13 +350,6 @@ final class DashboardRenderer {
         await compatibilityChecker.checkModelSettings(in: target)
     }
 
-    private func deliverThreads(
-        _ threads: [RendererThread],
-        to targets: [DevToolsTarget]
-    ) async throws {
-        try await deliver(RendererScript.deliverThreads(threads), to: targets, subject: "thread data")
-    }
-
     private func deliverAccountPopover(
         _ snapshot: AccountPopoverSnapshot?,
         to targets: [DevToolsTarget]
@@ -364,6 +371,7 @@ final class DashboardRenderer {
         gitControlsCompatibilityChecks = []
         mountedTargetIDs = []
         lastSnapshot = nil
+        requiresFullThreadSnapshot = false
         promptLibraryBridge?.reset()
         lastPromptLibrarySynchronization = nil
         lastHealthCheckByTargetID = [:]

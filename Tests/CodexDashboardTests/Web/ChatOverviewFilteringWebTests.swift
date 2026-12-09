@@ -5,6 +5,27 @@ import XCTest
 
 @MainActor
 extension ChatOverviewWebTests {
+    func testThreadChangesUpdateChatOrderAndUnreadState() async throws {
+        let webView = try await DashboardWebTestHarness.chatOverviewWebView()
+        let first = RendererThread(.fixture(id: "first"))
+        let removed = RendererThread(.fixture(id: "removed"))
+        let retained = RendererThread(.fixture(id: "retained"))
+        let initial = [first, removed, retained]
+        let next = [retained, RendererThread(.fixture(id: first.id, isUnread: true)), RendererThread(.fixture(id: "new"))]
+        let mounted = try await webView.evaluateJavaScript(RendererScript.deliverThreads(initial)) as? Bool
+        let applied = try await webView.evaluateJavaScript(RendererScript.deliverThreadChanges(next, since: initial)) as? Bool
+        XCTAssertEqual(mounted, true)
+        XCTAssertEqual(applied, true)
+        let state = try await webView.evaluateJavaScript("""
+        (() => {
+          window.__codexDashboard.openChatOverview();
+          return [...document.querySelectorAll('[data-thread-list] [data-open-thread]')]
+            .map(row => row.dataset.openThread + ':' + row.dataset.unread);
+        })()
+        """) as? [String]
+        XCTAssertEqual(state, ["retained:false", "first:true", "new:false"])
+    }
+
     func testChatOverviewDoesNotSurfaceTodoControls() async throws {
         let webView = try await DashboardWebTestHarness.chatOverviewWebView()
         let payload = try DashboardWebTestHarness.snapshotPayload(for: [

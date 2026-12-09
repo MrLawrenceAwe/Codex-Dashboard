@@ -3,6 +3,22 @@ import XCTest
 
 @MainActor
 final class ReviewLoopQueueTests: ReviewLoopTestCase {
+    func testBusyFolderWaitsWithoutCheckingItsContents() async throws {
+        let (coordinator, _, driver) = try make()
+        driver.workspaceKind = .folder
+        var checks = 0
+        driver.onWorkspace = { checks += 1 }
+        let running = RendererThread(.fixture(checkoutPath: project.path + "/child", runState: .running))
+
+        for _ in 0..<3 { await coordinator.advance(using: driver, threads: [running]) }
+        XCTAssertEqual(coordinator.loops.first?.phase, .waiting)
+        XCTAssertEqual(checks, 0)
+
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(checks, 1)
+        XCTAssertEqual(coordinator.loops.first?.phase, .running)
+    }
+
     private func enqueue(_ coordinator: ReviewLoopCoordinator, id: String, project: ReviewProject? = nil) throws {
         let target = project ?? self.project
         var action = startAction(id: id, kind: .queue, projectID: target.id,

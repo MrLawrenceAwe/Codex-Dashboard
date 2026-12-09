@@ -5,6 +5,41 @@ import XCTest
 
 @MainActor
 extension DashboardRendererTests {
+    func testThreadChangesOmitUnchangedPreviewsAndRecoverAfterPartialDelivery() async throws {
+        let targets = ["first", "second"].map { id in
+            DevToolsTarget(id: id, type: "page", url: nil, webSocketURL: nil)
+        }
+        let devTools = StubRendererDevTools(targets: targets)
+        await devTools.setEvaluationResult(true)
+        let renderer = try DashboardRenderer(devTools: devTools,
+                                              injectionBundle: InjectionBundle(version: "test", mountExpression: "mount"))
+        let changed = ThreadSummary.fixture(id: "changed")
+        let unchanged = ThreadSummary.fixture(id: "unchanged", preview: "Unchanged preview")
+        let original = DashboardSnapshot(threads: [changed, unchanged])
+        let updated = DashboardSnapshot(threads: [.fixture(id: changed.id, isUnread: true), unchanged])
+        try await renderer.synchronize(original, on: targets)
+        await devTools.failThreadChanges(in: targets.last?.id)
+        do {
+            try await renderer.synchronize(updated, on: targets)
+            XCTFail("Expected the second window to reject the delta")
+        } catch DashboardError.synchronizationFailed { }
+
+        let deltas = await devTools.expressions().filter { $0.contains("applyThreadChanges") }
+        XCTAssertEqual(deltas.count, 2)
+        XCTAssertTrue(deltas.allSatisfy { $0.contains(#""isUnread":true"#) })
+        XCTAssertFalse(deltas.contains { $0.contains("Unchanged preview") || $0.contains("orderedIDs") })
+
+        await devTools.failThreadChanges(in: nil)
+        try await renderer.synchronize(original, on: targets)
+        let fullSnapshots = await devTools.expressions().filter { $0.contains("Unchanged preview") }
+        XCTAssertEqual(fullSnapshots.count, 4, "Both windows must recover even when the snapshot reverts")
+
+        let newTarget = DevToolsTarget(id: "new", type: "page", url: nil, webSocketURL: nil)
+        try await renderer.synchronize(original, on: targets + [newTarget])
+        let snapshotsWithNewTarget = await devTools.expressions().filter { $0.contains("Unchanged preview") }
+        XCTAssertEqual(snapshotsWithNewTarget.count, 5, "Only the new window needs a full snapshot")
+    }
+
     func testAccountOnlySynchronizationDoesNotRedeliverThreads() async throws {
         let target = DevToolsTarget(
             id: "main",

@@ -8,6 +8,7 @@ actor StubRendererDevTools: DevToolsServing {
     private let rendererTargets: [DevToolsTarget]
     private var evaluationResult = false
     private var evaluatedExpressions: [String] = []
+    private var failThreadChangesInTargetID: String?
 
     init(targets: [DevToolsTarget]) {
         rendererTargets = targets
@@ -19,11 +20,16 @@ actor StubRendererDevTools: DevToolsServing {
 
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) -> Bool {
         evaluatedExpressions.append(expression)
+        if target.id == failThreadChangesInTargetID, expression.contains("applyThreadChanges") { return false }
         return evaluationResult
     }
 
     func setEvaluationResult(_ result: Bool) {
         evaluationResult = result
+    }
+
+    func failThreadChanges(in targetID: String?) {
+        failThreadChangesInTargetID = targetID
     }
 
     func expressions() -> [String] {
@@ -84,7 +90,7 @@ actor OrderedSnapshotDevTools: DevToolsServing {
     func mainRendererTargets() -> [DevToolsTarget] { [target] }
 
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) async -> Bool {
-        guard expression.contains("applyThreads") else { return true }
+        guard expression.contains("applyThreads") || expression.contains("applyThreadChanges") else { return true }
         if expression.contains("Old snapshot") {
             await withCheckedContinuation { continuation in
                 oldSnapshotContinuation = continuation

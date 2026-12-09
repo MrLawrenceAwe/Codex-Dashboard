@@ -13,11 +13,20 @@ function createThreadCatalog() {
     threadsByID.clear();
   }
 
+  function threadsWithChanges({ updatedThreads, orderedIDs }) {
+    if (!orderedIDs && updatedThreads.some(thread => !threadsByID.has(thread.id))) return null;
+    const updates = new Map(updatedThreads.map(thread => [thread.id, thread]));
+    const next = orderedIDs
+      ? orderedIDs.map(id => updates.get(id) ?? threadsByID.get(id))
+      : threads.map(thread => updates.get(thread.id) ?? thread);
+    return next.includes(undefined) ? null : next;
+  }
+
   function threadReferencesForProject(project) {
     const projectID = String(project?.id || '').trim();
     if (!projectID) return [];
     return threads.filter((thread) => thread.projectID === projectID)
       .map((thread) => ({ id: thread.id, title: thread.title }));
   }
-  return { applyThreads, clear, currentThreads: () => threads, findThread: (id) => threadsByID.get(id), threadReferencesForProject };
+  return { applyThreads, threadsWithChanges, clear, currentThreads: () => threads, findThread: (id) => threadsByID.get(id), threadReferencesForProject };
 }

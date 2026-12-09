@@ -1,6 +1,15 @@
 import XCTest
 @testable import CodexDashboard
 
+extension ReviewLoopCoordinator {
+    func advance(using driver: any ReviewLoopDriving, threads: [RendererThread]) async {
+        let tasks = prepareAdvances().map { id in
+            Task { await advance(id: id, using: driver, threads: threads) }
+        }
+        for task in tasks { await task.value }
+    }
+}
+
 @MainActor
 class ReviewLoopTestCase: XCTestCase {
     let reviewBoundary = "\n\nRead-only review. Dashboard validates the report and automatically starts a fix turn if qualifying findings remain."

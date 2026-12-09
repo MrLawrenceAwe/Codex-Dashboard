@@ -7,13 +7,13 @@ final class ReviewLoopBridge {
     private let coordinator: ReviewLoopCoordinator
     private let makeDriver: (DevToolsTarget) -> any ReviewLoopDriving
     private var choicesTask: Task<Void, Never>?
-    private var advanceTask: Task<Void, Never>?
+    private var advanceTasks: [UUID: Task<Void, Never>] = [:]
+    private var nextAdvanceByID: [UUID: ContinuousClock.Instant] = [:]
     private var stopTasks: [UUID: Task<Void, Never>] = [:]
     private var models: [ReviewModel] = []
     private var projects: [ReviewProject] = []
     private var pushableProjectIDs: Set<String> = []
     private var lastChoicesRefresh: Date?
-    private var lastAdvance: Date?
     private var acknowledgedActionID: String?
     private var actionError: String?
 
@@ -32,14 +32,14 @@ final class ReviewLoopBridge {
 
     deinit {
         choicesTask?.cancel()
-        advanceTask?.cancel()
+        for task in advanceTasks.values { task.cancel() }
         for task in stopTasks.values { task.cancel() }
     }
 
     // Restart/account preflights drain work before checking for active chats.
     // Normal snapshot delivery must never await remote publication or inspection.
     func waitForOperations() async {
-        let tasks = [choicesTask, advanceTask].compactMap { $0 } + Array(stopTasks.values)
+        let tasks = [choicesTask].compactMap { $0 } + Array(advanceTasks.values) + Array(stopTasks.values)
         for task in tasks { await task.value }
     }
 
@@ -48,14 +48,22 @@ final class ReviewLoopBridge {
         let driver = makeDriver(target)
         scheduleChoicesRefresh(using: driver)
         try await handleActions(in: targets, using: driver)
-        if advanceTask == nil, lastAdvance == nil || Date.now.timeIntervalSince(lastAdvance!) >= 5 {
-            advanceTask = Task { [self] in
-                await coordinator.advance(using: driver, threads: threads)
-                lastAdvance = .now
-                advanceTask = nil
+        scheduleAdvances(using: driver, threads: threads)
+        for window in targets { try await deliver(to: window) }
+    }
+
+    private func scheduleAdvances(using driver: any ReviewLoopDriving, threads: [RendererThread]) {
+        let ids = coordinator.prepareAdvances()
+        let activeIDs = Set(ids)
+        nextAdvanceByID = nextAdvanceByID.filter { activeIDs.contains($0.key) }
+        let now = ContinuousClock.now
+        for id in ids where advanceTasks[id] == nil && (nextAdvanceByID[id] ?? now) <= now {
+            nextAdvanceByID[id] = now + .seconds(5)
+            advanceTasks[id] = Task { [self] in
+                defer { advanceTasks[id] = nil }
+                await coordinator.advance(id: id, using: driver, threads: threads)
             }
         }
-        for window in targets { try await deliver(to: window) }
     }
 
     private func scheduleChoicesRefresh(using driver: any ReviewLoopDriving) {
@@ -107,6 +115,9 @@ final class ReviewLoopBridge {
                                 try await validatePush(in: actionToValidate)
                             }
                             try coordinator.apply(action, projects: projects)
+                            if let id = action.loopID, action.kind == .resume {
+                                nextAdvanceByID[id] = nil
+                            }
                             if action.kind == .stop, let id = action.loopID {
                                 scheduleStop(for: id, using: driver)
                             }
@@ -114,7 +125,6 @@ final class ReviewLoopBridge {
                         actionError = nil
                     } catch { actionError = error.localizedDescription }
                     acknowledgedActionID = action.id
-                    lastAdvance = nil
                 }
                 // Acknowledge each window before the next window can submit another action.
                 try await deliver(to: window)

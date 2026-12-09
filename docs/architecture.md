@@ -119,6 +119,9 @@ voice chat suppress activation and navigation; suppressed events are consumed
 without replay. Restart and account-switch preflights consume the snapshot
 without those actions.
 
+Mounted renderers receive changed thread records and a replacement order when IDs
+change. New renderers and recoveries from a failed delivery receive a full catalog.
+
 `RefreshScheduler.Schedule` defines waits after each operation completes:
 
 | Refresh | Active | Background |
@@ -226,6 +229,8 @@ and displays snapshots without owning execution. Review inspection, remote publi
 choice loading, and stop requests run outside snapshot synchronization, so slow work
 does not hold up chat updates or control receipt. Restart, disable, and account-change
 preflights drain those operations before checking active chats or tearing down the renderer.
+Each active loop has its own inspection cadence, so a slow check in one project
+does not delay another loop's next check.
 Unchanged review controls and round details retain their DOM elements and keyboard focus.
 
 `ReviewLoopDriver` uses the renderer's local app-server connection and reads bounded
@@ -241,7 +246,8 @@ by the loop contract. Exact prompt wording lives in `ReviewPrompts`, not duplica
 `ReviewWorkspaceCheckpoint` detects Git working trees and ordinary folders. Folder
 state uses a SHA-256 fingerprint of content, paths, permissions, and symlink targets;
 `ReviewFolderCheckpoint` reads the tree twice off the main actor and rejects unstable
-snapshots. Read-only reviews must preserve this revision. Folder fix reports use
+snapshots. Waiting loops defer that inspection while another chat is active in
+the selected folder. Read-only reviews must preserve this revision. Folder fix reports use
 `# Fixes applied` without a commit. The fix task performs verification; the
 coordinator validates finding accounting and requires a changed fingerprint for
 applied fixes or an unchanged fingerprint when all findings are withdrawn. It

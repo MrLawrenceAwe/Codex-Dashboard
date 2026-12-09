@@ -99,8 +99,8 @@ final class ReviewLoopCoordinator {
         try persist(updated)
     }
 
-    func advance(using driver: any ReviewLoopDriving, threads: [RendererThread]) async {
-        guard !storageFailed else { return }
+    func prepareAdvances() -> [UUID] {
+        guard !storageFailed else { return [] }
         // Persist promotion before launching. Array order is the durable queue order.
         do {
             for index in loops.indices where loops[index].phase == .queued {
@@ -117,17 +117,11 @@ final class ReviewLoopCoordinator {
                     try persist(ready)
                 }
             }
-        } catch { return }
-        let ids = loops.filter { [.waiting, .running, .stopping].contains($0.phase) }.map(\.id)
-        let tasks = ids.map { id in
-            Task { @MainActor in
-                await self.advance(id: id, using: driver, threads: threads)
-            }
-        }
-        for task in tasks { await task.value }
+        } catch { return [] }
+        return loops.filter { [.waiting, .running, .stopping].contains($0.phase) }.map(\.id)
     }
 
-    private func advance(id: UUID, using driver: any ReviewLoopDriving, threads: [RendererThread]) async {
+    func advance(id: UUID, using driver: any ReviewLoopDriving, threads: [RendererThread]) async {
         guard !advancingIDs.contains(id), !storageFailed else { return }
         advancingIDs.insert(id)
         await advanceRound(id: id, using: driver, threads: threads)
@@ -162,6 +156,11 @@ final class ReviewLoopCoordinator {
 
     private func launch(id: UUID, using driver: any ReviewLoopDriving, threads: [RendererThread]) async throws {
         guard var updated = matchingLoop(id) else { return }
+        let projectPath = FileSystemPath.canonicalPath(updated.project.path)
+        try workspaceReservations.check(projectPath, for: id)
+        // Folder checkpoints read every file. Defer inspection when the selected
+        // path is already busy, then recheck the resolved workspace root below.
+        if hasOtherRunningTask(threads, root: projectPath, excluding: nil) { return }
         let workspace = try await inspect { try await driver.workspace(at: updated.project.path) }
         guard let current = activeLoop(matching: updated.id, phase: .waiting) else { return }
         updated = current
