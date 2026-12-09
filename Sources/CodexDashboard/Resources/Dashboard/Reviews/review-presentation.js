@@ -96,7 +96,11 @@ const reviewPresentation = (() => {
     const stop = { action: 'stop', label: 'Stop loop' };
     if (loop.phase === 'queued') return [{ action: 'stop', label: 'Cancel queued loop' }];
     if (loop.phase === 'stopping') return [{ action: 'stop', label: 'Retry Stop' }];
-    if (loop.isFinished) return loop.movedToHistoryAt == null ? [{ action: 'moveToHistory', label: 'Move to history' }] : [];
+    if (loop.isFinished) {
+      const finished = [{ action: 'repeatLoop', label: 'Repeat loop' }];
+      if (loop.movedToHistoryAt == null) finished.push({ action: 'moveToHistory', label: 'Move to history' });
+      return finished;
+    }
     if (loop.phase === 'awaitingExtensionReload') {
       return [{ action: 'resume', label: 'Extension reloaded — continue' }, stop];
     }

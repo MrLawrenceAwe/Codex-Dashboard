@@ -388,6 +388,11 @@ summarise recorded rounds and do not represent unique issues across reviews.
 Motion follows the system’s reduced-motion preference.
 
 Finished loops stay under **Current loops**, including after navigation or app restart.
+Select **Repeat loop** on a finished loop under **Current loops** or in its
+**Loop details** under **Previous loops**. This starts a fresh run with the saved
+settings and keeps the original results. If the project has unfinished loops,
+the repeat joins the queue.
+
 Use **Move to history** on a finished loop to move it to history explicitly. Expand **Manage history** to delete saved loops and their
 round records; the review chats remain available. **Delete loops created earlier**
 uses creation order, regardless of the displayed last updated dates. **Delete all

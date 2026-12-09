@@ -1,6 +1,25 @@
 import Foundation
 
 extension ReviewLoopCoordinator {
+    func repeatedStartAction(for action: ReviewLoopAction, projects: [ReviewProject]) throws -> ReviewLoopAction? {
+        if loops.contains(where: { $0.startActionID == action.id }) { return nil }
+        guard let id = action.loopID, let loop = matchingLoop(id), loop.phase.isFinished else {
+            throw ReviewLoopError("Only a finished review loop can be repeated.")
+        }
+        guard let project = projects.first(where: { $0.id == loop.project.id }),
+              FileSystemPath.canonicalPath(project.path) == FileSystemPath.canonicalPath(loop.project.path) else {
+            throw ReviewLoopError("The saved project is unavailable. Choose a local project to start a new loop.")
+        }
+        let requiresQueue = loops.contains { !$0.phase.isFinished && $0.project.matches(project) }
+        return ReviewLoopAction(id: action.id, kind: requiresQueue ? .queue : .start, projectID: project.id,
+                                promptContext: loop.promptContext, maxRounds: loop.maxRounds, loopID: nil,
+                                liveTesting: loop.liveTesting, reloadExtensionBeforeTesting: loop.reloadExtensionBeforeTesting,
+                                preserveUICopy: loop.preserveUICopy, muteTestPlayback: loop.muteTestPlayback,
+                                pushToRemote: loop.pushToRemote, reviewSelection: loop.reviewSelection,
+                                fixSelection: loop.fixSelection, reviewType: loop.reviewType, speed: loop.speed,
+                                priorityLimit: loop.priorityLimit)
+    }
+
     func startLoop(_ action: ReviewLoopAction, projects: [ReviewProject]) throws -> Bool {
         if loops.contains(where: { $0.startActionID == action.id }) { return false }
         guard let project = projects.first(where: { $0.id == action.projectID }),

@@ -103,7 +103,8 @@ const reviewLoopCardView = (() => {
     badge.dataset.phase = loop.phase;
     renderSettings(root, loop, models, reviewTypes);
     root.querySelector('[data-review-status]').textContent = pendingAction?.loopID === loop.id
-      ? ({ pause: 'Requesting pause…', resume: 'Resuming loop…', stop: 'Stopping loop…' }[pendingAction.kind] || 'Saving…')
+      ? ({ pause: 'Requesting pause…', resume: 'Resuming loop…', stop: 'Stopping loop…',
+        repeatLoop: 'Repeating loop…' }[pendingAction.kind] || 'Saving…')
       : loop.message || '';
     const completedRounds = loop.completedRoundCount;
     root.querySelector('[data-review-round-progress]').hidden = false;

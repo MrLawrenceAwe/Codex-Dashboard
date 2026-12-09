@@ -55,6 +55,9 @@ final class ReviewLoopCoordinator {
         switch action.kind {
         case .start, .queue:
             guard try startLoop(action, projects: projects) else { return }
+        case .repeatLoop:
+            guard let start = try repeatedStartAction(for: action, projects: projects),
+                  try startLoop(start, projects: projects) else { return }
         case .setMuteTestPlayback:
             try setMuteTestPlayback(action)
         case .pause, .resume, .stop:

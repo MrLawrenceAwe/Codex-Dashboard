@@ -99,8 +99,13 @@ final class ReviewLoopBridge {
                         if action.kind == .openFile {
                             try openFile(for: action)
                         } else {
-                            try validateSelections(in: action)
-                            try await validatePush(in: action)
+                            let actionToValidate = action.kind == .repeatLoop
+                                ? try coordinator.repeatedStartAction(for: action, projects: projects)
+                                : action
+                            if let actionToValidate {
+                                try validateSelections(in: actionToValidate)
+                                try await validatePush(in: actionToValidate)
+                            }
                             try coordinator.apply(action, projects: projects)
                             if action.kind == .stop, let id = action.loopID {
                                 scheduleStop(for: id, using: driver)

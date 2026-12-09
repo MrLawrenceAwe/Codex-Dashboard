@@ -72,9 +72,12 @@ test('controls distinguish queue, stopping, resume, pause, and explicit history'
   assert.equal(controls({ phase: 'waiting' })[0].label, 'Pause');
   assert.deepEqual(controls({ phase: 'running', pauseRequested: true })[0],
     { action: 'pause', disabled: true, label: 'Pausing after round…' });
-  const finished = { id: 'loop', phase: 'completed', isFinished: true };
-  assert.deepEqual(controls(finished), [{ action: 'moveToHistory', label: 'Move to history' }]);
-  assert.equal(presentation.controls({ ...finished, movedToHistoryAt: 123 }).length, 0);
+  const repeat = { action: 'repeatLoop', label: 'Repeat loop' };
+  for (const phase of ['completed', 'limitReached', 'stopped']) {
+    const finished = { id: 'loop', phase, isFinished: true };
+    assert.deepEqual(controls(finished), [repeat, { action: 'moveToHistory', label: 'Move to history' }]);
+    assert.deepEqual(controls({ ...finished, movedToHistoryAt: 123 }), [repeat]);
+  }
 });
 
 test('metrics count addressed findings only in fixed rounds and deduplicate fix commits', () => {

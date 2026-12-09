@@ -948,11 +948,11 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
           loop.isFinished = true;
           api.applyReviewPageSnapshot(snapshot);
           return [...active,document.querySelector('[data-review-form]').hidden,
-            document.querySelector('[data-review-controls]').children.length,
+            document.querySelector('[data-review-action="repeatLoop"]').textContent,
             document.querySelector('[data-review-badge]').textContent];
         })()
         """) as? [AnyHashable]
-        XCTAssertEqual(result, [false, true, "Example <project>", true, "Fixed <issue>", "Pause after round", 1, "1 of 5", true, true, "Pausing after round…", false, 1, "Completed"])
+        XCTAssertEqual(result, [false, true, "Example <project>", true, "Fixed <issue>", "Pause after round", 1, "1 of 5", true, true, "Pausing after round…", false, "Repeat loop", "Completed"])
     }
 
     func testFinishedLoopStaysOnBoardAcrossNavigationUntilExplicitHistoryAction() async throws {
@@ -984,11 +984,16 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
           states.push(board().children.length,history().hidden,done().hidden);
           api.openTodos(); api.openReviews();
           states.push(board().children.length,history().hidden);
+          history().querySelector('[data-review-history-details]').open = true;
+          const repeat = history().querySelector('[data-review-action="repeatLoop"]');
+          repeat.click();
+          const repeated = JSON.parse(api.pendingReviewAction());
+          states.push(repeated.kind,repeated.loopID,repeat.disabled);
           return states;
         })()
         """) as? [AnyHashable]
         XCTAssertEqual(result, [1, true, false, 1, true, false, "moveToHistory", "loop-1", 1,
-                                0, false, true, 0, false])
+                                0, false, true, 0, false, "repeatLoop", "loop-1", true])
     }
 
     func testRoundsShowFindingsAndTheirPriorities() async throws {
@@ -1100,13 +1105,14 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
           badge.dataset.phase = 'limitReached';
           return [badge.textContent,
             document.querySelector('[data-review-step]').textContent,
-            document.querySelector('[data-review-controls]').children.length,
+            !!document.querySelector('[data-review-action="repeatLoop"]'),
+            !!document.querySelector('[data-review-action="resume"]'),
             document.querySelector('[data-review-form]').hidden,
             document.querySelector('[data-review-status]').textContent,
             limitColor === successColor];
         })()
         """) as? [AnyHashable]
-        XCTAssertEqual(result, ["Round limit reached", "Round limit reached", 1, false, "All configured review rounds completed.", true])
+        XCTAssertEqual(result, ["Round limit reached", "Round limit reached", true, false, false, "All configured review rounds completed.", true])
     }
 
     func testLivePromptDisclosuresRetainExpansionAfterRefreshAndRenderAsText() async throws {

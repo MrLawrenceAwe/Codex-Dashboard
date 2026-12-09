@@ -115,6 +115,48 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         XCTAssertEqual(coordinator.loops[1].phase, .blocked)
     }
 
+    func testRepeatFromHistoryCopiesSettingsAndStartsFreshAfterEarlierLoops() async throws {
+        let (coordinator, _, driver) = try make(limit: 3, reloadExtension: true)
+        let repeatAction = ReviewLoopAction(id: "repeat", kind: .repeatLoop, projectID: nil,
+                                            promptContext: nil, maxRounds: nil, loopID: coordinator.loops[0].id)
+        XCTAssertThrowsError(try coordinator.apply(repeatAction, projects: [project]))
+
+        await coordinator.advance(using: driver, threads: [])
+        driver.review(priorities: [])
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops[0].phase, .completed)
+        try coordinator.apply(action(.moveToHistory, for: coordinator), projects: [project])
+        let original = coordinator.loops[0]
+        XCTAssertThrowsError(try coordinator.apply(repeatAction, projects: []))
+        try enqueue(coordinator, id: "earlier")
+        try coordinator.apply(repeatAction, projects: [project])
+        try coordinator.apply(repeatAction, projects: [project])
+
+        XCTAssertEqual(coordinator.loops.count, 3)
+        let repeated = coordinator.loops[2]
+        XCTAssertEqual(repeated.phase, .queued)
+        XCTAssertEqual(repeated.project, original.project)
+        XCTAssertEqual(repeated.maxRounds, original.maxRounds)
+        XCTAssertEqual(repeated.reviewSelection, original.reviewSelection)
+        XCTAssertEqual(repeated.fixSelection, original.fixSelection)
+        XCTAssertTrue(repeated.allowsExtensionReload)
+        XCTAssertTrue(repeated.rounds.isEmpty)
+        XCTAssertNil(repeated.movedToHistoryAt)
+        XCTAssertEqual(coordinator.loops[0], original)
+
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops[1].phase, .running)
+        XCTAssertEqual(coordinator.loops[2].phase, .queued)
+        try cancel(coordinator, at: 1)
+        await coordinator.advance(using: driver, threads: [])
+        driver.commit = "new-head"
+        await coordinator.advance(using: driver, threads: [])
+        let round = try XCTUnwrap(coordinator.loops[2].rounds.first)
+        XCTAssertEqual(round.number, 1)
+        XCTAssertEqual(round.baseRevision, "new-head")
+        XCTAssertNotEqual(round.threadID, original.rounds.first?.threadID)
+    }
+
     func testSeparateAccountsShareCheckoutReservationsAcrossCoordinatorReplacement() async throws {
         let reservations = ReviewWorkspaceReservations()
         let firstStore = ReviewTestStore()
