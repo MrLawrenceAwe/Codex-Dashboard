@@ -215,9 +215,11 @@ Thresholds fire once per reset window. When weekly allowance is exhausted, limit
 alerts and phone retries are suppressed; banked-reset expiry alerts continue.
 Limit alerts resume when allowance returns, including an observed weekly reset.
 
-Deadline alerts refresh usage before delivery. A macOS fallback labels its deadline
-as last recorded; check current usage. Phone delivery retries failed refreshes
-rather than sending the old deadline.
+Deadline alerts refresh usage before delivery. Reset reminders show weekly allowance
+left and the percentage points used since the previous reminder of the same kind in
+the same weekly period. The first fresh reminder establishes the baseline for each
+account and delivery channel. A macOS fallback labels its deadline as last recorded.
+Phone delivery retries failed refreshes.
 
 Enable **Send usage alerts to my phone** in Diagnostics. In the ntfy app, choose
 Add Subscription and enter the generated secret topic, then use **Send Test**.

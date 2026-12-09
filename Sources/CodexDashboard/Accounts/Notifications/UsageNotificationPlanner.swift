@@ -332,9 +332,11 @@ enum UsageNotificationPlanner {
     static func refreshedContent(
         for notification: ScheduledUsageNotification,
         using snapshot: CodexAccountUsageSnapshot,
+        previousReminderWeeklyUsage: CodexUsageWindow? = nil,
         now: Date = .now
     ) -> ImmediateUsageNotification? {
         let usage = snapshot.usage
+        let weeklyUsageChange = weeklyUsageChange(from: previousReminderWeeklyUsage, to: usage.weekly, now: now)
         let body: String
         switch notification.kind {
         case .fiveHourReset:
@@ -346,15 +348,15 @@ enum UsageNotificationPlanner {
             let remaining = max(0, min(100, 100 - fiveHour.usedPercent))
             body = "\(notification.accountName)’s 5-hour: \(remaining)% left · resets "
                 + "\(formattedDeadline(resetsAt, style: .todayOrTomorrow, relativeTo: now)).\n"
-                + usageSummary(for: usage, excluding: .fiveHour)
+                + usageSummary(for: usage, excluding: .fiveHour, weeklyUsageChange: weeklyUsageChange)
         case .weeklyReset:
             guard hasWeeklyUsageRemaining(usage), let weekly = usage.weekly,
                   let resetsAt = weekly.resetsAt,
                   !deadlinesDifferMeaningfully(resetsAt, notification.deadlineDate)
             else { return nil }
             let remaining = max(0, min(100, 100 - weekly.usedPercent))
-            body = "\(notification.accountName)’s Weekly: \(remaining)% left · resets "
-                + "\(formattedDeadline(resetsAt, style: .fullDate, relativeTo: now)).\n"
+            body = "\(notification.accountName)’s Weekly: \(remaining)% left\(weeklyUsageChange)\n"
+                + "Resets \(formattedDeadline(resetsAt, style: .fullDate, relativeTo: now)) · "
                 + usageSummary(for: usage, excluding: .weekly)
         case .bankedResetExpiry:
             guard let resets = usage.bankedResets,
@@ -381,14 +383,26 @@ enum UsageNotificationPlanner {
         return hours == 1 ? "one hour" : "\(hours) hours"
     }
 
+    private static func weeklyUsageChange(from previous: CodexUsageWindow?, to current: CodexUsageWindow?, now: Date) -> String {
+        guard let previous, let current,
+              let previousReset = previous.resetsAt, let currentReset = current.resetsAt,
+              currentReset > now, !deadlinesDifferMeaningfully(previousReset, currentReset),
+              current.usedPercent >= previous.usedPercent else { return "" }
+        return " · \(current.usedPercent - previous.usedPercent) pts used since last reminder"
+    }
+
     private static func usageSummary(
         for usage: CodexAccountUsage,
         excluding windowKind: UsageWindowKind? = nil,
-        includesBankedResets: Bool = true
+        includesBankedResets: Bool = true,
+        weeklyUsageChange: String = ""
     ) -> String {
         var parts: [String] = []
         if windowKind != .fiveHour { parts.append("⏱ 5-hour \(remainingUsage(for: usage.fiveHour))") }
-        if windowKind != .weekly { parts.append("📅 Weekly \(remainingUsage(for: usage.weekly))") }
+        if windowKind != .weekly {
+            let weekly = "📅 Weekly \(remainingUsage(for: usage.weekly))"
+            parts.append(weeklyUsageChange.isEmpty ? weekly : weekly + " left" + weeklyUsageChange)
+        }
         if includesBankedResets, let bankedResets = usage.bankedResets, bankedResets.availableCount > 0 {
             parts.append("🎟 Banked \(bankedResets.availableCount)")
         }

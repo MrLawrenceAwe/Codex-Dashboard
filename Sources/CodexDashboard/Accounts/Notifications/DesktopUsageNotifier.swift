@@ -43,6 +43,33 @@ final class DesktopUsageNotifier: DesktopUsageNotifying {
         updateContext = UsageNotificationUpdateCoordinator(userDefaults: userDefaults, channel: .desktop)
     }
 
+    static func sendReminderPreview() async throws -> Bool {
+        let now = Date.now
+        let account = SavedAccount(id: UUID(), name: "Example", createdAt: now, lastUsedAt: now, codexAccountID: nil)
+        let weeklyReset = now.addingTimeInterval(24 * 60 * 60)
+        let snapshot = CodexAccountUsageSnapshot(usage: CodexAccountUsage(
+            fiveHour: CodexUsageWindow(usedPercent: 40, resetsAt: now.addingTimeInterval(60 * 60)),
+            weekly: CodexUsageWindow(usedPercent: 70, resetsAt: weeklyReset),
+            bankedResets: CodexBankedResetSummary(availableCount: 1, nextExpiration: nil)
+        ), fetchedAt: now)
+        let reminders = UsageNotificationPlanner.deadlineNotificationCandidates(
+            for: [account], usageByAccountID: [account.id: snapshot], now: now
+        )
+        let previous = CodexUsageWindow(usedPercent: 65, resetsAt: weeklyReset)
+        guard let reminder = reminders.first(where: { $0.kind == .fiveHourReset }),
+              let preview = UsageNotificationPlanner.refreshedContent(
+                for: reminder, using: snapshot, previousReminderWeeklyUsage: previous, now: now
+              ) else { throw CocoaError(.coderInvalidValue) }
+        let center = SystemDesktopNotificationCenter()
+        guard await center.requestAuthorizationIfNeeded() else { return false }
+        let content = UNMutableNotificationContent()
+        content.title = preview.title
+        content.body = preview.body
+        content.sound = .default
+        try await center.add(UNNotificationRequest(identifier: "codex-dashboard-usage-preview", content: content, trigger: nil))
+        return true
+    }
+
     deinit {
         liveDeliveriesByIdentifier.values.forEach { $0.task.cancel() }
     }
@@ -192,7 +219,8 @@ final class DesktopUsageNotifier: DesktopUsageNotifying {
               !wasDelivered(notification)
         else { return }
         guard let refreshed = UsageNotificationPlanner.refreshedContent(
-            for: notification, using: snapshot, now: .now
+            for: notification, using: snapshot,
+            previousReminderWeeklyUsage: history.weeklyUsageAtPreviousReminder(for: notification), now: .now
         ) else {
             notificationCenter.removePendingRequests(withIdentifiers: [notification.identifier])
             cancelLiveTask(notification.identifier)
@@ -211,7 +239,7 @@ final class DesktopUsageNotifier: DesktopUsageNotifying {
         } catch {
             return
         }
-        history.recordDeadlineDelivery(notification)
+        history.recordDeadlineDelivery(notification, using: snapshot)
         notificationCenter.removePendingRequests(withIdentifiers: [notification.identifier])
         notificationCenter.removeDeliveredNotifications(withIdentifiers: [notification.identifier])
         cancelLiveTask(notification.identifier)

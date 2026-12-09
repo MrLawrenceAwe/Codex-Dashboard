@@ -203,7 +203,8 @@ final class NtfyUsageNotifier: PhoneUsageNotifying {
         }
         guard isEnabled, deliveriesByIdentifier[notification.identifier]?.notification == notification else { return }
         guard let refreshed = UsageNotificationPlanner.refreshedContent(
-            for: notification, using: snapshot, now: now()
+            for: notification, using: snapshot,
+            previousReminderWeeklyUsage: history.weeklyUsageAtPreviousReminder(for: notification), now: now()
         ) else {
             cancelTask(notification.identifier)
             return
@@ -219,7 +220,7 @@ final class NtfyUsageNotifier: PhoneUsageNotifying {
                 history.saveDeadlines([notification], for: .known)
                 history.saveDeadlines([notification], for: .updates)
             }
-            history.recordDeadlineDelivery(notification)
+            history.recordDeadlineDelivery(notification, using: snapshot)
             cancelTask(notification.identifier)
         } catch {
             scheduleRetry(for: notification)

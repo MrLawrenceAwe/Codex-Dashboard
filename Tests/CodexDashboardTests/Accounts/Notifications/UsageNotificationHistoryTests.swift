@@ -84,4 +84,46 @@ final class UsageNotificationHistoryTests: XCTestCase {
         let reopenedPhone = UsageNotificationHistory(userDefaults: defaults, channel: .phone)
         XCTAssertEqual(reopenedPhone.deadlines(for: .updates), phone.deadlines(for: .updates))
     }
+
+    func testReminderBaselineUsesThePreviousDeliveryForTheSameAccountKindAndChannel() throws {
+        let suite = "UsageNotificationHistoryTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let desktop = UsageNotificationHistory(userDefaults: defaults, channel: .desktop)
+        let phone = UsageNotificationHistory(userDefaults: defaults, channel: .phone)
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let account = SavedAccount(id: UUID(), name: "Personal", createdAt: now, lastUsedAt: now, codexAccountID: nil)
+        let other = SavedAccount(id: UUID(), name: "Work", createdAt: now, lastUsedAt: now, codexAccountID: nil)
+        let usage = CodexAccountUsage(
+            fiveHour: CodexUsageWindow(usedPercent: 10, resetsAt: now.addingTimeInterval(5 * 3600)),
+            weekly: CodexUsageWindow(usedPercent: 65, resetsAt: now.addingTimeInterval(48 * 3600))
+        )
+        let snapshot = CodexAccountUsageSnapshot(usage: usage, fetchedAt: now)
+        let reminders = UsageNotificationPlanner.deadlineNotificationCandidates(
+            for: [account, other], usageByAccountID: [account.id: snapshot, other.id: snapshot], now: now
+        )
+        let weeklyReminders = reminders.filter { $0.accountID == account.id && $0.kind == .weeklyReset }
+            .sorted { $0.notificationDate < $1.notificationDate }
+        let first = weeklyReminders[0]
+        let second = weeklyReminders[1]
+        let third = weeklyReminders[2]
+        let fiveHour = try XCTUnwrap(reminders.first { $0.accountID == account.id && $0.kind == .fiveHourReset })
+        let otherWeekly = try XCTUnwrap(reminders.first { $0.accountID == other.id && $0.kind == .weeklyReset })
+
+        XCTAssertNil(desktop.weeklyUsageAtPreviousReminder(for: second))
+        desktop.recordDeadlineDelivery(first, using: snapshot)
+        let reopenedDesktop = UsageNotificationHistory(userDefaults: defaults, channel: .desktop)
+        XCTAssertEqual(reopenedDesktop.weeklyUsageAtPreviousReminder(for: second), usage.weekly)
+        XCTAssertNil(reopenedDesktop.weeklyUsageAtPreviousReminder(for: first))
+        XCTAssertNil(reopenedDesktop.weeklyUsageAtPreviousReminder(for: fiveHour))
+        XCTAssertNil(reopenedDesktop.weeklyUsageAtPreviousReminder(for: otherWeekly))
+        XCTAssertNil(phone.weeklyUsageAtPreviousReminder(for: second))
+
+        let newerWeekly = CodexUsageWindow(usedPercent: 70, resetsAt: usage.weekly?.resetsAt)
+        let newer = CodexAccountUsageSnapshot(usage: CodexAccountUsage(fiveHour: nil, weekly: newerWeekly), fetchedAt: now)
+        desktop.recordDeadlineDelivery(second, using: newer)
+        desktop.recordDeadlineDelivery(first, using: snapshot)
+        desktop.recordDeadlineDelivery(third.deadlineUpdateNotification(at: now), using: snapshot)
+        XCTAssertEqual(desktop.weeklyUsageAtPreviousReminder(for: third), newerWeekly)
+    }
 }

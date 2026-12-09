@@ -275,6 +275,38 @@ final class UsageNotificationPlannerTests: XCTestCase {
         XCTAssertFalse(refreshed?.body.contains("📅 Weekly 17%") == true)
     }
 
+    func testResetReminderShowsWeeklyUsageChangeOnlyWithinTheSameWeeklyPeriod() throws {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let account = account(named: "Personal")
+        let weeklyReset = now.addingTimeInterval(48 * 60 * 60)
+        let current = CodexAccountUsageSnapshot(usage: CodexAccountUsage(
+            fiveHour: CodexUsageWindow(usedPercent: 40, resetsAt: now.addingTimeInterval(60 * 60)),
+            weekly: CodexUsageWindow(usedPercent: 70, resetsAt: weeklyReset)
+        ), fetchedAt: now)
+        let reminders = UsageNotificationPlanner.deadlineNotificationCandidates(
+            for: [account], usageByAccountID: [account.id: current], now: now
+        )
+        for kind in [ScheduledUsageNotificationKind.fiveHourReset, .weeklyReset] {
+            let reminder = try XCTUnwrap(reminders.first { $0.kind == kind })
+            let previous = CodexUsageWindow(usedPercent: 65, resetsAt: weeklyReset)
+            let message = try XCTUnwrap(UsageNotificationPlanner.refreshedContent(
+                for: reminder, using: current, previousReminderWeeklyUsage: previous, now: now
+            ))
+            XCTAssertTrue(message.body.contains("30% left · 5 pts used since last reminder"))
+            XCTAssertEqual(message.body.split(separator: "\n").count, 2)
+
+            let otherPeriod = CodexUsageWindow(usedPercent: 65, resetsAt: weeklyReset.addingTimeInterval(-7 * 86400))
+            let higherUsage = CodexUsageWindow(usedPercent: 75, resetsAt: weeklyReset)
+            for baseline in [nil, otherPeriod, higherUsage] {
+                let message = try XCTUnwrap(UsageNotificationPlanner.refreshedContent(
+                    for: reminder, using: current, previousReminderWeeklyUsage: baseline, now: now
+                ))
+                XCTAssertTrue(message.body.contains("30%"))
+                XCTAssertFalse(message.body.contains("pts used since last reminder"))
+            }
+        }
+    }
+
     func testOmitsEmptyBankedResetsFromUsageNotifications() throws {
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         let account = account(named: "Personal")

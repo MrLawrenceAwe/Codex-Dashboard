@@ -49,6 +49,14 @@ enum CodexDashboardMain {
     @MainActor
     static func main() async throws {
         let arguments = CommandLine.arguments.dropFirst()
+        if arguments.first == "--test-usage-banner" {
+            guard try await DesktopUsageNotifier.sendReminderPreview() else {
+                FileHandle.standardError.write(Data("Dashboard notification permission is unavailable.\n".utf8))
+                exit(1)
+            }
+            print("Sent the Dashboard usage reminder preview.")
+            return
+        }
         if arguments.first == "--shared-chat-server" {
             guard arguments.count == 2, let path = arguments.last else { exit(2) }
             do {

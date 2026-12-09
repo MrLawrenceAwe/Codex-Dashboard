@@ -6,6 +6,11 @@ struct UsageNotificationHistory {
     enum Channel { case desktop, phone }
     enum DeadlineHistory { case known, updates }
 
+    private struct ReminderUsage: Codable {
+        let notificationDate: Date
+        let weekly: CodexUsageWindow?
+    }
+
     private let userDefaults: UserDefaults
     private let channel: Channel
 
@@ -101,6 +106,11 @@ struct UsageNotificationHistory {
         if let data = try? JSONEncoder().encode(savedObservations.filter { activeIDs.contains($0.key) }) {
             userDefaults.set(data, forKey: observationsKey)
         }
+        let reminders = usageAtLastReminders()
+        let activeReminders = reminders.filter { activeIDs.contains($0.key) }
+        if activeReminders.count != reminders.count {
+            saveUsageAtLastReminders(activeReminders)
+        }
     }
 
     private var deliveredDeadlinesKey: String {
@@ -113,10 +123,41 @@ struct UsageNotificationHistory {
         return Date(timeIntervalSince1970: timestamp)
     }
 
-    func recordDeadlineDelivery(_ notification: ScheduledUsageNotification) {
+    func recordDeadlineDelivery(_ notification: ScheduledUsageNotification, using snapshot: CodexAccountUsageSnapshot? = nil) {
         var delivered = userDefaults.dictionary(forKey: deliveredDeadlinesKey) ?? [:]
         delivered[notification.identifier] = notification.deadlineDate.timeIntervalSince1970
         userDefaults.set(delivered, forKey: deliveredDeadlinesKey)
+
+        guard let snapshot, !notification.isDeadlineUpdate, notification.kind != .bankedResetExpiry else { return }
+        var reminders = usageAtLastReminders()
+        let kind = notification.kind.rawValue
+        if let previous = reminders[notification.accountID]?[kind],
+           previous.notificationDate > notification.notificationDate { return }
+        reminders[notification.accountID, default: [:]][kind] = ReminderUsage(
+            notificationDate: notification.notificationDate, weekly: snapshot.usage.weekly
+        )
+        saveUsageAtLastReminders(reminders)
+    }
+
+    func weeklyUsageAtPreviousReminder(for notification: ScheduledUsageNotification) -> CodexUsageWindow? {
+        guard !notification.isDeadlineUpdate,
+              let previous = usageAtLastReminders()[notification.accountID]?[notification.kind.rawValue],
+              previous.notificationDate < notification.notificationDate else { return nil }
+        return previous.weekly
+    }
+
+    private var reminderUsageKey: String {
+        channel == .desktop ? "accountResetReminderUsage" : "ntfyAccountResetReminderUsage"
+    }
+
+    private func usageAtLastReminders() -> [UUID: [String: ReminderUsage]] {
+        guard let data = userDefaults.data(forKey: reminderUsageKey) else { return [:] }
+        return (try? JSONDecoder().decode([UUID: [String: ReminderUsage]].self, from: data)) ?? [:]
+    }
+
+    private func saveUsageAtLastReminders(_ reminders: [UUID: [String: ReminderUsage]]) {
+        guard let data = try? JSONEncoder().encode(reminders) else { return }
+        userDefaults.set(data, forKey: reminderUsageKey)
     }
 
     func observations() -> [UUID: CodexAccountUsage] {
