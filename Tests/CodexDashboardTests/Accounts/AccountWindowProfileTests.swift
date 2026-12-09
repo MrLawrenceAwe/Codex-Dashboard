@@ -67,8 +67,9 @@ final class AccountWindowProfileTests: XCTestCase {
     }
 
     func testMainProcessSelectionExcludesSeparateProfiles() {
-        XCTAssertTrue(CodexConfiguration.isMainApplicationArguments("ChatGPT --remote-debugging-port=61234"))
-        XCTAssertFalse(CodexConfiguration.isMainApplicationArguments("ChatGPT --user-data-dir=/tmp/profile"))
-        XCTAssertFalse(CodexConfiguration.isMainApplicationArguments("ChatGPT --user-data-dir /tmp/profile"))
+        XCTAssertTrue(CodexConfiguration.isMainApplicationArguments(["ChatGPT", "--remote-debugging-port=61234"]))
+        XCTAssertFalse(CodexConfiguration.isMainApplicationArguments(["ChatGPT", "--user-data-dir=/tmp/profile"]))
+        XCTAssertFalse(CodexConfiguration.isMainApplicationArguments(["ChatGPT", "--user-data-dir", "/tmp/profile"]))
+        XCTAssertTrue(CodexConfiguration.isMainApplicationArguments(["ChatGPT", "/tmp/notes about --user-data-dir"]))
     }
 }

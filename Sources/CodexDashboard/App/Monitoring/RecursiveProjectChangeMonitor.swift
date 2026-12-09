@@ -12,12 +12,12 @@ final class RecursiveProjectChangeMonitor: @unchecked Sendable {
 
     private let projectPaths: Set<String>
     private let observedRoots: [(path: String, projectPaths: Set<String>)]
-    private let action: @MainActor @Sendable (Set<String>) async -> Void
+    private let action: @Sendable (Set<String>) async -> Void
     private var stream: FSEventStreamRef?
 
     init(
         projectPaths: Set<String>,
-        action: @escaping @MainActor @Sendable (Set<String>) async -> Void
+        action: @escaping @Sendable (Set<String>) async -> Void
     ) {
         self.projectPaths = projectPaths
         var pathsByObservedRoot: [String: Set<String>] = [:]
@@ -29,8 +29,9 @@ final class RecursiveProjectChangeMonitor: @unchecked Sendable {
         self.action = action
     }
 
-    func start() {
-        guard !projectPaths.isEmpty else { return }
+    @discardableResult
+    func start() -> Bool {
+        guard !projectPaths.isEmpty else { return false }
         let streamContext = StreamContext(monitor: self)
         var context = FSEventStreamContext(
             version: 0,
@@ -38,20 +39,28 @@ final class RecursiveProjectChangeMonitor: @unchecked Sendable {
             // dispatch queue after its owner starts tearing it down. Keep a
             // context alive for the stream lifetime, but only a weak reference
             // to the monitor so the stream does not form an ownership cycle.
-            info: Unmanaged.passRetained(streamContext).toOpaque(),
-            retain: nil,
+            info: Unmanaged.passUnretained(streamContext).toOpaque(),
+            retain: { pointer in
+                guard let pointer else { return nil }
+                return UnsafeRawPointer(Unmanaged<StreamContext>.fromOpaque(pointer).retain().toOpaque())
+            },
             release: { pointer in
                 guard let pointer else { return }
                 Unmanaged<StreamContext>.fromOpaque(pointer).release()
             },
             copyDescription: nil
         )
-        let callback: FSEventStreamCallback = { _, context, _, eventPaths, _, _ in
+        let callback: FSEventStreamCallback = { _, context, count, eventPaths, eventFlags, _ in
             guard let context else { return }
             let streamContext = Unmanaged<StreamContext>
                 .fromOpaque(context)
                 .takeUnretainedValue()
             guard let monitor = streamContext.monitor else { return }
+            let droppedEvents = UInt32(kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped)
+            if (0..<count).contains(where: { eventFlags[$0] & droppedEvents != 0 }) {
+                monitor.notifyProjects(monitor.projectPaths)
+                return
+            }
             let pathArray = Unmanaged<CFArray>
                 .fromOpaque(eventPaths)
                 .takeUnretainedValue()
@@ -69,18 +78,26 @@ final class RecursiveProjectChangeMonitor: @unchecked Sendable {
             kFSEventStreamCreateFlagWatchRoot
                 | kFSEventStreamCreateFlagUseCFTypes
         )
-        guard let stream = FSEventStreamCreate(
-            nil,
-            callback,
-            &context,
-            Array(projectPaths) as CFArray,
-            FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
-            0.5,
-            flags
-        ) else { return }
-        self.stream = stream
+        let createdStream = withExtendedLifetime(streamContext) {
+            FSEventStreamCreate(
+                nil,
+                callback,
+                &context,
+                Array(projectPaths) as CFArray,
+                FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+                0.5,
+                flags
+            )
+        }
+        guard let stream = createdStream else { return false }
         FSEventStreamSetDispatchQueue(stream, DispatchQueue.global(qos: .utility))
-        FSEventStreamStart(stream)
+        guard FSEventStreamStart(stream) else {
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+            return false
+        }
+        self.stream = stream
+        return true
     }
 
     func stop() {
@@ -105,9 +122,13 @@ final class RecursiveProjectChangeMonitor: @unchecked Sendable {
                 affectedProjectPaths.formUnion(root.projectPaths)
             }
         }
-        guard !affectedProjectPaths.isEmpty else { return }
+        notifyProjects(affectedProjectPaths)
+    }
+
+    private func notifyProjects(_ paths: Set<String>) {
+        guard !paths.isEmpty else { return }
         let action = action
-        Task { @MainActor in await action(affectedProjectPaths) }
+        Task { await action(paths) }
     }
 
     private static func standardizedPath(_ path: String) -> String {

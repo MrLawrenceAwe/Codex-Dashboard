@@ -104,6 +104,11 @@ final class CodexThreadCatalogProviderTests: XCTestCase {
             try Data("edited".utf8).write(to: root.appendingPathComponent("notes.txt"))
         }
         state = try await blocked()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while state != [true, true], ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+            state = try await blocked()
+        }
         XCTAssertEqual(state, [true, true])
         try append(["type": "turn_aborted"], at: now + 3)
         try append(["type": "task_started"], at: now + 4)

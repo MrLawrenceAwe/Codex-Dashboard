@@ -4,11 +4,30 @@ import XCTest
 
 private actor WorktreeIdentity {
     var value: String? = "completed files"
+    private(set) var loads = 0
     func set(_ value: String?) { self.value = value }
-    func load() -> String? { value }
+    func load() -> String? {
+        loads += 1
+        return value
+    }
 }
 
 final class GitActionAvailabilityTests: XCTestCase {
+    func testIdleCheckpointIsReusedBetweenWorktreeEvents() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("idle-checkpoint-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let identity = WorktreeIdentity()
+        let availability = GitActionAvailability(fingerprint: { _ in await identity.load() })
+        let activity = [root.path: [ThreadLifecycleEvent(kind: .completed, timestamp: .distantPast)]]
+        for _ in 0..<3 {
+            let blocked = await availability.blockedWorktrees(activity: activity)
+            XCTAssertTrue(blocked.isEmpty)
+        }
+        let scans = await identity.loads
+        XCTAssertEqual(scans, 1)
+    }
+
     func testSubmoduleCompletionEnablesActionsAndNestedEditsLatchUntilCompletion() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("git-submodule-checkpoint-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -45,7 +64,11 @@ final class GitActionAvailabilityTests: XCTestCase {
         XCTAssertNotNil(original)
         let file = nested.appendingPathComponent("notes.txt")
         try Data("edited".utf8).write(to: file)
-        result = await availability.blockedWorktrees(activity: [root.path: [completion]])
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !result.contains(root.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+            result = await availability.blockedWorktrees(activity: [root.path: [completion]])
+        }
         XCTAssertTrue(result.contains(root.path))
         try Data("first".utf8).write(to: file)
         result = await availability.blockedWorktrees(activity: [root.path: [completion]])
@@ -135,10 +158,10 @@ final class GitActionAvailabilityTests: XCTestCase {
         XCTAssertTrue(result.contains(path))
     }
 
-    func testEditsAfterCompletionAlsoBlockBeforeAnotherResponseStarts() async {
+    func testPeriodicRecheckDetectsEditsWithoutAWorktreeEvent() async {
         let identity = WorktreeIdentity()
-        let availability = GitActionAvailability(fingerprint: { _ in await identity.load() })
-        let path = "/tmp/project"
+        let availability = GitActionAvailability(maximumCheckpointAge: .zero, fingerprint: { _ in await identity.load() })
+        let path = FileManager.default.temporaryDirectory.path
         let event = ThreadLifecycleEvent(kind: .completed, timestamp: .distantPast)
         _ = await availability.blockedWorktrees(activity: [path: [event]])
         await identity.set("edit after completion")

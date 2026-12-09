@@ -52,7 +52,7 @@ final class ProjectGitChangeMonitor {
         let repositoryProjectPaths = Set(pathsByGitURL.values.flatMap { $0 })
         let projectChangeMonitor = RecursiveProjectChangeMonitor(
             projectPaths: repositoryProjectPaths,
-            action: { [weak self] paths in self?.scheduleProjectRefresh(for: paths) }
+            action: { [weak self] paths in await self?.scheduleProjectRefresh(for: paths) }
         )
         projectChangeMonitor.start()
         self.projectChangeMonitor = projectChangeMonitor

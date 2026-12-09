@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 enum CodexConfiguration {
@@ -69,8 +70,12 @@ enum CodexConfiguration {
     }
 
     static func devToolsPort(inProcessArguments arguments: String) -> Int? {
+        devToolsPort(in: arguments.split(whereSeparator: \.isWhitespace))
+    }
+
+    private static func devToolsPort<Argument: StringProtocol>(in arguments: some Sequence<Argument>) -> Int? {
         let prefix = "--remote-debugging-port="
-        return arguments.split(whereSeparator: { $0.isWhitespace })
+        return arguments
             .first(where: { $0.hasPrefix(prefix) })
             .flatMap { Int($0.dropFirst(prefix.count)) }
             .flatMap { (1...65_535).contains($0) ? $0 : nil }
@@ -86,8 +91,8 @@ enum CodexConfiguration {
 
     // Explicit desktop profiles are separate account instances. Never restart,
     // foreground, or adopt their renderer as the main Dashboard connection.
-    static func isMainApplicationArguments(_ arguments: String) -> Bool {
-        !arguments.contains("--user-data-dir")
+    static func isMainApplicationArguments(_ arguments: [String]) -> Bool {
+        !arguments.dropFirst().contains { $0 == "--user-data-dir" || $0.hasPrefix("--user-data-dir=") }
     }
 
     static func processArguments(for identifier: pid_t) -> String? {
@@ -105,8 +110,36 @@ enum CodexConfiguration {
     }
 
     static func isMainApplication(_ application: NSRunningApplication) -> Bool {
-        guard let arguments = processArguments(for: application.processIdentifier) else { return false }
+        guard let arguments = processArgumentVector(for: application.processIdentifier) else { return false }
         return isMainApplicationArguments(arguments)
+    }
+
+    private static func processArgumentVector(for identifier: pid_t) -> [String]? {
+        // Read argv directly to keep process discovery fast on the main actor.
+        // The buffer also contains environment data past argv.
+        var query = [CTL_KERN, KERN_PROCARGS2, identifier]
+        var size = 0
+        guard sysctl(&query, UInt32(query.count), nil, &size, nil, 0) == 0,
+              size > MemoryLayout<Int32>.size else { return nil }
+        var buffer = Data(count: size)
+        let result = buffer.withUnsafeMutableBytes {
+            sysctl(&query, UInt32(query.count), $0.baseAddress, &size, nil, 0)
+        }
+        guard result == 0, size > MemoryLayout<Int32>.size, size <= buffer.count else { return nil }
+
+        let count = buffer.withUnsafeBytes { Int($0.loadUnaligned(as: Int32.self)) }
+        // argc is followed by the executable path and NUL padding before argv.
+        guard count > 0,
+              let pathEnd = buffer[MemoryLayout<Int32>.size..<size].firstIndex(of: 0),
+              var start = buffer[(pathEnd + 1)..<size].firstIndex(where: { $0 != 0 }),
+              count <= size - start else { return nil }
+        var arguments: [String] = []
+        for _ in 0..<count {
+            guard let end = buffer[start..<size].firstIndex(of: 0) else { return nil }
+            arguments.append(String(decoding: buffer[start..<end], as: UTF8.self))
+            start = end + 1
+        }
+        return arguments
     }
 
     private static func runningCodexDevToolsPort() -> Int? {
@@ -114,9 +147,9 @@ enum CodexConfiguration {
             withBundleIdentifier: bundleIdentifier
         ).sorted { ($0.launchDate ?? .distantPast) > ($1.launchDate ?? .distantPast) }
         for application in applications {
-            guard let arguments = processArguments(for: application.processIdentifier),
+            guard let arguments = processArgumentVector(for: application.processIdentifier),
                   isMainApplicationArguments(arguments),
-                  let port = devToolsPort(inProcessArguments: arguments)
+                  let port = devToolsPort(in: arguments.dropFirst())
             else { continue }
             return port
         }
