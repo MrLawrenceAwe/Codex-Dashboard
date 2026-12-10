@@ -7,7 +7,7 @@ const { test } = require('node:test');
 const source = fs.readFileSync(path.join(__dirname,
   '../../Sources/CodexDashboard/Resources/Dashboard/Todos/todo-composer-actions.js'), 'utf8');
 
-function harness({ missingEditor = false, presetFails = false, newChat = false, runTransfer } = {}) {
+function harness({ missingEditor = false, presetFails = false, newChat = false, canOpenChat = true, runTransfer } = {}) {
   const item = { id: 'todo', title: 'Review release', project: { id: 'project' },
     preset: presetFails ? { model: 'example' } : null };
   const thread = { id: 'thread', title: 'Release' };
@@ -36,7 +36,7 @@ function harness({ missingEditor = false, presetFails = false, newChat = false, 
       activeComposerProjectID: () => item.project.id,
       isThreadSelected: () => true,
     },
-    codexHost: { navigateToThread() {}, newChat: async () => true },
+    codexHost: { navigateToThread() {}, newChat: () => canOpenChat },
     domUtils: {
       waitFor: async predicate => predicate() || predicate(),
       delay: async () => {},
@@ -98,4 +98,13 @@ test('new-chat missing editor warns without reopening To-dos', async () => {
   assert.equal(state.warnings.length, 1);
   assert.equal(state.warnings[0].textContent,
     'Could not find the new chat editor. Return to To-dos and try again.');
+});
+
+test('an unavailable project action keeps the to-do in the list and reports the failure', async () => {
+  const state = harness({ newChat: true, canOpenChat: false });
+  await state.openNewChat();
+  assert.equal(state.opens, 1);
+  assert.equal(state.composer.innerText, '');
+  assert.equal(state.notice.hidden, false);
+  assert.equal(state.notice.textContent, 'Could not start a new chat in this to-do’s project.');
 });

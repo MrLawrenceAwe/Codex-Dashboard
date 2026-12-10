@@ -301,19 +301,18 @@ const codexUIContracts = (() => {
     }, []);
   }
 
-  function selectProject(projectID) {
+  function startProjectChat(projectID) {
     const row = sidebarProjects.findRow(projectID);
-    if (!row) return false;
+    // The project row carries its own New chat action. Clicking the row itself
+    // can just expand it, and the global New chat action can open a projectless draft.
     for (const fiber of parentFibers(row)) {
-      const props = fiber.memoizedProps || fiber.pendingProps;
-      const select = props?.projectId === projectID ? props.selectAction?.onSelect : null;
-      if (typeof select === 'function') {
-        select();
-        return true;
-      }
+      const action = fiber.memoizedProps?.actions?.props;
+      if (action?.group?.projectId !== projectID || typeof action.onStartNewThread !== 'function') continue;
+      if (action.newThreadDisabledReason != null) return false;
+      action.onStartNewThread();
+      return true;
     }
-    row.click();
-    return true;
+    return false;
   }
 
   function threadRow(threadID) {
@@ -737,7 +736,7 @@ const codexUIContracts = (() => {
     sidebarThreads,
     projects,
     sidebarProjects,
-    selectProject,
+    startProjectChat,
     threadRow,
     isThreadSelected,
     activeComposerThreadID,

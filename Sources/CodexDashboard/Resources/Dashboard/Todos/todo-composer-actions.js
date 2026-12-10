@@ -168,7 +168,12 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
     transferring = true;
     try {
       const projectID = item.project?.id || null;
-      if (!await codexHost.newChat(projectID) || isDestroyed()) return;
+      const opened = await codexHost.newChat(projectID);
+      if (isDestroyed()) return;
+      if (!opened) {
+        showTransferError('Could not start a new chat in this to-do’s project.');
+        return;
+      }
       pageState.close();
       await insertTodoIntoComposer(item, { kind: 'newChat', projectID });
     } finally {

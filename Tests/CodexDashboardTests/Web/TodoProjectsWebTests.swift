@@ -136,11 +136,12 @@ final class TodoProjectsWebTests: SerializedDashboardWebTestCase {
               const stored = JSON.parse(localStorage.getItem('codex-dashboard.todos')).items[0];
               window.__todoProjectNames = projectNames;
               window.__todoProjectID = stored.project.id;
-              window.__todoSelectedProjects = [];
-              document.querySelector('[data-app-action-sidebar-project-id="dashboard"]').addEventListener('click', () => {
-                window.__todoSelectedProjects.push('dashboard');
+              window.__projectlessChats = 0;
+              document.getElementById('new-chat').addEventListener('click', () => window.__projectlessChats++);
+              window.addEventListener('message', event => {
+                if (event.data?.type === 'new-projectless-task') window.__projectlessChats++;
               });
-              document.getElementById('new-chat').addEventListener('click', () => {
+              mockTodoProjectNewChat('dashboard', () => {
                 window.__todoNewChatOpened = (window.__todoNewChatOpened || 0) + 1;
                 window.__oldTodoComposer = document.getElementById('old-composer');
                 setTimeout(() => {
@@ -173,7 +174,7 @@ final class TodoProjectsWebTests: SerializedDashboardWebTestCase {
               document.querySelector('[data-todo-project]').selectedOptions[0].textContent,
               window.__todoNewChatOpened,
               document.getElementById('new-composer').value,
-              window.__todoSelectedProjects,
+              window.__projectlessChats,
               window.__oldTodoComposer.value,
             ]
             """
@@ -185,17 +186,14 @@ final class TodoProjectsWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(values[2] as? String, "Codex Dashboard")
         XCTAssertEqual(values[3] as? Int, 1)
         XCTAssertEqual(values[4] as? String, "Ship project tags\n\nInclude the new chat action.")
-        XCTAssertEqual(values[5] as? [String], ["dashboard"])
+        XCTAssertEqual(values[5] as? Int, 0)
         XCTAssertEqual(values[6] as? String, "")
 
         // Starting another task in the same project can reuse the editor node.
         _ = try await webView.evaluateAsyncJavaScript("""
         (() => {
-          const original = document.getElementById('new-chat');
-          const newChat = original.cloneNode(true);
-          original.replaceWith(newChat);
           window.__reusedTodoComposer = document.getElementById('new-composer');
-          newChat.addEventListener('click', () => {
+          mockTodoProjectNewChat('dashboard', () => {
             window.__reusedTodoComposer.value = '';
           });
           window.__codexDashboard.openTodos();

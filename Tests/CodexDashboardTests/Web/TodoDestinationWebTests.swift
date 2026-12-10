@@ -97,7 +97,7 @@ final class TodoDestinationWebTests: SerializedDashboardWebTestCase {
             html: """
             <!doctype html><html><body>
               <aside role="navigation">
-                <button class="sidebar-item" id="new-chat">New chat</button>
+                <button class="sidebar-item">New chat</button>
                 <div data-app-action-sidebar-project-row data-app-action-sidebar-project-id="project-a"
                   data-app-action-sidebar-project-label="Project A"></div>
               </aside>
@@ -120,7 +120,7 @@ final class TodoDestinationWebTests: SerializedDashboardWebTestCase {
           form.querySelector('[data-todo-new-title]').value = 'Project A task';
           form.requestSubmit();
           await window.__waitForTodoSaves();
-          document.getElementById('new-chat').addEventListener('click', () => {
+          mockTodoProjectNewChat('project-a', () => {
             setTimeout(() => { \(destinationChange) }, 100);
           });
           document.querySelector('[data-todo-new-thread]').click();

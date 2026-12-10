@@ -24,3 +24,11 @@ function createTodoDependencies({ store, imageStore }) {
   window.__waitForTodoTransfers = transfers.wait;
   return { store, runSave: saves.run, runTransfer: transfers.run };
 }
+
+window.mockTodoProjectNewChat = function (projectID, onStartNewThread) {
+  const row = document.querySelector(`[data-app-action-sidebar-project-id="${CSS.escape(projectID)}"]`);
+  row.__reactFiber$test = { memoizedProps: {
+    projectId: projectID,
+    actions: { props: { group: { projectId: projectID }, onStartNewThread } },
+  } };
+};

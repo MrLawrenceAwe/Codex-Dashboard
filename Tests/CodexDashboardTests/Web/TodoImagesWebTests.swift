@@ -101,7 +101,7 @@ final class TodoImagesWebTests: SerializedDashboardWebTestCase {
             html: """
             <!doctype html><html><head><meta charset="utf-8"></head><body>
               <aside role="navigation">
-                <button class="sidebar-item" id="new-chat">New chat</button>
+                <button class="sidebar-item">New chat</button>
                 <div data-app-action-sidebar-project-row data-app-action-sidebar-project-id="dashboard"
                   data-app-action-sidebar-project-label="Codex Dashboard"></div>
               </aside>
@@ -144,7 +144,7 @@ final class TodoImagesWebTests: SerializedDashboardWebTestCase {
             """
             (async () => {
               window.fetch = () => Promise.reject(new TypeError('Codex renderer rejects data URLs'));
-              document.getElementById('new-chat').addEventListener('click', () => {
+              mockTodoProjectNewChat('dashboard', () => {
                 const composer = document.createElement('textarea');
                 composer.placeholder = 'Do anything';
                 composer.addEventListener('paste', (event) => {
