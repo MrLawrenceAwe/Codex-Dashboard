@@ -44,8 +44,9 @@ const reviewLoopSetupView = (() => {
         <fieldset class="review-limits"><legend class="review-visually-hidden">Testing and publishing settings</legend>
         <label class="review-live-testing">Live testing<select data-review-live-testing aria-label="Live testing" aria-describedby="review-live-testing-help"><option value="false" selected>Off</option><option value="true">On</option></select></label>
         <p id="review-live-testing-help" class="review-field-help review-live-testing-help">Test the running app during review.</p>
-        <label class="review-extension">Reload browser extension<select data-review-extension aria-describedby="review-extension-help"><option value="false" selected>No</option><option value="true">Yes</option></select></label>
-        <p id="review-extension-help" class="review-field-help review-extension-help">Reload before live testing and after fixes that need live verification. If a reload fails, the loop waits for you to reload it.</p>
+        <label class="review-browser-extension" hidden><input type="checkbox" data-review-browser-extension> Browser extension?</label>
+        <label class="review-extension" hidden>Reload browser extension<select data-review-extension aria-describedby="review-extension-help"><option value="false" selected>No</option><option value="true">Yes</option></select></label>
+        <p id="review-extension-help" class="review-field-help review-extension-help" hidden>Reload before live testing and after fixes that need live verification. If a reload fails, the loop waits for you to reload it.</p>
         <label class="review-mute-test-playback"><input type="checkbox" data-review-mute-test-playback> Mute test playback</label>
         <label class="review-remote-push" hidden>Remote push<select data-review-push aria-label="Push review fixes to remote"><option value="false" selected>Keep commits local</option><option value="true">Push after each fix round</option></select></label>
         <p class="review-field-help review-push-help" hidden>Dashboard checks for remote changes and verifies the fixes again if it needs to merge. If push fails, resolve the issue and select Resume.</p>
@@ -79,7 +80,7 @@ const reviewLoopSetupView = (() => {
       reviewType: reviewTypeID,
       liveTesting,
       preserveUICopy: reviewType?.supportsPreservingUICopy === true && root.querySelector('[data-review-preserve-ui-copy]').checked,
-      reloadExtensionBeforeTesting: liveTesting && value('[data-review-extension]') === 'true',
+      reloadExtensionBeforeTesting: liveTesting && root.querySelector('[data-review-browser-extension]').checked && value('[data-review-extension]') === 'true',
       muteTestPlayback: liveTesting && root.querySelector('[data-review-mute-test-playback]').checked,
       pushToRemote: project?.canPush === true && value('[data-review-push]') === 'true',
       speed: value('[data-review-speed]'),
@@ -119,8 +120,12 @@ const reviewLoopSetupView = (() => {
     root.querySelector('.review-live-testing-help').hidden = liveTesting.hidden;
     if (liveTesting.hidden) liveTesting.querySelector('select').value = 'false';
     const liveTestingEnabled = !liveTesting.hidden && liveTesting.querySelector('select').value === 'true';
+    const browserExtension = root.querySelector('.review-browser-extension');
+    browserExtension.hidden = !liveTestingEnabled;
+    const browserExtensionToggle = browserExtension.querySelector('input');
+    if (browserExtension.hidden) browserExtensionToggle.checked = false;
     const extension = root.querySelector('.review-extension');
-    extension.hidden = !liveTestingEnabled;
+    extension.hidden = !browserExtensionToggle.checked;
     root.querySelector('.review-extension-help').hidden = extension.hidden;
     if (extension.hidden) extension.querySelector('select').value = 'false';
     const muteTestPlayback = root.querySelector('.review-mute-test-playback');

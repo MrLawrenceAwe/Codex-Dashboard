@@ -37,6 +37,7 @@ const reviewLoopPage = (() => {
       queueAction(reviewLoopSetupView.readSettings());
     });
     details.querySelector('[data-review-live-testing]').addEventListener('change', () => reviewLoopSetupView.renderReviewSettings());
+    details.querySelector('[data-review-browser-extension]').addEventListener('change', () => reviewLoopSetupView.renderReviewSettings());
     details.querySelector('[data-review-project]').addEventListener('change', () => reviewLoopSetupView.renderReviewSettings());
     details.querySelector('[data-review-type]').addEventListener('change', () => reviewLoopSetupView.renderReviewSettings());
     for (const kind of ['review', 'fix']) {

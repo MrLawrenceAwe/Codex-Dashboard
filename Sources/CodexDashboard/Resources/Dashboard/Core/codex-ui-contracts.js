@@ -681,13 +681,12 @@ const codexUIContracts = (() => {
         const workflowRunning = containsMessage(menu.children, ['localConversation.gitActions.cancelWorkflow']);
         return { threadID: scope.conversationId, path: scope.target.root, hostID: scope.target.hostId, trigger, menu, workflowRunning };
       }
-      // The checkout row stays mounted when the summary defers its Git queries
-      // and omits the Git menu. Find the registered command from that row.
-      if (scope.deferQueries !== true) continue;
+      // A checkout can register the Commit command without listing it in the
+      // summary menu, whether or not the summary has loaded its Git status.
       const summary = ancestors.find(fiber => fiber.memoizedProps?.surface === 'summary-panel'
-        && fiber.memoizedProps.deferGitQueries === true && fiber.memoizedProps.registerCommands === true);
+        && typeof fiber.memoizedProps.deferGitQueries === 'boolean' && fiber.memoizedProps.registerCommands === true);
       const registrar = summary?.child;
-      if (registrar?.memoizedProps?.deferQueries !== true) continue;
+      if (!registrar || registrar.memoizedProps?.deferQueries !== summary.memoizedProps.deferGitQueries) continue;
       // Read this checkout's registration. A window-wide command could route to
       // another mounted chat, and the full Git command can push without a dialog.
       const lastEffect = registrar.child?.updateQueue?.lastEffect;

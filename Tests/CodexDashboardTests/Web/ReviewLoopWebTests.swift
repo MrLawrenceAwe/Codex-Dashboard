@@ -687,37 +687,52 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
                                 false, "true", true, true, true, "false", false, true, "false", false])
     }
 
-    func testExtensionReloadOptionRequiresLiveTestingAndQueuesSelection() async throws {
+    func testExtensionReloadOptionRequiresLiveTestingAndBrowserExtensionToggle() async throws {
         let webView = try await DashboardWebTestHarness.mountedWebView(html: DashboardWebTestHarness.basicHostHTML, baseURL: URL(string: "https://review-loop.test"))
         let result = try await webView.evaluateAsyncJavaScript("""
         (() => {
           const api = window.__codexDashboard;
           const snapshot = {reviewTypes: \(Self.reviewTypesJSON),projects:[{id:'p',name:'Example',path:'/tmp/example'}],models:\(Self.modelsJSON),loops:[],error:null};
           api.applyReviewPageSnapshot(snapshot);
+          api.openReviews();
           document.querySelector('[data-review-model]').value = 'model-a';
           document.querySelector('[data-fix-model]').value = 'model-a';
           const live = document.querySelector('[data-review-live-testing]');
+          const testing = document.querySelector('.review-testing-options');
+          testing.open = true;
+          const browserExtension = document.querySelector('[data-review-browser-extension]');
           const extension = document.querySelector('[data-review-extension]');
-          const results = [extension.parentElement.hidden, extension.value];
+          const help = document.querySelector('#review-extension-help');
+          const visible = element => element.getClientRects().length > 0;
+          const results = [visible(browserExtension), visible(extension), extension.value];
           live.value = 'true';
           live.dispatchEvent(new Event('change'));
+          results.push(visible(browserExtension), browserExtension.checked, visible(extension), visible(help));
+          browserExtension.click();
           extension.value = 'true';
-          results.push(extension.parentElement.hidden);
+          results.push(visible(extension), visible(help));
           document.querySelector('[data-review-start]').click();
           const action = JSON.parse(api.pendingReviewAction());
           results.push(action.reloadExtensionBeforeTesting, extension.disabled);
           api.applyReviewPageSnapshot({...snapshot, acknowledgedActionID:action.id});
           results.push(extension.value);
-          live.value = 'false';
-          live.dispatchEvent(new Event('change'));
-          results.push(extension.parentElement.hidden, extension.value);
+          browserExtension.click();
+          results.push(visible(extension), visible(help), extension.value);
           extension.value = 'true';
           document.querySelector('[data-review-start]').click();
-          results.push(JSON.parse(api.pendingReviewAction()).reloadExtensionBeforeTesting);
+          const actionWithoutExtension = JSON.parse(api.pendingReviewAction());
+          results.push(actionWithoutExtension.reloadExtensionBeforeTesting);
+          api.applyReviewPageSnapshot({...snapshot, acknowledgedActionID:actionWithoutExtension.id});
+          browserExtension.click();
+          extension.value = 'true';
+          live.value = 'false';
+          live.dispatchEvent(new Event('change'));
+          results.push(visible(browserExtension), browserExtension.checked, visible(extension), extension.value);
           return results;
         })()
         """) as? [AnyHashable]
-        XCTAssertEqual(result, [true, "false", false, true, true, "true", true, "false", false])
+        XCTAssertEqual(result, [false, false, "false", true, false, false, false, true, true,
+                                true, true, "true", false, false, "false", false, false, false, false, "false"])
     }
 
     func testReviewTypesQueueSelectedFocusAndKeepPromptContextOptional() async throws {

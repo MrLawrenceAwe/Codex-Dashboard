@@ -34,6 +34,7 @@ function setup() {
   };
   for (const [label, field] of [
     ['.review-live-testing', '[data-review-live-testing]'],
+    ['.review-browser-extension', '[data-review-browser-extension]'],
     ['.review-extension', '[data-review-extension]'],
     ['.review-preserve-ui-copy', '[data-review-preserve-ui-copy]'],
     ['.review-mute-test-playback', '[data-review-mute-test-playback]'],

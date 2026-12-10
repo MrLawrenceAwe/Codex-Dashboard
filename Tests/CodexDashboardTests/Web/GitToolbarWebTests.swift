@@ -97,7 +97,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(reasons, [wait, wait, "No unpushed commits."])
     }
 
-    private func fixture(noRemote: Bool = false, deferredGit: Bool = false,
+    private func fixture(noRemote: Bool = false, registeredGitCommand: Bool? = nil,
                          restoredProject: Bool = false, pinnedSummary: Bool = false) async throws -> WKWebView {
         let webView = try await DashboardWebTestHarness.mountedWebView(html: """
         <!doctype html><html><body>
@@ -224,19 +224,20 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             }
             attachGit('other-git', 'other', '/tmp/other');
             attachGit('current-git', 'current', '/tmp/current');
-            if (\(deferredGit)) {
+            const deferGitQueries = \(registeredGitCommand.map { String($0) } ?? "null");
+            if (deferGitQueries !== null) {
               const git = document.getElementById('current-git');
               const oldMenu = git.__reactFiber$test.return;
               const scope = oldMenu.return;
-              scope.memoizedProps.deferQueries = true;
+              scope.memoizedProps.deferQueries = deferGitQueries;
               const effect = {
                 deps: [null, true, () => oldMenu.memoizedProps.onOpenChange(true), 'git.commit'],
                 inst: { destroy() {} }
               };
               effect.next = effect;
               const summary = {
-                memoizedProps: { surface: 'summary-panel', deferGitQueries: true, registerCommands: true },
-                child: { memoizedProps: { deferQueries: true }, child: { updateQueue: { lastEffect: effect } } },
+                memoizedProps: { surface: 'summary-panel', deferGitQueries, registerCommands: true },
+                child: { memoizedProps: { deferQueries: deferGitQueries }, child: { updateQueue: { lastEffect: effect } } },
                 return: scope
               };
               document.getElementById('checkout-item').__reactFiber$test = { return: summary };
@@ -269,7 +270,17 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
     }
 
     func testDeferredNativeGitCommandUsesTheMatchingDialogForAllThreeShortcuts() async throws {
-        let webView = try await fixture(deferredGit: true)
+        try await verifyRegisteredGitCommand(deferQueries: true)
+    }
+
+    func testLoadedSummaryWithoutGitMenuUsesTheMatchingDialogForAllThreeShortcuts() async throws {
+        try await verifyRegisteredGitCommand(deferQueries: false)
+    }
+
+    private func verifyRegisteredGitCommand(deferQueries: Bool) async throws {
+        let webView = try await fixture(registeredGitCommand: deferQueries)
+        let compatibility = try await webView.evaluateJavaScript("window.__codexDashboard.readGitToolbar()") as? String
+        XCTAssertEqual(compatibility, "compatible")
         _ = try await webView.evaluateJavaScript("window.showCommitDialog = true; window.commitsAhead = 1")
         for command in ["commit", "commit-and-push", "push"] {
             let button = #"document.querySelector('[data-git-action="\#(command)"]')"#
