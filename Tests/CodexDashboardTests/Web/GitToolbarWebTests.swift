@@ -119,40 +119,18 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
           <script>
             window.selected = 'current';
             window.noRemote = \(noRemote);
-            let remoteListener;
-            let sequence = 0;
-            crypto.randomUUID = () => `toolbar-${++sequence}`;
-            window.electronBridge = {
-              subscribeToWorkerMessages(worker, callback) { if (worker === 'git') remoteListener = callback; return () => {}; },
-              sendWorkerMessageFromView(worker, message) {
-                if (worker === 'git' && message.request?.method === 'status-summary') {
-                  setTimeout(() => remoteListener({
-                    type: 'worker-response', workerId: 'git', response: {
-                      id: message.request.id, method: 'status-summary',
-                      result: { type: 'ok', value: { type: 'success',
-                        stagedCount: 0, unstagedCount: window.uncommittedCount ?? 1, untrackedCount: 0 } }
-                    }
-                  }), 10);
-                  return Promise.resolve();
+            window.electronBridge = { connectGitWorker() {} };
+            window.gitClient = {
+              async request({ method }) {
+                await new Promise(resolve => setTimeout(resolve, 10));
+                if (method === 'status-summary') {
+                  return { type: 'success', stagedCount: 0, unstagedCount: window.uncommittedCount ?? 1, untrackedCount: 0 };
                 }
-                if (worker === 'git' && message.request?.method === 'branch-ahead-count') {
+                if (method === 'branch-ahead-count') {
                   window.aheadChecks = (window.aheadChecks || 0) + 1;
-                  setTimeout(() => remoteListener({
-                    type: 'worker-response', workerId: 'git', response: {
-                      id: message.request.id, method: 'branch-ahead-count',
-                      result: { type: 'ok', value: { commitsAhead: window.commitsAhead ?? 0 } }
-                    }
-                  }), 10);
-                  return Promise.resolve();
+                  return { commitsAhead: window.commitsAhead ?? 0 };
                 }
-                if (worker === 'git' && message.type === 'worker-request') setTimeout(() => remoteListener({
-                  type: 'worker-response', workerId: 'git', response: {
-                    id: message.request.id, method: 'git-context', result: { type: 'ok', value: {
-                      status: 'complete', remotes: window.noRemote ? [] : [{ name: 'origin' }], remotesOmitted: 0
-                    } }
-                  }
-                }), 10);
-                return Promise.resolve();
+                return { status: 'complete', remotes: window.noRemote ? [] : [{ name: 'origin' }], remotesOmitted: 0 };
               }
             };
             window.actions = [];
@@ -261,7 +239,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             };
           </script>
         </body></html>
-        """)
+        """, mockGitClient: true)
         let payload = try DashboardWebTestHarness.snapshotPayload(for: [
             .fixture(id: "current", checkoutPath: "/tmp/current", projectGitStatus: .uncommittedChangesAndUnpushedCommits),
         ])

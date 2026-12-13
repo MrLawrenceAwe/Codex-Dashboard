@@ -1,3 +1,9 @@
+async function loadCodexRendererRuntime() {
+  const entry = [...document.scripts].reverse().find(script =>
+    script.type === 'module' && script.src.startsWith(location.origin + '/assets/'));
+  return entry && (await import(entry.src)).__webpack_require__;
+}
+
 const codexUIContracts = (() => {
   const composerSelectors = [
     'textarea[placeholder="Do anything"]',
@@ -275,10 +281,7 @@ const codexUIContracts = (() => {
   }
 
   async function findSidebarChatRecency() {
-    const entry = [...document.scripts].reverse().find(script =>
-      script.type === 'module' && script.src.startsWith(location.origin + '/assets/'));
-    if (!entry) return;
-    const runtime = (await import(entry.src)).__webpack_require__;
+    const runtime = await loadCodexRendererRuntime();
     if (!runtime?.m) return;
 
     // Match Codex's Last updated selector across hashed bundle and export names.

@@ -35,7 +35,8 @@ enum DashboardWebTestHarness {
         html: String,
         baseURL: URL? = nil,
         clearLocalStorage: Bool = false,
-        trackTodoSaves: Bool = false
+        trackTodoSaves: Bool = false,
+        mockGitClient: Bool = false
     ) async throws -> WKWebView {
         let webView = makeWebView()
         webView.loadHTMLString(html, baseURL: baseURL)
@@ -48,7 +49,14 @@ enum DashboardWebTestHarness {
         let injection = trackTodoSaves
             ? try InjectionBundle.load(bootstrap: todoBootstrap())
             : try InjectionBundle.load()
-        _ = try await webView.evaluateJavaScript(injection.mountExpression)
+        let mountExpression = mockGitClient
+            ? try instrumentSource(
+                injection.mountExpression,
+                anchor: "const gitWorker = createGitWorker();",
+                replacement: "const gitWorker = createGitWorker(() => window.gitClient);"
+            )
+            : injection.mountExpression
+        _ = try await webView.evaluateJavaScript(mountExpression)
         return webView
     }
 

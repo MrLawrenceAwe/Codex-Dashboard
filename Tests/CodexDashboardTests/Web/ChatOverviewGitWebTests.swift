@@ -288,14 +288,10 @@ extension ChatOverviewWebTests {
           </aside><main>Conversation surface</main>
           <script>
             window.pushes = 0;
-            let requestSequence = 0;
-            crypto.randomUUID = () => `project-git-${++requestSequence}`;
-            const listeners = new Set();
-            window.electronBridge = {
-              subscribeToWorkerMessages(worker, listener) { listeners.add(listener); return () => listeners.delete(listener); },
-              sendWorkerMessageFromView(worker, message) {
-                if (message.type !== 'worker-request') return Promise.resolve();
-                const { id, method } = message.request;
+            window.electronBridge = { connectGitWorker() {} };
+            window.gitClient = {
+              async request({ method }) {
+                await new Promise(resolve => setTimeout(resolve, 10));
                 let value;
                 switch (method) {
                   case 'current-branch': value = { branch: 'main', isDetached: false }; break;
@@ -311,16 +307,12 @@ extension ChatOverviewWebTests {
                   case 'branch-ahead-count': value = { commitsAhead: window.pushes && !window.pushError ? 0 : 1 }; break;
                   default: value = {};
                 }
-                setTimeout(() => listeners.forEach(listener => listener({
-                  type: 'worker-response', workerId: 'git',
-                  response: { id, method, result: { type: 'ok', value } }
-                })), 10);
-                return Promise.resolve();
+                return value;
               }
             };
           </script>
         </body></html>
-        """)
+        """, mockGitClient: true)
         let payload = try DashboardWebTestHarness.snapshotPayload(for: [
             .fixture(id: "project-thread", checkoutPath: "/tmp/project", runState: .running,
                      projectGitStatus: .unpushedCommits),

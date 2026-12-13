@@ -1,70 +1,67 @@
-function createGitWorker() {
-  const pending = new Map();
-  let unsubscribe;
+async function findCodexGitWorkerClient() {
+  const runtime = await loadCodexRendererRuntime();
+  if (!runtime?.m) return null;
+
+  // Use Codex's Git client for its MessagePort handshake and cancellation.
+  // Match the protocol markers so hashed module and export names can change.
+  const modules = Object.keys(runtime.m).filter(id => {
+    const source = String(runtime.m[id]);
+    return source.includes('codex_desktop:git-worker-port') && source.includes('worker-request-cancel');
+  });
+  if (modules.length !== 1) return null;
+  const [getClient, ...otherExports] = Object.values(runtime(modules[0]));
+  if (otherExports.length || typeof getClient !== 'function') return null;
+  return getClient('git');
+}
+
+function createGitWorker(loadClient = findCodexGitWorkerClient) {
+  const pending = new Set();
+  let loading;
   let destroyed = false;
 
-  function receive(message) {
-    if (message?.type !== 'worker-response' || message.workerId !== 'git') return;
-    pending.get(message.response?.id)?.receive(message.response);
-  }
-
   function isAvailable() {
-    if (destroyed || typeof window.electronBridge?.sendWorkerMessageFromView !== 'function') return false;
-    try {
-      unsubscribe ??= window.electronBridge.subscribeToWorkerMessages?.('git', receive);
-    } catch {
-      return false;
-    }
-    return Boolean(unsubscribe);
+    return !destroyed && typeof window.electronBridge?.connectGitWorker === 'function';
   }
 
   function send(path, method, params, { operationSource, timeout, timeoutMessage }, complete) {
+    const unavailable = 'Codex’s Git worker is unavailable.';
     if (!isAvailable()) {
-      complete(new Error(destroyed ? 'Dashboard disconnected.' : 'Codex’s Git worker is unavailable.'));
+      complete(new Error(destroyed ? 'Dashboard disconnected.' : unavailable));
       return;
     }
-    const id = `dashboard-git-${crypto.randomUUID()}`;
-    const bridge = window.electronBridge;
+
+    const controller = new AbortController();
     function clearRequest() {
-      if (!pending.delete(id)) return false;
+      if (!pending.delete(cancel)) return false;
       clearTimeout(timer);
       return true;
     }
     function finish(error, value) {
       if (clearRequest()) complete(error, value);
     }
-    function cancel() {
-      if (!clearRequest()) return false;
-      try {
-        Promise.resolve(bridge.sendWorkerMessageFromView('git', {
-          type: 'worker-request-cancel', workerId: 'git', id,
-        })).catch(() => {});
-      } catch { /* The host may already be disconnected. */ }
-      return true;
+    function cancel(error) {
+      if (!clearRequest()) return;
+      controller.abort();
+      if (error) complete(error);
     }
-    function cancelWithError(error) {
-      if (cancel()) complete(error);
-    }
-    const timer = setTimeout(() => cancelWithError(new Error(timeoutMessage)), timeout);
-    pending.set(id, {
-      receive(response) {
-        if (response.method !== method || response.result?.type !== 'ok') {
-          finish(new Error(response.result?.error?.message || 'Codex could not complete the Git request.'));
-        } else {
-          finish(null, response.result.value);
-        }
-      },
-      cancelWithError,
+    const timer = setTimeout(() => cancel(new Error(timeoutMessage)), timeout);
+    pending.add(cancel);
+
+    loading ??= Promise.resolve().then(loadClient).then(client => {
+      if (typeof client?.request !== 'function') throw new Error(unavailable);
+      return client;
+    }).catch(error => {
+      loading = undefined;
+      throw error;
     });
-    const request = { id, method, enqueuedAtMs: Date.now(),
-      params: { cwd: path, hostConfig: { id: 'local' }, ...params, operationSource } };
-    try {
-      Promise.resolve(bridge.sendWorkerMessageFromView('git', {
-        type: 'worker-request', workerId: 'git', request,
-      })).catch(cancelWithError);
-    } catch (error) {
-      cancelWithError(error);
-    }
+
+    const signal = controller.signal;
+    loading.then(client => {
+      if (signal.aborted) return;
+      return client.request({
+        method, params: { cwd: path, hostConfig: { id: 'local' }, ...params, operationSource }, signal,
+      });
+    }).then(value => finish(null, value), finish);
     return cancel;
   }
 
@@ -80,9 +77,7 @@ function createGitWorker() {
   function destroy() {
     destroyed = true;
     const error = new Error('Dashboard disconnected. Check repository status before retrying.');
-    for (const entry of pending.values()) entry.cancelWithError(error);
-    unsubscribe?.();
-    unsubscribe = undefined;
+    for (const cancel of pending) cancel(error);
   }
 
   return { isAvailable, send, request, destroy };

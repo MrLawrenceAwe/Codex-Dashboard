@@ -151,12 +151,13 @@ teardown. Runtime warnings reach Diagnostics without rerunning unrelated probes.
 `Core/project-git-actions.js` handles blank project chats and dashboard project
 actions directly through the Git worker, independently of mounted chat menus. Message generation uses an ephemeral
 read-only app-server session through the existing RPC client. Worker requests are
-tracked by ID, mutation requests are never retried automatically, and teardown
-cancels pending requests and releases message-generation sessions.
+sent through Codex’s renderer client, which manages its Git MessagePort and
+matches responses by request ID. Mutation requests are never retried automatically.
+Teardown cancels pending requests and releases message-generation sessions.
 Commit actions require a diff before and after message generation. Oversized or
 missing diffs stop the action and direct the user to Codex's native commit dialog.
-`Core/git-worker.js` owns request IDs, response matching, timeouts, and
-cancellation for Git controls. The toolbar and overview share repository status
+`Core/git-worker.js` locates the renderer client by its Git protocol markers and
+owns request deadlines and cancellation for Git controls. The toolbar and overview share repository status
 reads and decoding through `Core/git-status.js`.
 
 `Core/git-toolbar.js` mounts repository actions in the header group containing

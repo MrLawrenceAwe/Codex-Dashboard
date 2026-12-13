@@ -14,59 +14,48 @@ function fixture({
 } = {}) {
   const workerCalls = [];
   const rpcCalls = [];
-  const listeners = new Set();
   const notifications = new Set();
   let current = true;
   let diffRequestCount = 0;
   let branchRequestCount = 0;
-  let requestSequence = 0;
   const source = ['git-worker', 'git-status', 'project-git-actions'].map(coreSource).join('\n');
   const { createGitWorker, createProjectGitActions } = vm.runInNewContext(
     source + '\n({ createGitWorker, createProjectGitActions })', {
-    crypto: { randomUUID: () => String(++requestSequence) },
+    AbortController,
     setTimeout, clearTimeout, setInterval, clearInterval,
     domUtils: { delay: () => Promise.resolve() },
     window: {
       addEventListener(type, listener) { if (type === 'message') notifications.add(listener); },
       removeEventListener(type, listener) { if (type === 'message') notifications.delete(listener); },
-      electronBridge: {
-      subscribeToWorkerMessages(worker, listener) {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-      sendWorkerMessageFromView(worker, message) {
-        if (message.type !== 'worker-request') return Promise.resolve();
-        const { id, method, params } = message.request;
-        workerCalls.push({ method, params });
-        let value;
-        switch (method) {
-          case 'current-branch':
-            branchRequestCount++;
-            if (leaveDuringBranchCheck && branchRequestCount === 2) current = false;
-            value = { branch: 'main', isDetached: false };
-            break;
-          case 'git-context': value = { remotes: [{ name: 'origin' }] }; break;
-          case 'commit-message-diff':
-            value = diffResponses[diffRequestCount++] ?? { type: 'success', unifiedDiff: '+Added a change' };
-            break;
-          case 'review-summary': value = { type: 'success', files: [{ path: 'app.js' }] }; break;
-          case 'commit': value = { status: 'success', commitSha: 'abc' }; break;
-          case 'upstream-branch': value = { branch: 'main', upstream: { branch: 'origin/main' } }; break;
-          case 'push': value = failPush
-            ? { status: 'error', execOutput: { output: 'Rejected by remote' } } : { status: 'success' }; break;
-          case 'status-summary': value = statusSummary; break;
-          case 'branch-ahead-count': value = aheadSummary; break;
-          default: throw new Error('Unexpected worker method ' + method);
-        }
-        queueMicrotask(() => listeners.forEach(listener => listener({
-          type: 'worker-response', workerId: 'git',
-          response: { id, method, result: { type: 'ok', value } },
-        })));
-        return Promise.resolve();
-      },
-    } },
+      electronBridge: { connectGitWorker() {} },
+    },
   });
-  const gitWorker = createGitWorker();
+  const gitWorker = createGitWorker(() => ({
+    request({ method, params }) {
+      workerCalls.push({ method, params });
+      let value;
+      switch (method) {
+        case 'current-branch':
+          branchRequestCount++;
+          if (leaveDuringBranchCheck && branchRequestCount === 2) current = false;
+          value = { branch: 'main', isDetached: false };
+          break;
+        case 'git-context': value = { remotes: [{ name: 'origin' }] }; break;
+        case 'commit-message-diff':
+          value = diffResponses[diffRequestCount++] ?? { type: 'success', unifiedDiff: '+Added a change' };
+          break;
+        case 'review-summary': value = { type: 'success', files: [{ path: 'app.js' }] }; break;
+        case 'commit': value = { status: 'success', commitSha: 'abc' }; break;
+        case 'upstream-branch': value = { branch: 'main', upstream: { branch: 'origin/main' } }; break;
+        case 'push': value = failPush
+          ? { status: 'error', execOutput: { output: 'Rejected by remote' } } : { status: 'success' }; break;
+        case 'status-summary': value = statusSummary; break;
+        case 'branch-ahead-count': value = aheadSummary; break;
+        default: throw new Error('Unexpected worker method ' + method);
+      }
+      return Promise.resolve(value);
+    },
+  }));
   const actions = createProjectGitActions({
     gitWorker,
     async requestRPC({ method, params }) {
@@ -104,46 +93,79 @@ function fixture({
   return { actions, destroy, workerCalls, rpcCalls, notifications, options: { isCurrent: () => current, report() {} } };
 }
 
-test('Git worker shares its subscription and discards replies to cancelled requests', async () => {
-  const messages = [];
-  let receive;
-  let subscriptionCount = 0;
-  let sequence = 0;
+test('Git worker shares client lookup and aborts only cancelled or timed out requests', async () => {
+  const requests = [];
+  let lookups = 0;
   const createGitWorker = vm.runInNewContext(coreSource('git-worker') + '\ncreateGitWorker', {
-    crypto: { randomUUID: () => String(++sequence) },
-    setTimeout, clearTimeout,
-    window: { electronBridge: {
-      subscribeToWorkerMessages(worker, listener) {
-        subscriptionCount++;
-        receive = listener;
-        return () => { receive = undefined; };
-      },
-      sendWorkerMessageFromView(worker, message) { messages.push(message); },
-    } },
+    AbortController, setTimeout, clearTimeout,
+    window: { electronBridge: { connectGitWorker() {} } },
   });
-  const worker = createGitWorker();
+  const worker = createGitWorker(() => {
+    lookups++;
+    return { request(input) {
+      return new Promise(resolve => requests.push({ ...input, resolve }));
+    } };
+  });
   const options = { operationSource: 'test', timeout: 2000, timeoutMessage: 'Timed out' };
-  function reply(request, value) {
-    receive({ type: 'worker-response', workerId: 'git',
-      response: { id: request.id, method: request.method, result: { type: 'ok', value } } });
-  }
+  const nextTask = () => new Promise(resolve => setImmediate(resolve));
   try {
     let receivedRemote = false;
+    const cancelBeforeDispatch = worker.send('/project', 'git-context', {}, options, () => { receivedRemote = true; });
+    cancelBeforeDispatch();
     const cancel = worker.send('/project', 'git-context', {}, options, () => { receivedRemote = true; });
-    const pendingStatus = worker.request('/project', 'status-summary', {}, options);
-    assert.equal(subscriptionCount, 1);
-    const [remote, status] = messages.map(message => message.request);
+    const statusPromise = worker.request('/project', 'status-summary', {}, options);
+    await nextTask();
+    assert.equal(lookups, 1);
+    assert.equal(requests.length, 2);
+    const [remote, status] = requests;
     cancel();
-    assert.equal(messages.at(-1).type, 'worker-request-cancel');
-    assert.equal(messages.at(-1).id, remote.id);
-    reply(remote, {});
+    assert.equal(remote.signal.aborted, true);
+    assert.equal(status.signal.aborted, false);
+    remote.resolve({});
+    status.resolve('status');
+    assert.equal(await statusPromise, 'status');
     assert.equal(receivedRemote, false);
-    reply(status, 'status');
-    assert.equal(await pendingStatus, 'status');
+
+    await assert.rejects(worker.request('/project', 'git-context', {}, { ...options, timeout: 10 }), /Timed out/);
+    assert.equal(requests.at(-1).signal.aborted, true);
+    const pending = worker.request('/project', 'git-context', {}, options);
+    await nextTask();
+    worker.destroy();
+    await assert.rejects(pending, /Dashboard disconnected/);
+    assert.equal(requests.at(-1).signal.aborted, true);
   } finally {
     worker.destroy();
   }
-  assert.equal(receive, undefined);
+});
+
+test('Git worker discovers the current Codex client and retries a lookup after modules load', async () => {
+  const modules = {};
+  const requests = [];
+  const runtime = id => {
+    assert.equal(id, 'test-hash');
+    return { x(workerID) {
+      assert.equal(workerID, 'git');
+      return { async request(input) { requests.push(input); return 'main'; } };
+    } };
+  };
+  runtime.m = modules;
+  const createGitWorker = vm.runInNewContext(coreSource('git-worker') + '\ncreateGitWorker', {
+    AbortController, setTimeout, clearTimeout, loadCodexRendererRuntime: async () => runtime,
+    window: { electronBridge: { connectGitWorker() {} } },
+  });
+  const worker = createGitWorker();
+  const options = { operationSource: 'test', timeout: 2000, timeoutMessage: 'Timed out' };
+  try {
+    await assert.rejects(worker.request('/project', 'current-branch', {}, options), /Git worker is unavailable/);
+    modules['test-hash'] = function () { return ['codex_desktop:git-worker-port', 'worker-request-cancel']; };
+    const branch = await worker.request('/project', 'current-branch', { root: '/project' }, options);
+    assert.equal(branch, 'main');
+    assert.equal(requests[0].params.cwd, '/project');
+    assert.equal(requests[0].params.hostConfig.id, 'local');
+    assert.equal(requests[0].params.operationSource, 'test');
+  } finally {
+    worker.destroy();
+  }
 });
 
 test('Repository status requires a successful summary and valid counts', async () => {
