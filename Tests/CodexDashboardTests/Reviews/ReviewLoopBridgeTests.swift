@@ -93,8 +93,13 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
         let devTools = ReviewBridgeDevTools()
         let bridge = ReviewLoopBridge(devTools: devTools, store: store, stateDatabaseURL: CodexConfiguration.stateDatabaseURL, makeDriver: { _ in driver })
         let loading = expectation(description: "Choices started")
+        let fetchedModels = expectation(description: "Models loaded while projects are pending")
         var release: CheckedContinuation<Void, Never>?
         var calls = 0
+        driver.onModels = {
+            fetchedModels.fulfill()
+            return [ReviewModel(modelID: "live-catalog-choice", displayName: "Live Catalog Choice", supportedReasoningEfforts: ["high"])]
+        }
         driver.onProjectsAsync = {
             calls += 1
             await withCheckedContinuation { continuation in
@@ -103,11 +108,13 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
             }
         }
         try await bridge.synchronize(targets: [target], threads: [])
-        await fulfillment(of: [loading], timeout: 2)
+        await fulfillment(of: [loading, fetchedModels], timeout: 2)
         try await bridge.synchronize(targets: [target], threads: [])
         XCTAssertEqual(calls, 1)
         let deliveries = await devTools.deliveryCount
         XCTAssertEqual(deliveries, 2)
+        let expression = await devTools.lastDelivery
+        XCTAssertTrue(expression?.contains("live-catalog-choice") == true)
         release?.resume()
         await bridge.waitForOperations()
     }
@@ -179,13 +186,17 @@ private actor ReviewBridgeDevTools: DevToolsServing {
     let unloadedThreadID: String?
     private var action: String?
     private(set) var deliveryCount = 0
+    private(set) var lastDelivery: String?
     init(unloadedThreadID: String? = nil) { self.unloadedThreadID = unloadedThreadID }
     func queue(_ action: ReviewLoopAction) throws {
         self.action = String(decoding: try JSONEncoder().encode(action), as: UTF8.self)
     }
     func mainRendererTargets() -> [DevToolsTarget] { [] }
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) -> Bool {
-        if expression.contains("applyReviewPageSnapshot") { deliveryCount += 1 }
+        if expression.contains("applyReviewPageSnapshot") {
+            deliveryCount += 1
+            lastDelivery = expression
+        }
         return true
     }
     func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) -> String? {

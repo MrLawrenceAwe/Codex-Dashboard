@@ -72,9 +72,11 @@ including projects currently hidden. Deleting a section moves its prompts to
 and clipboard text. Inserting a prompt fills the draft without sending it.
 
 Optional model settings select a model, reasoning effort, and Standard/Fast speed.
-Unavailable or locked settings stop prompt insertion. Saved model identifiers
-remain editable when Codex's model list changes. New prompt and to-do presets
-default to **GPT-6.2 Sol**. Use Diagnostics to import, export, or reveal the native
+Prompt and to-do model pickers share the live Codex catalog used by review loops.
+Saved model identifiers remain editable if they disappear from the catalog.
+Unavailable or locked settings stop prompt insertion. New presets default to
+**GPT-6.2 Sol** when the catalog offers it. **Use composer model** leaves the chat's model selection in place.
+Use Diagnostics to import, export, or reveal the native
 prompt-library file; rolling backups are kept beside it.
 Export saves queued prompt edits first. If the running Codex dashboard cannot be
 read, export reports an error and leaves any existing destination file intact.

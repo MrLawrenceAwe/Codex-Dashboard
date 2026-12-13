@@ -90,6 +90,7 @@ final class ReviewTestDriver: ReviewLoopDriving {
     var onStartTurnAsync: (() async -> Void)?
     var onReadThread: (() -> Void)?
     var onProjectsAsync: (() async -> Void)?
+    var onModels: (() -> [ReviewModel])?
     var onWorkspaceAsync: (() async -> Void)?
     var onPublish: (() -> Void)?
     var publicationReconciledRevisions: [String?] = []
@@ -97,7 +98,7 @@ final class ReviewTestDriver: ReviewLoopDriving {
         await onProjectsAsync?()
         return []
     }
-    func models() async throws -> [ReviewModel] { [] }
+    func models() async throws -> [ReviewModel] { onModels?() ?? [] }
     func reconcileAndPublishFix(_ commit: String, at path: String, expectedWorkspace: ReviewWorkspaceState,
                                 reconciledRevision: String?,
                                 checkActive: @escaping @MainActor @Sendable () throws -> Void) async throws -> ReviewPublicationOutcome {

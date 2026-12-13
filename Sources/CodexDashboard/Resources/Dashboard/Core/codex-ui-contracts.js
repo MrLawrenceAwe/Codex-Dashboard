@@ -502,6 +502,17 @@ const codexUIContracts = (() => {
       ));
   }
 
+  function hasMountedComposer() {
+    return Boolean(isVisible(composer())
+      || [...document.querySelectorAll('[data-composer-body]')].some(isVisible));
+  }
+
+  function hasComposerInsertionContract() {
+    const editor = composer();
+    return Boolean(editor && (editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement
+      || composerEditorView(editor)));
+  }
+
   function composerAddButton(promptDialogID = 'codex-dashboard-prompt-library-dialog') {
     const activeComposer = composer(promptDialogID);
     if (!activeComposer) return null;
@@ -515,6 +526,25 @@ const codexUIContracts = (() => {
       const nearbyButton = candidates.find((button) => container.contains(button));
       if (nearbyButton) return nearbyButton;
       container = container.parentElement;
+    }
+    return null;
+  }
+
+  function localModelCatalogQuery() {
+    // Read the same React Query catalog as Codex's own model picker.
+    for (const fiber of parentFibers(sidebar() || document.querySelector('[data-composer-body]'))) {
+      for (const scope of fiber.updateQueue?.memoCache?.data?.flat() ?? []) {
+        const queries = scope?.queryClient?.getQueryCache?.().getAll() ?? [];
+        const catalogs = queries.filter(query => {
+          const [domain, operation, host, , ...options] = query.queryKey;
+          return domain === 'models' && operation === 'list' && host === 'local' && query.isActive()
+            && !options.includes('page');
+        });
+        const catalog = catalogs.find(query => !query.queryKey.slice(4).some(
+          option => option?.modelProvider && option.modelProvider !== 'openai',
+        )) ?? (catalogs.length === 1 ? catalogs[0] : null);
+        if (catalog) return catalog;
+      }
     }
     return null;
   }
@@ -747,7 +777,10 @@ const codexUIContracts = (() => {
     markThreadsRead,
     showToast,
     composer,
+    hasMountedComposer,
+    hasComposerInsertionContract,
     composerAddButton,
+    localModelCatalogQuery,
     composerEditorView,
     modelPickerTrigger,
     modelPicker,

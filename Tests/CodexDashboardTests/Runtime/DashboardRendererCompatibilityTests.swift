@@ -56,7 +56,7 @@ extension DashboardRendererTests {
             checks.map(\.id),
             [
                 "renderer", "sidebar-host", "thread-navigation", "sidebar-unread", "sidebar-bulk-read",
-                "composer", "composer-controls", "profile-menu", "model-picker", "git-toolbar", "disable-push-without-remote",
+                "profile-menu", "composer", "composer-controls", "model-picker", "git-toolbar", "disable-push-without-remote",
             ]
         )
         XCTAssertTrue(checks.dropLast(2).allSatisfy { $0.status == .compatible })
@@ -75,6 +75,23 @@ extension DashboardRendererTests {
         XCTAssertTrue(expressions.contains {
             $0.contains("codexUIContracts.markThreadsRead([]).available")
         })
+    }
+    func testComposerChecksWaitForMountedComposerAndPreserveFailuresWhenMounted() async throws {
+        let target = DevToolsTarget(
+            id: "main", type: "page", url: "app://-/index.html", webSocketURL: "ws://127.0.0.1/main"
+        )
+        let devTools = StubRendererDevTools(targets: [target])
+        let checker = RendererCompatibilityChecker(devTools: devTools, contractSource: "")
+
+        let unmounted = await checker.checkComposer(in: target)
+        XCTAssertEqual(unmounted.map(\.status), [.pending, .pending, .pending])
+        let unmountedExpressions = await devTools.expressions()
+        XCTAssertEqual(unmountedExpressions.count, 1)
+        XCTAssertTrue(unmountedExpressions[0].contains("hasMountedComposer()"))
+
+        await devTools.setEvaluationResult(true, matching: "hasMountedComposer()")
+        let mounted = await checker.checkComposer(in: target)
+        XCTAssertEqual(mounted.map(\.status), [.warning, .warning, .warning])
     }
 
 }

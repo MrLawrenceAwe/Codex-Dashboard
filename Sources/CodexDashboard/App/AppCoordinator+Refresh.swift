@@ -36,7 +36,7 @@ extension AppCoordinator {
             do {
                 try await publishSnapshot(to: targets, using: dashboardRuntime)
                 guard !Task.isCancelled, !isPerformingAction, dashboardRuntime.maintainsDashboard else { return }
-                await retryModelSettingsWarning(using: dashboardRuntime, in: target)
+                await retryComposerChecks(using: dashboardRuntime, in: target)
                 guard !Task.isCancelled, !isPerformingAction, dashboardRuntime.maintainsDashboard else { return }
                 await recordSuccessfulDashboardMount()
             } catch {

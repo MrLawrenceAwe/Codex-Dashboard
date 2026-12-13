@@ -8,6 +8,7 @@ actor StubRendererDevTools: DevToolsServing {
     private let rendererTargets: [DevToolsTarget]
     private var evaluationResult = false
     private var evaluatedExpressions: [String] = []
+    private var matchingEvaluation: (expression: String, result: Bool)?
     private var failThreadChangesInTargetID: String?
 
     init(targets: [DevToolsTarget]) {
@@ -21,11 +22,18 @@ actor StubRendererDevTools: DevToolsServing {
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) -> Bool {
         evaluatedExpressions.append(expression)
         if target.id == failThreadChangesInTargetID, expression.contains("applyThreadChanges") { return false }
+        if let matchingEvaluation, expression.contains(matchingEvaluation.expression) {
+            return matchingEvaluation.result
+        }
         return evaluationResult
     }
 
     func setEvaluationResult(_ result: Bool) {
         evaluationResult = result
+    }
+
+    func setEvaluationResult(_ result: Bool, matching expression: String) {
+        matchingEvaluation = (expression, result)
     }
 
     func failThreadChanges(in targetID: String?) {

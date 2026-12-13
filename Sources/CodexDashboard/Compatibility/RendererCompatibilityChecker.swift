@@ -3,6 +3,21 @@ import Foundation
 @MainActor
 struct RendererCompatibilityChecker {
     static let modelSettingsID = "model-picker"
+    private static let composerChecks = [
+        (id: "composer", title: "Composer integration",
+         expression: "codexUIContracts.hasComposerInsertionContract()",
+         success: "A supported Codex composer and insertion contract are available for saved prompts.",
+         failure: "The mounted composer does not expose a supported insertion contract."),
+        (id: "composer-controls", title: "Composer controls",
+         expression: "Boolean(codexUIContracts.composerAddButton())",
+         success: "Codex exposes an Add button beside the active composer for prompt-library integration.",
+         failure: "No compatible Add button was found beside the mounted composer."),
+        (id: modelSettingsID, title: "Model settings controls",
+         expression: "codexUIContracts.probeModelPickerControls()",
+         success: "Codex exposes the model-picker and reasoning controls used by saved prompt presets.",
+         failure: "The model-picker or reasoning controls used by saved prompt presets were not found.")
+    ]
+    static let composerCheckIDs = Set(composerChecks.map(\.id))
 
     private let devTools: any DevToolsServing
     private let contractSource: String
@@ -68,29 +83,6 @@ struct RendererCompatibilityChecker {
             in: target
         ))
         checks.append(await inspect(
-            id: "composer",
-            title: "Composer integration",
-            expression: contractExpression(
-                "(() => { const composer = codexUIContracts.composer(); return Boolean(composer && (composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement || codexUIContracts.composerEditorView(composer))); })()"
-            ),
-            failureStatus: .warning,
-            compatibleDetail: "A supported Codex composer and insertion contract are available for saved prompts.",
-            failureDetail: "No supported composer insertion contract is currently mounted.",
-            in: target
-        ))
-
-        checks.append(await inspect(
-            id: "composer-controls",
-            title: "Composer controls",
-            expression: contractExpression(
-                "Boolean(codexUIContracts.composerAddButton())"
-            ),
-            failureStatus: .warning,
-            compatibleDetail: "Codex exposes an Add button beside the active composer for prompt-library integration.",
-            failureDetail: "No compatible composer Add button is currently mounted.",
-            in: target
-        ))
-        checks.append(await inspect(
             id: "profile-menu",
             title: "Account menu integration",
             expression: contractExpression(
@@ -101,23 +93,46 @@ struct RendererCompatibilityChecker {
             failureDetail: "The compatible profile-menu entry point was not found.",
             in: target
         ))
-        checks.append(await checkModelSettings(in: target))
+        checks += await checkComposer(in: target)
         checks += await GitControlsBridge(devTools: devTools).synchronize(in: targets)
         return checks
     }
 
-    func checkModelSettings(in target: DevToolsTarget) async -> CompatibilityCheck {
-        await inspect(
-            id: Self.modelSettingsID,
-            title: "Model settings controls",
-            expression: contractExpression(
-                "codexUIContracts.probeModelPickerControls()"
-            ),
-            failureStatus: .warning,
-            compatibleDetail: "Codex exposes the model-picker and reasoning controls used by saved prompt presets.",
-            failureDetail: "The model-picker or reasoning controls used by saved prompt presets were not found.",
+    func checkComposer(
+        in target: DevToolsTarget,
+        ids: Set<String> = composerCheckIDs
+    ) async -> [CompatibilityCheck] {
+        let checks = Self.composerChecks.filter { ids.contains($0.id) }
+        guard !checks.isEmpty else { return [] }
+
+        let readiness = await inspect(
+            id: "composer-readiness",
+            title: "Composer readiness",
+            expression: contractExpression("codexUIContracts.hasMountedComposer()"),
+            failureStatus: .pending,
+            compatibleDetail: "",
+            failureDetail: "Waiting for Codex to show a composer.",
             in: target
         )
+        guard readiness.status == .compatible else {
+            return checks.map {
+                CompatibilityCheck(id: $0.id, title: $0.title, status: readiness.status, detail: readiness.detail)
+            }
+        }
+
+        var results: [CompatibilityCheck] = []
+        for check in checks {
+            results.append(await inspect(
+                id: check.id,
+                title: check.title,
+                expression: contractExpression(check.expression),
+                failureStatus: .warning,
+                compatibleDetail: check.success,
+                failureDetail: check.failure,
+                in: target
+            ))
+        }
+        return results
     }
 
     private func contractExpression(_ expression: String) -> String {

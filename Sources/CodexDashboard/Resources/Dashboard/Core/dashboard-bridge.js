@@ -111,7 +111,14 @@ window.__codexDashboard = {
   readGitToolbar: () => dashboardNavigation.isOpen() ? 'pending' : gitToolbar.readCompatibility(),
   requestAppServer: codexRPCClient.request,
   pendingReviewAction: reviewLoopPage.pendingAction,
-  applyReviewPageSnapshot: reviewLoopPage.applySnapshot,
+  applyReviewPageSnapshot(snapshot) {
+    if (composerPresets.applyModels(snapshot.models)) {
+      promptLibrary.refresh();
+      todoList.refreshPresetSummaries();
+      chatOverview.requestRender();
+    }
+    return reviewLoopPage.applySnapshot(snapshot);
+  },
   ensureMounted: ensureDashboardMounted,
   destroy() {
     dashboardLifecycle.destroy();

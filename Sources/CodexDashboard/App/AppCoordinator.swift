@@ -48,7 +48,7 @@ final class AppCoordinator: ObservableObject {
     let phoneUsageNotifier: any PhoneUsageNotifying
     let synchronizationCoalescer = SynchronizationCoalescer()
     var compatibilityCheckTask: Task<Void, Never>?
-    var nextModelSettingsRetry: ContinuousClock.Instant?
+    var nextComposerCheckRetry: ContinuousClock.Instant?
     private(set) var dashboardRuntime: (any DashboardRuntime)?
     var refreshGeneration = 0
     var automaticRestartAttempts = 0

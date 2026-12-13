@@ -7,10 +7,14 @@ final class ReviewLoopBridge {
     private let coordinator: ReviewLoopCoordinator
     private let makeDriver: (DevToolsTarget) -> any ReviewLoopDriving
     private var choicesTask: Task<Void, Never>?
+    private var modelsTask: Task<Void, Never>?
     private var advanceTasks: [UUID: Task<Void, Never>] = [:]
     private var nextAdvanceByID: [UUID: ContinuousClock.Instant] = [:]
     private var stopTasks: [UUID: Task<Void, Never>] = [:]
-    private var models: [ReviewModel] = []
+    private var models: [ReviewModel]?
+    private var modelTargetID: String?
+    private var lastModelRefresh: Date?
+    private var modelError: String?
     private var projects: [ReviewProject] = []
     private var pushableProjectIDs: Set<String> = []
     private var lastChoicesRefresh: Date?
@@ -32,6 +36,7 @@ final class ReviewLoopBridge {
 
     deinit {
         choicesTask?.cancel()
+        modelsTask?.cancel()
         for task in advanceTasks.values { task.cancel() }
         for task in stopTasks.values { task.cancel() }
     }
@@ -39,13 +44,14 @@ final class ReviewLoopBridge {
     // Restart/account preflights drain work before checking for active chats.
     // Normal snapshot delivery must never await remote publication or inspection.
     func waitForOperations() async {
-        let tasks = [choicesTask].compactMap { $0 } + Array(advanceTasks.values) + Array(stopTasks.values)
+        let tasks = [choicesTask, modelsTask].compactMap { $0 } + Array(advanceTasks.values) + Array(stopTasks.values)
         for task in tasks { await task.value }
     }
 
     func synchronize(targets: [DevToolsTarget], threads: [RendererThread]) async throws {
         guard let target = targets.first else { return }
         let driver = makeDriver(target)
+        scheduleModelRefresh(using: driver, targetID: target.id)
         scheduleChoicesRefresh(using: driver)
         try await handleActions(in: targets, using: driver)
         scheduleAdvances(using: driver, threads: threads)
@@ -73,7 +79,6 @@ final class ReviewLoopBridge {
             defer { choicesTask = nil }
             do {
                 let latestProjects = try await driver.projects()
-                let latestModels = try await driver.models()
                 var latestPushableIDs: Set<String> = []
                 for project in latestProjects where project.workspaceKindHint == .git {
                     if await ReviewGitPublisher.hasPushDestination(at: project.path) {
@@ -82,10 +87,36 @@ final class ReviewLoopBridge {
                 }
                 projects = latestProjects
                 pushableProjectIDs = latestPushableIDs
-                models = latestModels
                 lastChoicesRefresh = .now
                 actionError = nil
             } catch { actionError = error.localizedDescription }
+        }
+    }
+
+    private func scheduleModelRefresh(using driver: any ReviewLoopDriving, targetID: String) {
+        if modelTargetID != targetID {
+            modelsTask?.cancel()
+            modelTargetID = targetID
+            models = nil
+            lastModelRefresh = nil
+            modelError = nil
+        }
+        let retryInterval: TimeInterval = modelError == nil ? 60 : 15
+        guard modelsTask == nil,
+              lastModelRefresh.map({ Date.now.timeIntervalSince($0) >= retryInterval }) ?? true else { return }
+        lastModelRefresh = .now
+        modelsTask = Task { [self] in
+            defer { modelsTask = nil }
+            do {
+                let latestModels = try await driver.models()
+                guard !Task.isCancelled, modelTargetID == targetID else { return }
+                models = latestModels
+                modelError = nil
+            } catch {
+                // A failed fetch leaves the most recent catalog available to all pickers.
+                guard !Task.isCancelled, modelTargetID == targetID else { return }
+                modelError = error.localizedDescription
+            }
         }
     }
 
@@ -172,7 +203,7 @@ final class ReviewLoopBridge {
             throw ReviewLoopError("Choose a review model and a fix model before starting a loop.")
         }
         for selection in [reviewSelection, fixSelection] {
-            guard let model = models.first(where: { $0.modelID == selection.modelID }),
+            guard let model = models?.first(where: { $0.modelID == selection.modelID }),
                   selection.reasoningEffort.map(model.supportedReasoningEfforts.contains) ?? true else {
                 throw ReviewLoopError("Choose available review and fix models with supported reasoning efforts.")
             }
@@ -198,7 +229,7 @@ final class ReviewLoopBridge {
                                          reviewTypes: ReviewType.allCases.map(ReviewTypeOption.init),
                                          loops: loops,
                                          progress: progress,
-                                         error: coordinator.error ?? actionError,
+                                         error: coordinator.error ?? actionError ?? modelError,
                                          acknowledgedActionID: acknowledgedActionID)
         _ = try await devTools.evaluateBoolean(RendererScript.deliverReviewPageSnapshot(snapshot), in: target)
     }

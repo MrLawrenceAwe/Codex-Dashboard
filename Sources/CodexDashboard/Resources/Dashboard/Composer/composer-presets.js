@@ -1,18 +1,5 @@
 const composerPresets = (() => {
-  const models = [
-    ['gpt-6.2-sol', 'GPT-6.2 Sol'],
-    ['gpt-6.2-astra', 'GPT-6.2 Astra'],
-    ['gpt-6.1-terra', 'GPT-6.1 Terra'],
-    ['gpt-6.1-sol', 'GPT-6.1 Sol'],
-    ['gpt-6-astra', 'GPT-6 Astra'],
-    ['gpt-6-sol', 'GPT-6 Sol'],
-    ['gpt-6-luna', 'GPT-6 Luna'],
-    ['gpt-5.6-sol', 'GPT-5.6 Sol'],
-    ['gpt-5.6-terra', 'GPT-5.6 Terra'],
-    ['gpt-5.6-luna', 'GPT-5.6 Luna'],
-    ['gpt-5.5', 'GPT-5.5'],
-    ['gpt-5.4-mini', 'GPT-5.4 Mini'],
-  ];
+  let models;
   const optionLabels = {
     low: 'Low',
     medium: 'Medium',
@@ -35,6 +22,37 @@ const composerPresets = (() => {
     return label(reasoningEfforts, value) || value;
   }
 
+  function formatModelLabel(name) {
+    // The app server uses a hyphen after the GPT version where the picker uses a space.
+    return name.replace(/^(GPT-\d+(?:\.\d+)?)-/i, '$1 ');
+  }
+
+  function modelLabel(id) {
+    return label(models ?? [], id);
+  }
+
+  function defaultModel() {
+    const id = COMPOSER_PRESET_SCHEMA.defaults.model;
+    return modelLabel(id) ? id : '';
+  }
+
+  function modelOptions(selected) {
+    return selectOptions([['', 'Use composer model'], ...(models ?? [])], selected);
+  }
+
+  function applyModels(catalog) {
+    if (!Array.isArray(catalog)) return false;
+    const options = catalog.map(({ modelID, displayName }) => [modelID, formatModelLabel(displayName)]);
+    if (JSON.stringify(models) === JSON.stringify(options)) return false;
+    models = options;
+    document.querySelectorAll('select[data-composer-preset-field="model"]').forEach((select) => {
+      const selected = select.value || (select.hasAttribute('data-preset-model-awaiting-default') ? defaultModel() : '');
+      select.innerHTML = modelOptions(selected);
+      select.removeAttribute('data-preset-model-awaiting-default');
+    });
+    return true;
+  }
+
   function isValid(preset) {
     if (!preset || typeof preset !== 'object' || Array.isArray(preset)) return false;
     return (preset.model === undefined || (typeof preset.model === 'string' && Boolean(preset.model.trim())))
@@ -54,7 +72,7 @@ const composerPresets = (() => {
   function summary(preset) {
     if (!preset) return [];
     return [
-      preset.model && (label(models, preset.model) || `Saved model · ${preset.model}`),
+      preset.model && (modelLabel(preset.model) || `Saved model · ${preset.model}`),
       label(reasoningEfforts, preset.reasoningEffort),
       label(speeds, preset.speed),
     ].filter(Boolean);
@@ -69,19 +87,23 @@ const composerPresets = (() => {
   }
 
   function fieldsMarkup(preset, attributes) {
-    return [
-      ['model', 'Model', models],
+    const awaitingDefault = !models && !preset ? ' data-preset-model-awaiting-default' : '';
+    const model = preset ? preset.model || '' : defaultModel();
+    const modelField = `<label>Model<select data-composer-preset-field="model" ${attributes.model}${awaitingDefault}>${modelOptions(model)}</select></label>`;
+    const otherFields = [
       ['reasoningEffort', 'Reasoning effort', reasoningEfforts],
       ['speed', 'Speed', speeds],
     ].map(([key, title, options]) => `<label>${title}<select data-composer-preset-field="${key}" ${attributes[key]}>${selectOptions(options, preset?.[key] || COMPOSER_PRESET_SCHEMA.defaults[key])}</select></label>`).join('\n');
+    return modelField + otherFields;
   }
 
   function readFields(fields) {
     return normalize(Object.fromEntries(
       [...fields.querySelectorAll('[data-composer-preset-field]')]
+        .filter((field) => field.value)
         .map((field) => [field.dataset.composerPresetField, field.value]),
     ));
   }
 
-  return { readFields, fieldsMarkup, isValid, label, models, normalize, reasoningLabel, speeds, summary };
+  return { applyModels, readFields, fieldsMarkup, formatModelLabel, isValid, label, modelLabel, normalize, reasoningLabel, speeds, summary };
 })();

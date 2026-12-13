@@ -16,30 +16,39 @@ extension AppCoordinator {
         await task.value
     }
 
-    func retryModelSettingsWarning(using runtime: any DashboardRuntime, in target: DevToolsTarget) async {
+    func retryComposerChecks(using runtime: any DashboardRuntime, in target: DevToolsTarget) async {
         guard !isCheckingCompatibility, !keyboardActivityDetector.hasRecentKeyboardActivity,
-              let previous = compatibilityReport?.checks.first(where: { $0.id == RendererCompatibilityChecker.modelSettingsID }),
-              previous.status == .warning || previous.status == .unavailable
-        else { return }
+              let previousChecks = compatibilityReport?.checks else { return }
+        let retryIDs = Set(previousChecks.filter {
+            RendererCompatibilityChecker.composerCheckIDs.contains($0.id)
+                && ($0.status == .pending || $0.status == .warning || $0.status == .unavailable)
+        }.map(\.id))
+        guard !retryIDs.isEmpty else { return }
 
         let now = ContinuousClock.now
-        if let nextModelSettingsRetry, now < nextModelSettingsRetry { return }
-        // The probe may briefly open the picker. Avoid repeating it on every catalog refresh.
-        nextModelSettingsRetry = now + .seconds(30)
+        if let nextComposerCheckRetry, now < nextComposerCheckRetry { return }
+        // The model probe may briefly open the picker. Throttle retries across catalog refreshes.
+        nextComposerCheckRetry = now + .seconds(30)
         let fullCheckDate = lastCompatibilityCheck
-        let result = await runtime.checkModelSettings(in: target)
+        let results = await runtime.checkComposer(in: target, ids: retryIDs)
         guard !Task.isCancelled, !isPerformingAction, runtime.maintainsDashboard,
               !isCheckingCompatibility, lastCompatibilityCheck == fullCheckDate,
-              result.status == .compatible,
-              let checks = compatibilityReport?.checks, checks.contains(previous)
+              let checks = compatibilityReport?.checks
         else { return }
 
-        nextModelSettingsRetry = nil
-        compatibilityReport = CompatibilityReport(checks: checks.map { $0.id == result.id ? result : $0 })
+        let updatedChecks = checks.map { previous in
+            guard let result = results.first(where: { $0.id == previous.id }),
+                  result.status != previous.status,
+                  result.status == .compatible || previous.status == .pending
+            else { return previous }
+            return result
+        }
+        updatePublished(\.compatibilityReport, to: CompatibilityReport(checks: updatedChecks))
     }
 
     private func performCompatibilityCheck() async {
         let report = await compatibilityMonitor.check(runtime: dashboardRuntime)
+        nextComposerCheckRetry = nil
         compatibilityReport = report
         lastCompatibilityCheck = .now
 

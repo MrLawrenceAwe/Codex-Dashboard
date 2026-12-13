@@ -46,10 +46,11 @@ const composerModelPicker = (() => {
     return waitFor(visibleMenu, isCurrent);
   }
 
-  function matchesLabel(element, label) {
-    return element.getAttribute('aria-label') === label
+  function matchesLabel(element, label, format = value => value) {
+    const expected = format(label);
+    return format(element.getAttribute('aria-label') || '') === expected
       || [element, ...element.querySelectorAll('*')].some((node) => (
-        node.textContent.trim().replace(/\s+/g, ' ') === label
+        format(node.textContent.trim().replace(/\s+/g, ' ')) === expected
       ));
   }
 
@@ -74,8 +75,10 @@ const composerModelPicker = (() => {
       menu = await waitFor(() => picker()?.dataset.modelPickerView === 'advanced' && picker(), isCurrent);
     }
     if (!menu || !isCurrent()) return false;
-    const option = [...menu.querySelectorAll('[role="menuitemradio"]')]
-      .find((candidate) => isAvailable(candidate) && matchesLabel(candidate, label));
+    const format = value => composerPresets.formatModelLabel(value).toLowerCase();
+    const option = [...menu.querySelectorAll('[role="menuitemradio"]')].find((candidate) => (
+      isAvailable(candidate) && matchesLabel(candidate, label, format)
+    ));
     if (!option) return false;
     // Locked rows open purchase/access dialogs rather than selecting a model.
     const description = option.getAttribute('aria-describedby')?.split(/\s+/)
@@ -141,8 +144,7 @@ const composerModelPicker = (() => {
   async function applyPreset(preset, { isCurrent = () => true } = {}) {
     if (!isCurrent()) return false;
     if (!preset) return true;
-    const modelLabel = composerPresets.label(composerPresets.models, preset.model);
-    if (preset.model && !modelLabel) return false;
+    const modelLabel = preset.model && (composerPresets.modelLabel(preset.model) || preset.model);
     const selections = [
       [selectModel, modelLabel],
       [selectEffort, preset.reasoningEffort],

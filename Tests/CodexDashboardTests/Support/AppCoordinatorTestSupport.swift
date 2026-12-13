@@ -324,7 +324,8 @@ final class CoordinatorMemoryCredentialVault: AccountCredentialVault, @unchecked
 final class StubDashboardRuntime: DashboardRuntime {
     var gitControlsCompatibilityChecks: [CompatibilityCheck] = []
     var modelSettingsStatus: CompatibilityStatus = .warning
-    private(set) var modelSettingsCheckCount = 0
+    var composerCheckResults: [CompatibilityCheck] = []
+    private(set) var composerCheckRequests: [Set<String>] = []
     var codexIsRunning: Bool
     let codexLaunchDate: Date? = nil
     var maintainsDashboard: Bool
@@ -426,14 +427,15 @@ final class StubDashboardRuntime: DashboardRuntime {
             + gitControlsCompatibilityChecks
     }
 
-    func checkModelSettings(in target: DevToolsTarget) async -> CompatibilityCheck {
-        modelSettingsCheckCount += 1
-        return CompatibilityCheck(
+    func checkComposer(in target: DevToolsTarget, ids: Set<String>) async -> [CompatibilityCheck] {
+        composerCheckRequests.append(ids)
+        let modelSettings = CompatibilityCheck(
             id: RendererCompatibilityChecker.modelSettingsID,
             title: "Model settings controls",
             status: modelSettingsStatus,
             detail: "Live probe result"
         )
+        return (composerCheckResults + [modelSettings]).filter { ids.contains($0.id) }
     }
 }
 

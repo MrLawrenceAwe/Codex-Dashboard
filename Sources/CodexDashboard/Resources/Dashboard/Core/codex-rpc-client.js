@@ -8,9 +8,24 @@ const codexRPCClient = (() => {
     if (entry) entry.finish(message.message);
   }
   window.addEventListener('message', receive);
-  function request({ method, params }) {
+  async function request({ method, params }) {
+    if (method === 'model/list' && params?.cursor == null) {
+      const catalog = codexUIContracts.localModelCatalogQuery();
+      if (catalog) {
+        try {
+          const cached = catalog.state.data;
+          const result = cached && !catalog.isStale()
+            ? cached : await catalog.fetch(undefined, { cancelRefetch: false });
+          if (Array.isArray(result?.data) && result.nextCursor == null) {
+            return JSON.stringify({ result });
+          }
+        } catch (error) {
+          return JSON.stringify({ error: { message: String(error?.message || error) } });
+        }
+      }
+    }
     if (!methods.has(method) || typeof window.electronBridge?.sendMessageFromView !== 'function') {
-      return Promise.resolve(JSON.stringify({ error: { message: 'The Codex connection is unavailable.' } }));
+      return JSON.stringify({ error: { message: 'The Codex connection is unavailable.' } });
     }
     const id = `dashboard-rpc-${crypto.randomUUID()}`;
     return new Promise((resolve) => {

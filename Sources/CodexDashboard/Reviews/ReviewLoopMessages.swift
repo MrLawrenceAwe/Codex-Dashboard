@@ -26,7 +26,7 @@ struct ReviewLoopAction: Codable, Sendable {
 
 struct ReviewPageSnapshot: Encodable, Sendable {
     let projects: [ReviewProjectChoice]
-    let models: [ReviewModel]
+    let models: [ReviewModel]?
     let reviewTypes: [ReviewTypeOption]
     let loops: [ReviewLoopDisplaySnapshot]
     let progress: [String: ReviewLoopProgress]

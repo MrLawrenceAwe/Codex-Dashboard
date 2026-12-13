@@ -51,5 +51,14 @@ const threads = [
     sharesGroupRepository: true,
   },
 ];
+window.__codexDashboard.applyReviewPageSnapshot({
+  models: [
+    { modelID: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol' },
+    { modelID: 'gpt-6-luna', displayName: 'GPT-6 Luna' },
+    { modelID: 'gpt-6.2-sol', displayName: 'GPT-6.2 Sol' },
+  ],
+  projects: [],
+  loops: [],
+});
 window.__codexDashboard.applyThreads(threads);
 window.__codexDashboard.openChatOverview();

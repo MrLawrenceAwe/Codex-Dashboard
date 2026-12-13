@@ -1182,6 +1182,37 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(result, ["project/list", "local", "thread/resume", "turn/interrupt", true])
     }
 
+    func testModelRequestUsesCodexCatalogAndRefreshesStaleData() async throws {
+        let webView = try await DashboardWebTestHarness.mountedWebView(
+            html: DashboardWebTestHarness.basicHostHTML, baseURL: URL(string: "https://review-loop.test")
+        )
+        let result = try await webView.evaluateAsyncJavaScript("""
+        (async () => {
+          let stale = false, refreshed = 0, sent = 0;
+          const catalog = {
+            queryKey: ['models', 'list', 'local', 'chatgpt', 100, { modelProvider: 'openai' }],
+            isActive: () => true, isStale: () => stale,
+            state: { data: { data: [{ model: 'cached-choice' }], nextCursor: null } },
+            fetch: async () => { refreshed += 1; return { data: [{ model: 'live-choice' }], nextCursor: null }; },
+          };
+          const remote = { ...catalog, queryKey: ['models', 'list', 'remote'], state: { data: { data: [] } } };
+          const provider = { ...remote, queryKey: ['models', 'list', 'local', 'apikey', 100, { modelProvider: 'other' }] };
+          const queryClient = { getQueryCache: () => ({ getAll: () => [remote, provider, catalog] }) };
+          document.querySelector('aside').__reactFiber$test = {
+            return: { updateQueue: { memoCache: { data: [[{ queryClient }]] } } },
+          };
+          window.electronBridge = { sendMessageFromView: async () => { sent += 1; throw Error('wrong transport'); } };
+          const request = async () => JSON.parse(await window.__codexDashboard.requestAppServer({
+            method: 'model/list', params: { limit: 100 },
+          })).result.data[0].model;
+          const cached = await request();
+          stale = true;
+          return [cached, await request(), refreshed, sent];
+        })()
+        """) as? [AnyHashable]
+        XCTAssertEqual(result, ["cached-choice", "live-choice", 1, 0])
+    }
+
     func testTeardownSettlesPendingRequestWithoutRetry() async throws {
         let webView = try await DashboardWebTestHarness.mountedWebView(html: DashboardWebTestHarness.basicHostHTML, baseURL: URL(string: "https://review-loop.test"))
         let result = try await webView.evaluateAsyncJavaScript("""

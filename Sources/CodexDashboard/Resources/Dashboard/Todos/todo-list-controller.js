@@ -366,6 +366,7 @@ function createTodoList({
     mountPage,
     open,
     applyVisibility: pageState.applyVisibility,
+    refreshPresetSummaries: () => todoListView.refreshPresetSummaries(items),
     refreshThreadOptions: formController.refreshThreadOptions,
     refreshSidebarActions: sidebarActions.refresh,
   };

@@ -53,7 +53,7 @@ extension PromptLibraryWebTests {
     }
 
     func testPromptPresetIsStoredDisplayedAndAppliedBeforeInsertion() async throws {
-        try await checkPresetApplication(speedFlyout: false, model: "gpt-6.2-astra", label: "GPT-6.2 Astra")
+        try await checkPresetApplication(speedFlyout: false, model: "gpt-catalog-preview", label: "Catalog Preview")
     }
 
     func testPromptPresetUsesAssociatedSpeedFlyout() async throws {
@@ -74,6 +74,13 @@ extension PromptLibraryWebTests {
         _ = try await webView.evaluateJavaScript(
             """
             void (async () => {
+              const api = window.__codexDashboard;
+              const catalog = [
+                { modelID: 'gpt-6.2-sol', displayName: 'GPT-6.2-Sol' },
+                { modelID: 'gpt-catalog-preview', displayName: 'Catalog Preview' },
+                { modelID: 'gpt-6-luna', displayName: 'GPT-6-Luna' },
+              ];
+              api.applyReviewPageSnapshot({ models: catalog, projects: [], loops: [] });
               const shell = document.querySelector('.composer-shell');
               const trigger = document.createElement('button');
               trigger.dataset.composerNavigationTarget = 'reasoning';
@@ -124,7 +131,7 @@ extension PromptLibraryWebTests {
                 viewToggle.textContent = 'Select model';
                 viewToggle.addEventListener('click', () => showView('advanced'));
                 compact.append(viewToggle);
-                ['GPT-6.2 Sol', 'GPT-6.2 Astra', 'GPT-6 Luna'].forEach((label) => {
+                ['Catalog Preview', 'GPT-6.2 Sol', 'GPT-6 Luna'].forEach((label) => {
                   const option = document.createElement('div');
                   option.setAttribute('role', 'menuitemradio');
                   const name = document.createElement('span');
@@ -309,11 +316,20 @@ extension PromptLibraryWebTests {
               const summary = [...document.querySelectorAll('.dashboard-prompt-preset-summary em')]
                 .map((item) => item.textContent);
               document.querySelector('[data-prompt-edit]').click();
-              const selectedLabel = document.querySelector('[name="presetModel"]')
-                .selectedOptions[0].textContent;
+              const content = document.querySelector('[name="content"]');
+              content.value = 'Edited while loading';
+              content.focus();
+              window.__codexDashboard.applyReviewPageSnapshot({
+                models: [{ modelID: 'new-model', displayName: 'New Model' }], projects: [], loops: [],
+              });
+              const select = document.querySelector('[name="presetModel"]');
+              const selectedLabel = select.selectedOptions[0].textContent;
+              const draftPreserved = document.activeElement === content;
+              const newChoice = select.querySelector('[value="new-model"]').textContent;
               document.querySelector('[data-prompt-form] button[type="submit"]').click();
               const stored = JSON.parse(window.__codexDashboard.exportPromptLibrary());
-              return [summary, selectedLabel, stored.prompts[0].preset.model];
+              return [summary, selectedLabel, stored.prompts[0].preset.model,
+                draftPreserved, newChoice, stored.prompts[0].content];
             })()
             """
         ) as? [Any]
@@ -322,6 +338,9 @@ extension PromptLibraryWebTests {
         XCTAssertEqual(values[0] as? [String], ["Saved model · gpt-7-preview", "High", "Fast"])
         XCTAssertEqual(values[1] as? String, "Saved model · gpt-7-preview")
         XCTAssertEqual(values[2] as? String, "gpt-7-preview")
+        XCTAssertEqual(values[3] as? Bool, true)
+        XCTAssertEqual(values[4] as? String, "New Model")
+        XCTAssertEqual(values[5] as? String, "Edited while loading")
     }
 
     func testNewPromptCanBeSavedWithoutModelPreset() async throws {

@@ -346,8 +346,8 @@ final class DashboardRenderer {
         await compatibilityChecker.check(hasThreads: lastSnapshot.map { !$0.threads.isEmpty } ?? true)
     }
 
-    func checkModelSettings(in target: DevToolsTarget) async -> CompatibilityCheck {
-        await compatibilityChecker.checkModelSettings(in: target)
+    func checkComposer(in target: DevToolsTarget, ids: Set<String>) async -> [CompatibilityCheck] {
+        await compatibilityChecker.checkComposer(in: target, ids: ids)
     }
 
     private func deliverAccountPopover(

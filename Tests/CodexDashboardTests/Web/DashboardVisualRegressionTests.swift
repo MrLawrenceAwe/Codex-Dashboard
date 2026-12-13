@@ -100,6 +100,14 @@ final class DashboardVisualRegressionTests: SerializedDashboardWebTestCase {
         _ = try await webView.evaluateJavaScript(
             """
             (() => {
+              window.__codexDashboard.applyReviewPageSnapshot({
+                models: [
+                  { modelID: 'gpt-5.6-sol', displayName: 'GPT-5.6 Sol' },
+                  { modelID: 'gpt-5.6-terra', displayName: 'GPT-5.6 Terra' },
+                  { modelID: 'gpt-5.5', displayName: 'GPT-5.5' },
+                ],
+                projects: [], loops: [],
+              });
               window.__codexDashboard.applyThreads((\(payload)).threads);
               window.__codexDashboard.openChatOverview();
               const testStyle = document.createElement('style');

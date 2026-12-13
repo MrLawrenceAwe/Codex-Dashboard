@@ -24,10 +24,22 @@ const todoListView = (() => {
 
   function itemPresetMarkup(item) {
     return `<details class="todo-preset" data-todo-preset-details>
-      <summary>${domUtils.escapeHTML((composerPresets.summary(item.preset).join(' · ') || 'Model settings'))}</summary>
+      <summary>${domUtils.escapeHTML(presetSummary(item.preset))}</summary>
       <label class="todo-preset-toggle"><input type="checkbox" data-todo-preset-enabled${item.preset ? ' checked' : ''}>Save model settings</label>
       ${presetFields(item.preset, 'item')}
     </details>`;
+  }
+
+  function presetSummary(preset) {
+    return composerPresets.summary(preset).join(' · ') || 'Model settings';
+  }
+
+  function refreshPresetSummaries(items) {
+    const presets = new Map(items.map(item => [item.id, item.preset]));
+    const page = document.getElementById(dashboardElements.elementIDs.todoPage);
+    page?.querySelectorAll('[data-todo-id]').forEach((row) => {
+      row.querySelector('[data-todo-preset-details] summary').textContent = presetSummary(presets.get(row.dataset.todoId));
+    });
   }
 
   function projectOptions(projects, selectedID = '', savedProject = null) {
@@ -261,5 +273,5 @@ const todoListView = (() => {
     if (tagFilter) tagFilter.innerHTML = todoTagView.filterTagOptions(tags, items, filters.tag || '');
   }
 
-  return { createPage, updateTopInset, render, sizeTitle, updateNavigation, updateNewProjectOptions, updateItemProjectOptions, updateThreadOptions, updateFilterOptions };
+  return { createPage, updateTopInset, render, sizeTitle, updateNavigation, updateNewProjectOptions, updateItemProjectOptions, updateThreadOptions, updateFilterOptions, refreshPresetSummaries };
 })();

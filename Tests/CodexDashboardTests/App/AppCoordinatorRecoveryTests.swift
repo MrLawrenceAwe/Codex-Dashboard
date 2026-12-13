@@ -25,7 +25,7 @@ final class AppCoordinatorRecoveryTests: XCTestCase {
         await coordinator.synchronizeDashboard()
         await coordinator.synchronizeDashboard()
 
-        XCTAssertEqual(runtime.modelSettingsCheckCount, 1)
+        XCTAssertEqual(runtime.composerCheckRequests.count, 1)
         XCTAssertEqual(runtime.restartCallCount, 0)
         XCTAssertEqual(coordinator.compatibilityReport?.checks.map(\.status), [.compatible, .compatible])
         XCTAssertEqual(coordinator.compatibilityReport?.checks.first, renderer)
@@ -39,17 +39,47 @@ final class AppCoordinatorRecoveryTests: XCTestCase {
         await coordinator.synchronizeDashboard()
         await coordinator.synchronizeDashboard()
 
-        XCTAssertEqual(runtime.modelSettingsCheckCount, 1)
+        XCTAssertEqual(runtime.composerCheckRequests.count, 1)
         XCTAssertEqual(runtime.restartCallCount, 0)
         XCTAssertEqual(coordinator.compatibilityReport?.checks, [modelSettingsWarning])
 
-        coordinator.nextModelSettingsRetry = .now
+        coordinator.nextComposerCheckRetry = .now
         runtime.modelSettingsStatus = .compatible
         await coordinator.synchronizeDashboard()
 
-        XCTAssertEqual(runtime.modelSettingsCheckCount, 2)
+        XCTAssertEqual(runtime.composerCheckRequests.count, 2)
         XCTAssertEqual(runtime.restartCallCount, 0)
         XCTAssertEqual(coordinator.compatibilityReport?.checks.first?.status, .compatible)
+    }
+
+    func testPendingComposerChecksResolveOnRefreshWithoutRestarting() async {
+        let runtime = StubDashboardRuntime(codexIsRunning: true, maintainsDashboard: true)
+        let coordinator = makeAppCoordinator(runtimeFactory: { _ in runtime })
+        let composer = CompatibilityCheck(
+            id: "composer", title: "Composer integration", status: .pending, detail: "Waiting"
+        )
+        let controls = CompatibilityCheck(
+            id: warning.id, title: warning.title, status: .pending, detail: "Waiting"
+        )
+        let modelSettings = CompatibilityCheck(
+            id: modelSettingsWarning.id, title: modelSettingsWarning.title, status: .pending, detail: "Waiting"
+        )
+        coordinator.compatibilityReport = CompatibilityReport(checks: [composer, controls, modelSettings])
+        runtime.composerCheckResults = [composer, controls]
+
+        await coordinator.synchronizeDashboard()
+        XCTAssertEqual(coordinator.compatibilityReport?.checks.map(\.status), [.pending, .pending, .warning])
+
+        coordinator.nextComposerCheckRetry = .now
+        runtime.composerCheckResults = [composer, controls].map {
+            CompatibilityCheck(id: $0.id, title: $0.title, status: .compatible, detail: "Available")
+        }
+        runtime.modelSettingsStatus = .compatible
+        await coordinator.synchronizeDashboard()
+
+        XCTAssertEqual(runtime.composerCheckRequests, Array(repeating: Set([composer.id, controls.id, modelSettings.id]), count: 2))
+        XCTAssertEqual(coordinator.compatibilityReport?.checks.map(\.status), [.compatible, .compatible, .compatible])
+        XCTAssertEqual(runtime.restartCallCount, 0)
     }
 
     func testMountedDashboardWithWarningTriggersBackgroundRestart() async {
