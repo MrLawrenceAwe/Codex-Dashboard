@@ -32,6 +32,28 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(compatibility, "compatible")
     }
 
+    func testCompatibilityRetriesMountWhenGitCommandsRegisterWithoutDOMChanges() async throws {
+        let webView = try await fixture()
+        let absent = try await webView.evaluateJavaScript("""
+        window.gitScope = document.getElementById('current-git').__reactFiber$test.return.return.memoizedProps;
+        window.gitScope.registerCommands = false;
+        window.__codexDashboard.applyThreads([]);
+        !document.querySelector('.dashboard-git-toolbar')
+        """) as? Bool
+        XCTAssertEqual(absent, true)
+
+        let payload = try DashboardWebTestHarness.snapshotPayload(for: [
+            .fixture(id: "current", checkoutPath: "/tmp/current", projectGitStatus: .uncommittedChanges),
+        ])
+        _ = try await webView.evaluateJavaScript("window.__codexDashboard.applyThreads((\(payload)).threads)")
+        try await DashboardWebTestHarness.waitForJavaScript("window.__codexDashboard.readGitToolbar() === 'missing'", in: webView)
+        let state = try await webView.evaluateJavaScript("""
+        window.gitScope.registerCommands = true;
+        window.__codexDashboard.readGitToolbar()
+        """) as? String
+        XCTAssertEqual(state, "compatible")
+    }
+
     func testLegacyFolderGroupedChatShowsGitActionsWithoutExplicitProjectID() async throws {
         let webView = try await fixture(restoredProject: true, pinnedSummary: true)
         var legacy = ThreadSummary.fixture(

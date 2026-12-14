@@ -13,6 +13,27 @@ final class AppCoordinatorRecoveryTests: XCTestCase {
                            title: "Model settings controls", status: .warning, detail: "Controls missing")
     }
 
+    func testGitToolbarWarningStaysVisibleUntilSynchronizationRepairsItWithoutRestartingCodex() async {
+        let warning = CompatibilityCheck(id: GitControlsBridge.toolbarID, title: "Git toolbar actions",
+                                         status: .warning, detail: "Shortcuts missing")
+        let runtime = StubDashboardRuntime(codexIsRunning: true, maintainsDashboard: true, compatibilityChecks: [warning])
+        runtime.gitControlsCompatibilityChecks = [warning]
+        let coordinator = makeAppCoordinator(runtimeFactory: { _ in runtime })
+
+        await coordinator.synchronizeDashboard()
+
+        XCTAssertEqual(coordinator.compatibilityReport?.checks, [warning])
+        XCTAssertEqual(runtime.restartCallCount, 0)
+
+        runtime.gitControlsCompatibilityChecks = [CompatibilityCheck(
+            id: warning.id, title: warning.title, status: .compatible, detail: "Shortcuts visible"
+        )]
+        await coordinator.synchronizeDashboard()
+
+        XCTAssertEqual(coordinator.compatibilityReport?.nonBlockingAttentionCount, 0)
+        XCTAssertEqual(runtime.restartCallCount, 0)
+    }
+
     func testSuccessfulLiveModelSettingsCheckClearsWarningWhileCodexIsForeground() async {
         let foregrounder = RecordingCodexForegrounder()
         foregrounder.isCodexFrontmost = true

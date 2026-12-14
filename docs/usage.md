@@ -436,7 +436,8 @@ when Commit, Commit & push, or Push is missing in a supported local Git chat,
 including when Codex's toolbar anchor or native Git menu changes. Navigation gets
 a short settling period. Dashboard pages, dialogs, and chats without a Git checkout, and chats outside a project
 leave this check pending. The warning clears when the shortcuts return or you
-leave the eligible chat.
+leave the eligible chat. Dashboard retries mounting the shortcuts in place during
+normal synchronization. The Git toolbar warning alone does not restart Codex.
 
 Dashboard retries a **Model settings controls** warning during normal synchronization.
 A successful check clears the warning in Diagnostics and the menu bar. A model

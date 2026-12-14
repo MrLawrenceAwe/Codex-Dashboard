@@ -381,6 +381,9 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       inspectedThreadID = eligible ? contextID : undefined;
     }
     if (!eligible) return 'pending';
+    // React can register the checkout after the DOM has settled. Retry the
+    // normal mount during synchronization even if no observed element changed.
+    if (!domUtils.isVisible(toolbar)) sync();
     if (domUtils.isVisible(toolbar) && actions.every(action => {
       const button = toolbar.querySelector(`button[data-git-action="${action}"]`);
       return domUtils.isVisible(button);

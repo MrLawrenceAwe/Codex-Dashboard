@@ -7,6 +7,7 @@ extension AppCoordinator {
     var dashboardHasRestartableCompatibilityWarning: Bool {
         compatibilityReport?.attentionChecks.contains {
             $0.id != RendererCompatibilityChecker.modelSettingsID
+                && $0.id != GitControlsBridge.toolbarID
                 && ($0.status == .warning || $0.status == .unavailable)
         } ?? false
     }
