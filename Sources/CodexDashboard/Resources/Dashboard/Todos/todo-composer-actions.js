@@ -71,7 +71,8 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
       if (isDestroyed()) return false;
       const activeThreadID = codexUIContracts.activeComposerThreadID();
       if (!isNewChat) return activeThreadID === destination.threadID;
-      return !activeThreadID && (destination.projectID === null
+      const isDraft = !activeThreadID || activeThreadID.startsWith('client-new-thread:');
+      return isDraft && (destination.projectID === null
         ? codexUIContracts.activeComposerExplicitlyHasNoProject()
         : codexUIContracts.activeComposerProjectID() === destination.projectID);
     };

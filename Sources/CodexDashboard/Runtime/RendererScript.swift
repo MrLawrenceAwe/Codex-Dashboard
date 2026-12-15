@@ -45,6 +45,10 @@ enum RendererScript {
         """
     }
 
+    static func deliverProjects(_ projects: [RendererProject]) throws -> String {
+        "window.__codexDashboard?.applyProjects?.(\(try encodeJSON(projects))) === true"
+    }
+
     static func deliverThreadChanges(_ threads: [RendererThread], since previous: [RendererThread]) throws -> String {
         struct Changes: Encodable {
             let updatedThreads: [RendererThread]

@@ -14,6 +14,8 @@ final class AppCoordinator: ObservableObject {
     @Published var isPerformingAction = false
     @Published var threadDataWarning: String?
     @Published var threads: [ThreadSummary] = []
+    var savedProjectNames: [String: String] = [:]
+    var savedProjectGitStatuses: [String: ProjectGitStatus] = [:]
     @Published var totalThreadCount = 0
     @Published var compatibilityReport: CompatibilityReport?
     @Published var isCheckingCompatibility = false
@@ -371,7 +373,9 @@ final class AppCoordinator: ObservableObject {
         let previousProjectPaths = Self.liveMonitoredProjectPaths(in: threads)
         let updatedProjectPaths = Self.liveMonitoredProjectPaths(in: updatedThreads)
         let newlyMonitoredProjectPaths = updatedProjectPaths.subtracting(previousProjectPaths)
-        refreshScheduler.updateProjectPaths(updatedProjectPaths)
+        let freeSlots = max(0, Self.maximumLiveMonitoredProjectCount - updatedProjectPaths.count)
+        let additionalPaths = Set(savedProjectNames.keys).subtracting(updatedProjectPaths).sorted().prefix(freeSlots)
+        refreshScheduler.updateProjectPaths(updatedProjectPaths.union(additionalPaths))
         if threads != updatedThreads { threads = updatedThreads }
         if let totalCount, totalThreadCount != totalCount { totalThreadCount = totalCount }
         if let refreshedAt { lastSuccessfulRefresh = refreshedAt }

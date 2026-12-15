@@ -3,6 +3,7 @@ import Foundation
 struct ThreadSnapshotResult: Sendable {
     let catalog: ThreadCatalog
     let unreadStateWarning: String?
+    var savedProjectGitStatuses: [String: ProjectGitStatus] = [:]
 }
 
 struct UnreadStateUpdate: Sendable {
@@ -15,6 +16,7 @@ actor ThreadSnapshotService {
     private let projectGitStatusProvider: any ProjectGitStatusProviding
     private let unreadThreadIDProvider: any UnreadThreadIDProviding
     private var projectGitStatuses: [String: ProjectGitStatus] = [:]
+    private var savedProjectPaths: Set<String> = []
     private var unreadThreadIDs: Set<String> = []
     private var unreadStateWarning: String?
     private var hasLoadedSnapshot = false
@@ -52,6 +54,7 @@ actor ThreadSnapshotService {
             requiredThreadIDs: unreadThreadIDs
         )
         hasLoadedSnapshot = true
+        savedProjectPaths = Set(catalog.savedProjectNames.keys)
         let threads = catalog.threads.map { source in
             var thread = source
             thread.projectGitStatus = projectGitStatuses[thread.projectGroupPath ?? ""] ?? .notRepository
@@ -60,9 +63,11 @@ actor ThreadSnapshotService {
         return ThreadSnapshotResult(
             catalog: ThreadCatalog(
                 threads: applyingUnreadState(to: threads),
-                totalThreadCount: catalog.totalThreadCount
+                totalThreadCount: catalog.totalThreadCount,
+                savedProjectNames: catalog.savedProjectNames
             ),
-            unreadStateWarning: unreadStateWarning
+            unreadStateWarning: unreadStateWarning,
+            savedProjectGitStatuses: projectGitStatuses.filter { savedProjectPaths.contains($0.key) }
         )
     }
 
@@ -97,7 +102,7 @@ actor ThreadSnapshotService {
         in threads: [ThreadSummary],
         projectPaths requestedPaths: Set<String>? = nil
     ) async -> [String: ProjectGitStatus]? {
-        let allProjectPaths = Set(threads.compactMap(\.projectGroupPath))
+        let allProjectPaths = savedProjectPaths.union(threads.compactMap(\.projectGroupPath))
         // ProjectGitChangeMonitor already coalesces bursts. Do not discard the final event:
         // it may be the commit that clears the project's change indicator.
         let projectPaths = requestedPaths.map { $0.intersection(allProjectPaths) } ?? allProjectPaths

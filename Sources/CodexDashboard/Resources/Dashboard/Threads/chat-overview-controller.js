@@ -20,6 +20,7 @@ function createChatOverview({ catalog, projectGitActions }) {
   let projectGitNoticeTimer;
   let projectGitActionPending = false;
   const gitStatusOverrides = new Map();
+  let savedProjects = [];
   let gitStatusTimer;
   let markAllReadPending = false;
   let markAllReadError = '';
@@ -52,9 +53,9 @@ function createChatOverview({ catalog, projectGitActions }) {
   }
 
   function deriveViewState() {
-    const threads = currentThreads().map(thread => gitStatusOverrides.has(thread.projectGroupPath)
-      ? { ...thread, projectGitStatus: gitStatusOverrides.get(thread.projectGroupPath) } : thread);
-    return chatOverviewQuery.summarizeActivity(threads, isThreadUnread, hiddenChangeIndicatorPaths);
+    return chatOverviewQuery.summarizeActivity(
+      currentThreads(), isThreadUnread, hiddenChangeIndicatorPaths, savedProjects, gitStatusOverrides,
+    );
   }
 
   function openThread(thread) {
@@ -147,7 +148,8 @@ function createChatOverview({ catalog, projectGitActions }) {
     try {
       await projectGitActions.run(projectPath, gitChange.actionID, {
         isCurrent: () => !destroyed && pageState.isOpen()
-          && currentThreads().some(thread => thread.projectGroupPath === projectPath),
+          && (savedProjects.some(project => project.path === projectPath)
+            || currentThreads().some(thread => thread.projectGroupPath === projectPath)),
         report(message, completed = false) {
           clearTimeout(projectGitNoticeTimer);
           projectGitActionNotice = { message, kind: completed ? 'success' : 'progress' };
@@ -334,8 +336,9 @@ function createChatOverview({ catalog, projectGitActions }) {
 
   function applyThreads() {
     for (const [path, status] of gitStatusOverrides) {
-      if (currentThreads().some(thread => thread.projectGroupPath === path && thread.projectGitStatus === status)
-        || !currentThreads().some(thread => thread.projectGroupPath === path)) gitStatusOverrides.delete(path);
+      const nativeStatus = savedProjects.find(project => project.path === path)?.gitStatus
+        ?? currentThreads().find(thread => thread.projectGroupPath === path)?.projectGitStatus;
+      if (!nativeStatus || nativeStatus === status) gitStatusOverrides.delete(path);
     }
     threadUsageLimitIndicators.applyThreads(currentThreads());
     unreadState.applyThreads(currentThreads());
@@ -383,5 +386,9 @@ function createChatOverview({ catalog, projectGitActions }) {
     close: closeChatOverview,
     isOpen: pageState.isOpen,
     applyThreads,
+    applyProjects(projects) {
+      savedProjects = projects;
+      applyThreads();
+    },
   };
 }

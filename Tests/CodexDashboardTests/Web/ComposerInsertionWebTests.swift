@@ -10,21 +10,18 @@ final class ComposerInsertionWebTests: SerializedDashboardWebTestCase {
         let result = try await webView.evaluateAsyncJavaScript("""
         (async () => {
           const fixture = window.__transferFixture;
-          fixture.props.conversationId = null;
-          fixture.props.selectedProject = { type: 'local', projectId: 'project' };
           fixture.item.body = 'First line\\nSecond line\\n\\nLast paragraph';
           const editor = document.createElement('div');
           editor.contentEditable = 'true';
           editor.setAttribute('role', 'textbox');
           editor.classList.add('ProseMirror');
-          fixture.composer.replaceWith(editor);
           class Slice { constructor(content) { this.content = content; } }
           const transaction = {
             replaceSelection(slice) { this.slice = slice; return this; },
             scrollIntoView() { return this; },
           };
           let insertions = 0;
-          fixture.props.composerController = { view: {
+          const view = {
             dom: editor,
             focus: () => editor.focus(),
             state: {
@@ -47,13 +44,27 @@ final class ComposerInsertionWebTests: SerializedDashboardWebTestCase {
                 editor.append(node);
               }
             },
-          } };
+          };
+          let starts = 0;
+          document.querySelector('[data-app-action-sidebar-project-row]').__reactFiber$test = {
+            memoizedProps: { actions: { props: {
+              group: { projectId: 'project' },
+              onStartNewThread() {
+                starts += 1;
+                fixture.props.conversationId = 'client-new-thread:project';
+                fixture.props.selectedProject = { type: 'local', projectId: 'project' };
+                fixture.props.composerController = { view };
+                fixture.composer.replaceWith(editor);
+              },
+            } } },
+          };
           await fixture.actions.openTodoInNewThread(fixture.item);
-          return [insertions, [...editor.querySelectorAll('p')].map(node => node.textContent).join('\\n'),
+          return [starts, insertions, [...editor.querySelectorAll('p')].map(node => node.textContent).join('\\n'),
+            fixture.composer.value,
             !!document.querySelector('[data-todo-preset-warning]')];
         })()
         """) as? [AnyHashable]
-        XCTAssertEqual(result, [1, "Todo title\n\nFirst line\nSecond line\n\nLast paragraph", false])
+        XCTAssertEqual(result, [1, 1, "Todo title\n\nFirst line\nSecond line\n\nLast paragraph", "Previous draft", false])
     }
 
     func testPromptPlaceholdersPreserveLiteralSelectionAndClipboardText() async throws {

@@ -1,4 +1,5 @@
 const sentMessageDictation = createSentMessageDictation();
+const codexRPCClient = createCodexRPCClient();
 const gitWorker = createGitWorker();
 const pushControls = createPushControls(gitWorker);
 const toolbarRepositoryStatus = createRepositoryStatus(gitWorker, {
@@ -92,9 +93,11 @@ function ensureDashboardMounted() {
   return mounted;
 }
 
+let savedProjects = [];
+
 function applyThreads(nextThreads) {
   threadCatalog.applyThreads(nextThreads);
-  sidebarProjectGitIndicators.applyThreads(threadCatalog.currentThreads());
+  sidebarProjectGitIndicators.applyProjects(savedProjects, threadCatalog.currentThreads());
   sidebarProjectRecency.applyThreads(threadCatalog.currentThreads());
   gitToolbar.sync();
   chatOverview.applyThreads();
@@ -123,6 +126,7 @@ window.__codexDashboard = {
   destroy() {
     dashboardLifecycle.destroy();
     threadCatalog.clear();
+    savedProjects = [];
     delete window.__codexDashboard;
   },
   openChatOverview: () => dashboardNavigation.openPage(chatOverview),
@@ -130,6 +134,12 @@ window.__codexDashboard = {
   openReviews: () => dashboardNavigation.openPage(reviewLoopPage),
   openTodos: () => dashboardNavigation.openPage(todoList),
   applyThreads,
+  applyProjects(projects) {
+    savedProjects = projects;
+    sidebarProjectGitIndicators.applyProjects(projects, threadCatalog.currentThreads());
+    chatOverview.applyProjects(projects);
+    return true;
+  },
   applyThreadChanges(changes) {
     const nextThreads = threadCatalog.threadsWithChanges(changes);
     return nextThreads !== null && applyThreads(nextThreads);

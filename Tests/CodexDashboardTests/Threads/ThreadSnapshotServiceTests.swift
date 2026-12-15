@@ -23,6 +23,12 @@ private struct ChangedProjectGitStatusProvider: ProjectGitStatusProviding {
     }
 }
 
+private struct ChatlessProjectCatalogProvider: ThreadCatalogProviding {
+    func loadCatalog(codexLaunchDate: Date?, requiredThreadIDs: Set<String>) -> ThreadCatalog {
+        ThreadCatalog(threads: [], totalThreadCount: 0, savedProjectNames: ["/tmp/MacSorter": "MacSorter"])
+    }
+}
+
 private struct EmptyUnreadIDProvider: UnreadThreadIDProviding {
     func loadUnreadThreadIDs() -> Set<String> { [] }
 }
@@ -117,6 +123,20 @@ private actor SuspendedStatusCatalogProvider: ThreadCatalogProviding {
 }
 
 final class ThreadSnapshotServiceTests: XCTestCase {
+    func testSavedProjectGetsGitStatusWithoutThreads() async throws {
+        let service = ThreadSnapshotService(
+            catalogProvider: ChatlessProjectCatalogProvider(),
+            projectGitStatusProvider: ChangedProjectGitStatusProvider(),
+            unreadThreadIDProvider: EmptyUnreadIDProvider()
+        )
+        let initial = try await service.loadSnapshot(codexLaunchDate: nil)
+        XCTAssertTrue(initial.catalog.threads.isEmpty)
+        let updates = await service.updateProjectGitStatuses(in: [], projectPaths: ["/tmp/MacSorter"])
+        XCTAssertEqual(updates?["/tmp/MacSorter"], .uncommittedChanges)
+        let refreshed = try await service.loadSnapshot(codexLaunchDate: nil)
+        XCTAssertEqual(refreshed.savedProjectGitStatuses["/tmp/MacSorter"], .uncommittedChanges)
+    }
+
     func testSnapshotReappliesGitStatusUpdatedWhileCatalogLoadIsSuspended() async throws {
         let catalogProvider = SuspendedStatusCatalogProvider()
         let service = ThreadSnapshotService(

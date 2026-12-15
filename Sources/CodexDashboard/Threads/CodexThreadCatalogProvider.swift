@@ -267,7 +267,11 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
         return ThreadCatalog(
             threads: threadSummaries,
             totalThreadCount: (threads.first?.totalCount ?? 0)
-                + threadSummaries.count { $0.preview.isEmpty && $0.runState == .running }
+                + threadSummaries.count { $0.preview.isEmpty && $0.runState == .running },
+            savedProjectNames: Dictionary(grouping: cachedProjectRoots, by: \.path).mapValues { roots in
+                let names = Set(roots.map(\.name))
+                return names.count == 1 ? names.first! : URL(fileURLWithPath: roots[0].path).lastPathComponent
+            }
         )
     }
 

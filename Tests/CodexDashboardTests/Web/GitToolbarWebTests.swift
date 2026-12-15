@@ -237,10 +237,11 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
               effect.next = effect;
               const summary = {
                 memoizedProps: { surface: 'summary-panel', deferGitQueries, registerCommands: true },
-                child: { memoizedProps: { deferQueries: deferGitQueries }, child: { updateQueue: { lastEffect: effect } } },
-                return: scope
+                child: { memoizedProps: { deferQueries: deferGitQueries }, child: { updateQueue: { lastEffect: effect } } }
               };
-              document.getElementById('checkout-item').__reactFiber$test = { return: summary };
+              const menuRow = { return: scope };
+              scope.child = { child: { child: { ...summary, sibling: menuRow } } };
+              document.getElementById('checkout-item').__reactFiber$test = { return: menuRow };
               git.remove();
               const observer = new MutationObserver(() => {
                 // Reuse the native commit-dialog fixture without exposing a Git menu trigger.

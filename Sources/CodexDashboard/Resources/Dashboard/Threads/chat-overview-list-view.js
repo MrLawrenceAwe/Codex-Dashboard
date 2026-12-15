@@ -115,6 +115,7 @@ const chatOverviewListView = (() => {
 
   function renderThreadList(displayedThreads, {
     changedProjects,
+    displayedProjects,
     projectGitActionPending = false,
     filterMode,
     collapsedProjectPaths,
@@ -123,7 +124,6 @@ const chatOverviewListView = (() => {
     isCompletionTickVisible,
   }) {
     if (filterMode === 'changedProjects') {
-      const projects = groupThreadsByProject(displayedThreads);
       const projectCard = ({ path: projectPath, name: projectName }) => {
         return `
         <article class="dashboard-git-project" data-dashboard-git-project="${domUtils.escapeHTML(projectPath)}">
@@ -138,7 +138,7 @@ const chatOverviewListView = (() => {
       };
       const projectsWithVisibleIndicators = [];
       const projectsWithHiddenIndicators = [];
-      projects.forEach((project) => {
+      displayedProjects.forEach((project) => {
         (hiddenChangeIndicatorPaths.has(project.path) ? projectsWithHiddenIndicators : projectsWithVisibleIndicators).push(project);
       });
       return `

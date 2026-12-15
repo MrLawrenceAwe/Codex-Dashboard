@@ -270,14 +270,41 @@ const codexUIContracts = (() => {
   };
 
   function sidebarAppScope(fiber) {
-    // Codex keeps its live chat store in a ref on the sidebar's React tree.
+    // The sidebar shares the window's app scope with its chat and request clients.
     for (let parent = fiber; parent; parent = parent.return) {
+      for (const scope of parent.updateQueue?.memoCache?.data?.flat() ?? []) {
+        if (scope?.scope?.__scopeBrand === 'AppScope' && typeof scope.get === 'function') return scope;
+      }
       for (let hook = parent.memoizedState; hook; hook = hook.next) {
         const scope = hook.memoizedState?.current;
         if (scope?.scope?.__scopeBrand === 'AppScope' && typeof scope.get === 'function') return scope;
       }
     }
     return null;
+  }
+
+  let appServerClientKey;
+
+  async function findAppServerClientKey() {
+    const runtime = await loadCodexRendererRuntime();
+    if (!runtime?.m) return null;
+    const modules = Object.keys(runtime.m).filter(id => {
+      const source = String(runtime.m[id]);
+      return source.includes('mcp_request_enqueued') && source.includes('getPendingRequestCount(')
+        && source.includes('mcp-request-abandon');
+    });
+    if (modules.length !== 1) return null;
+    const [clientKey, ...otherExports] = Object.values(runtime(modules[0]));
+    return otherExports.length ? null : clientKey;
+  }
+
+  async function localAppServerClient() {
+    const scope = sidebarAppScope(parentFibers(sidebar()).next().value);
+    if (!scope) return null;
+    appServerClientKey ??= await findAppServerClientKey();
+    if (!appServerClientKey) return null;
+    const client = scope.get(appServerClientKey, 'local');
+    return client?.hostId === 'local' && typeof client.sendRequest === 'function' ? client : null;
   }
 
   async function findSidebarChatRecency() {
@@ -702,8 +729,9 @@ const codexUIContracts = (() => {
       '[data-summary-panel-variant] button[data-slot="thread-summary-panel-item-trigger"]',
     )) {
       const ancestors = [...parentFibers(button)];
-      const scope = ancestors.find(fiber => isSelectedScope(fiber.memoizedProps))?.memoizedProps;
-      if (!scope) continue;
+      const scopeFiber = ancestors.find(fiber => isSelectedScope(fiber.memoizedProps));
+      if (!scopeFiber) continue;
+      const scope = scopeFiber.memoizedProps;
       const trigger = button.closest('[aria-haspopup="menu"]');
       const menu = trigger && ancestors.find(({ memoizedProps: props }) =>
         props?.triggerButton && typeof props.open === 'boolean'
@@ -716,8 +744,15 @@ const codexUIContracts = (() => {
       }
       // A checkout can register the Commit command without listing it in the
       // summary menu, whether or not the summary has loaded its Git status.
-      const summary = ancestors.find(fiber => fiber.memoizedProps?.surface === 'summary-panel'
-        && typeof fiber.memoizedProps.deferGitQueries === 'boolean' && fiber.memoizedProps.registerCommands === true);
+      // The summary scope renders its command component before the menu row,
+      // under context providers. Stay on that branch so another checkout's
+      // registration cannot be used.
+      let summary = scopeFiber.child;
+      while (summary && !(summary.memoizedProps?.surface === scope.surface
+        && typeof summary.memoizedProps.deferGitQueries === 'boolean'
+        && summary.memoizedProps.registerCommands === true)) {
+        summary = summary.child;
+      }
       const registrar = summary?.child;
       if (!registrar || registrar.memoizedProps?.deferQueries !== summary.memoizedProps.deferGitQueries) continue;
       // Read this checkout's registration. A window-wide command could route to
@@ -787,6 +822,7 @@ const codexUIContracts = (() => {
     composerEditorView,
     modelPickerTrigger,
     modelPicker,
+    localAppServerClient,
     probeModelPickerControls,
     pushControls,
     pushControlHostAttribute,

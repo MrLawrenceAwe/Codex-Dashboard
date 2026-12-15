@@ -1164,22 +1164,30 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(result, [true, true, true, false, true, true, "Review <code> & files", "Address all and commit", 0, "task-1", true, "No further prompts scheduled."])
     }
 
-    func testRequestUsesLocalDesktopConnectionAndCorrelatesResponses() async throws {
-        let webView = try await DashboardWebTestHarness.mountedWebView(html: DashboardWebTestHarness.basicHostHTML, baseURL: URL(string: "https://review-loop.test"))
+    func testRequestsUseTheNativeClientAndKeepResponsesSeparate() async throws {
+        let webView = try await DashboardWebTestHarness.mountedWebView(
+            html: DashboardWebTestHarness.basicHostHTML, baseURL: URL(string: "https://review-loop.test"),
+            mockAppServerClient: true
+        )
         let result = try await webView.evaluateAsyncJavaScript("""
         (async () => {
-          window.electronBridge = {sendMessageFromView: async request => {
-            window.dispatchEvent(new MessageEvent('message',{data:{type:'mcp-response',hostId:'remote',message:{id:request.request.id,result:{wrong:true}}}}));
-            window.dispatchEvent(new MessageEvent('message',{data:{type:'mcp-response',hostId:'local',message:{id:request.request.id,result:{method:request.request.method,host:request.hostId}}}}));
+          const received = [];
+          window.appServerClient = {sendRequest: async (method, params) => {
+            received.push([method, params]);
+            if (method === 'project/list') await new Promise(resolve => setTimeout(resolve, 30));
+            return {method};
           }};
-          const response = JSON.parse(await window.__codexDashboard.requestAppServer({method:'project/list',params:{limit:100}}));
-          const resumed = JSON.parse(await window.__codexDashboard.requestAppServer({method:'thread/resume',params:{threadId:'thread',excludeTurns:true}}));
+          const [response, resumed] = (await Promise.all([
+            window.__codexDashboard.requestAppServer({method:'project/list',params:{limit:100}}),
+            window.__codexDashboard.requestAppServer({method:'thread/resume',params:{threadId:'thread',excludeTurns:true}}),
+          ])).map(JSON.parse);
           const interrupted = JSON.parse(await window.__codexDashboard.requestAppServer({method:'turn/interrupt',params:{threadId:'thread',turnId:'turn'}}));
           const rejected = JSON.parse(await window.__codexDashboard.requestAppServer({method:'thread/archive',params:{}}));
-          return [response.result.method,response.result.host,resumed.result.method,interrupted.result.method,!!rejected.error];
+          return [response.result.method,resumed.result.method,interrupted.result.method,
+            !!rejected.error,received.length,received[1][1].excludeTurns];
         })()
         """) as? [AnyHashable]
-        XCTAssertEqual(result, ["project/list", "local", "thread/resume", "turn/interrupt", true])
+        XCTAssertEqual(result, ["project/list", "thread/resume", "turn/interrupt", true, 3, true])
     }
 
     func testModelRequestUsesCodexCatalogAndRefreshesStaleData() async throws {
@@ -1214,17 +1222,26 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
     }
 
     func testTeardownSettlesPendingRequestWithoutRetry() async throws {
-        let webView = try await DashboardWebTestHarness.mountedWebView(html: DashboardWebTestHarness.basicHostHTML, baseURL: URL(string: "https://review-loop.test"))
+        let webView = try await DashboardWebTestHarness.mountedWebView(
+            html: DashboardWebTestHarness.basicHostHTML, baseURL: URL(string: "https://review-loop.test"),
+            mockAppServerClient: true
+        )
         let result = try await webView.evaluateAsyncJavaScript("""
         (async () => {
-          let sent = 0;
-          window.electronBridge = {sendMessageFromView: async () => {sent += 1;}};
+          let sent = 0, aborted = false;
+          window.appServerClient = {sendRequest: (method, params, options, signal) => {
+            sent += 1;
+            return new Promise((_, reject) => signal.addEventListener('abort', () => {
+              aborted = true;
+              reject(new DOMException('Cancelled', 'AbortError'));
+            }, {once:true}));
+          }};
           const response = window.__codexDashboard.requestAppServer({method:'thread/start',params:{}});
           await Promise.resolve();
           window.__codexDashboard.destroy();
-          return [sent,!!JSON.parse(await response).error,document.querySelector('[data-review-loop]') === null];
+          return [sent,aborted,!!JSON.parse(await response).error,document.querySelector('[data-review-loop]') === null];
         })()
         """) as? [AnyHashable]
-        XCTAssertEqual(result, [1, true, true])
+        XCTAssertEqual(result, [1, true, true, true])
     }
 }

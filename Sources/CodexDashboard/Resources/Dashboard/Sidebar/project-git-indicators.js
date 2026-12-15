@@ -35,13 +35,18 @@ const sidebarProjectGitIndicators = (() => {
     });
   }
 
-  function applyThreads(threads) {
+  function applyProjects(projects, threads) {
     statuses = new Map();
     threads.forEach(thread => {
       const status = labels[thread.projectGitStatus];
       if (thread.projectGroupPath && status && !statuses.has(thread.projectGroupPath)) {
         statuses.set(thread.projectGroupPath, status);
       }
+    });
+    projects.forEach(({ path, gitStatus }) => {
+      const status = labels[gitStatus];
+      if (status) statuses.set(path, status);
+      else statuses.delete(path);
     });
     updateRows();
   }
@@ -68,5 +73,5 @@ const sidebarProjectGitIndicators = (() => {
     document.querySelectorAll('[data-codex-project-git-status]').forEach(marker => marker.remove());
   }
 
-  return { applyThreads, setHiddenPaths, syncSidebar, handleMutations, destroy };
+  return { applyProjects, setHiddenPaths, syncSidebar, handleMutations, destroy };
 })();

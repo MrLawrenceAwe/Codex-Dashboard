@@ -63,6 +63,7 @@ struct ThreadSummary: Codable, Equatable, Identifiable, Sendable {
 struct ThreadCatalog: Sendable {
     let threads: [ThreadSummary]
     let totalThreadCount: Int
+    var savedProjectNames: [String: String] = [:]
 }
 
 struct RendererThread: Codable, Equatable, Sendable {
@@ -103,12 +104,20 @@ struct RendererThread: Codable, Equatable, Sendable {
     }
 }
 
+struct RendererProject: Codable, Equatable, Sendable {
+    let path: String
+    let name: String
+    let gitStatus: ProjectGitStatus
+}
+
 struct DashboardSnapshot: Codable, Equatable, Sendable {
     let threads: [RendererThread]
+    let projects: [RendererProject]
     let accountPopover: AccountPopoverSnapshot?
 
-    init(threads: [ThreadSummary], accountPopover: AccountPopoverSnapshot? = nil) {
+    init(threads: [ThreadSummary], projects: [RendererProject] = [], accountPopover: AccountPopoverSnapshot? = nil) {
         self.threads = threads.map(RendererThread.init)
+        self.projects = projects
         self.accountPopover = accountPopover
     }
 }

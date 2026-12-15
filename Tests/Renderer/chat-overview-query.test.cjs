@@ -59,7 +59,7 @@ test('Local changes counts, filtering, and labels agree for every Git status', (
     assert.equal(state.indicatedChangedProjectPaths.size, expectedLabel ? 1 : 0, projectGitStatus);
     assert.equal(selection.displayedThreads.length, expectedLabel ? 1 : 0, projectGitStatus);
     const markup = view.renderThreadList(selection.displayedThreads, {
-      changedProjects: state.changedProjects, filterMode: 'changedProjects', hiddenChangeIndicatorPaths: new Set(),
+      changedProjects: state.changedProjects, displayedProjects: selection.displayedProjects, filterMode: 'changedProjects', hiddenChangeIndicatorPaths: new Set(),
     });
     assert.equal(markup.includes('class="dashboard-git-changes"'), expectedLabel !== null, projectGitStatus);
     if (expectedLabel) {
@@ -130,7 +130,7 @@ test('Project paths retain trailing spaces for counts, paging, grouping, actions
   });
   assert.equal(selection.hasMore, false);
   const markup = view.renderThreadList(selection.displayedThreads, {
-    changedProjects: state.changedProjects, filterMode: 'changedProjects',
+    changedProjects: state.changedProjects, displayedProjects: selection.displayedProjects, filterMode: 'changedProjects',
     hiddenChangeIndicatorPaths: hidden,
   });
   assert.equal((markup.match(/data-dashboard-git-project=/g) || []).length, 2);
@@ -162,16 +162,34 @@ test('Git actions use the repository independently of idle chat availability', (
     const thread = { id: 'chat', projectName: 'Project', projectGroupPath: '/project',
       projectGitStatus: 'unpushedCommits', runState, sharesGroupRepository };
     const state = query.summarizeActivity([thread], () => false, new Set());
+    const { displayedProjects } = query.selectThreads({ threads: [thread], ...state, filterMode: 'changedProjects', visibleItemLimit: 10 });
     const markup = view.renderThreadList([thread], {
-      changedProjects: state.changedProjects, filterMode: 'changedProjects',
+      changedProjects: state.changedProjects, displayedProjects, filterMode: 'changedProjects',
       hiddenChangeIndicatorPaths: new Set(),
     });
     assert.match(markup, /title="Push in this project’s repository">/);
     assert.ok(markup.includes('<span>Push</span>'));
     const pending = view.renderThreadList([thread], {
-      changedProjects: state.changedProjects, filterMode: 'changedProjects',
+      changedProjects: state.changedProjects, displayedProjects, filterMode: 'changedProjects',
       hiddenChangeIndicatorPaths: new Set(), projectGitActionPending: true,
     });
     assert.match(pending, /title="Wait for the current Git operation to finish" disabled/);
   }
+});
+
+test('Local changes renders a saved project without any chats', () => {
+  const projects = [{ path: '/MacSorter', name: 'MacSorter', gitStatus: 'uncommittedChanges' }];
+  const hiddenChangeIndicatorPaths = new Set();
+  const state = query.summarizeActivity([], () => false, hiddenChangeIndicatorPaths, projects);
+  const selection = query.selectThreads({
+    threads: [], ...state, filterMode: 'changedProjects', visibleItemLimit: 10,
+  });
+  assert.equal(selection.hasMatches, true);
+  assert.deepEqual(Array.from(state.indicatedChangedProjectPaths), ['/MacSorter']);
+  const markup = view.renderThreadList([], {
+    changedProjects: state.changedProjects, displayedProjects: selection.displayedProjects,
+    filterMode: 'changedProjects', hiddenChangeIndicatorPaths,
+  });
+  assert.match(markup, /data-dashboard-git-project="\/MacSorter"/);
+  assert.match(markup, /<span>Uncommitted<\/span>/);
 });

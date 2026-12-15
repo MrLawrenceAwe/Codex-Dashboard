@@ -93,12 +93,15 @@ extension AppCoordinator {
         projectPaths: Set<String>? = nil
     ) async {
         guard !isPerformingAction else { return }
-        if threads.isEmpty { await synchronizeDashboard() }
+        if threads.isEmpty && savedProjectNames.isEmpty { await synchronizeDashboard() }
         let generation = refreshGeneration
         guard let statusByProjectPath = await threadSnapshotService.updateProjectGitStatuses(
             in: threads, projectPaths: projectPaths
         ) else { return }
         guard !isPerformingAction, generation == refreshGeneration else { return }
+        for (path, status) in statusByProjectPath where savedProjectNames[path] != nil {
+            savedProjectGitStatuses[path] = status
+        }
         applyThreadSnapshot(threads.map { thread in
             var updatedThread = thread
             if let status = statusByProjectPath[updatedThread.projectGroupPath ?? ""] {
@@ -112,6 +115,10 @@ extension AppCoordinator {
     func refreshThreadState() async throws -> ThreadActivityObservation? {
         let snapshot = try await threadSnapshotService.loadSnapshot(codexLaunchDate: dashboardRuntime?.codexLaunchDate)
         guard !Task.isCancelled else { return nil }
+        let newPaths = Set(snapshot.catalog.savedProjectNames.keys).subtracting(savedProjectNames.keys)
+        savedProjectNames = snapshot.catalog.savedProjectNames
+        savedProjectGitStatuses = savedProjectGitStatuses.filter { savedProjectNames[$0.key] != nil }
+        savedProjectGitStatuses.merge(snapshot.savedProjectGitStatuses) { current, _ in current }
         let activity = observeThreadActivity(in: snapshot.catalog.threads)
         applyThreadSnapshot(
             snapshot.catalog.threads,
@@ -121,6 +128,11 @@ extension AppCoordinator {
         catalogWarning = nil
         unreadStateWarning = snapshot.unreadStateWarning
         refreshThreadDataWarning()
+        if !newPaths.isEmpty {
+            Task { @MainActor [weak self] in
+                await self?.updateProjectGitStatuses(projectPaths: newPaths)
+            }
+        }
         return activity
     }
 

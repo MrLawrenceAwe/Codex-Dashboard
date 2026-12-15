@@ -168,7 +168,7 @@ const chatOverviewView = (() => {
     page.querySelectorAll('[data-filter-count]').forEach((count) => {
       count.textContent = String(filterCounts[count.dataset.filterCount] ?? 0);
     });
-    const { sections, displayedThreads, hasMatches, hasMore } = chatOverviewQuery.selectThreads({
+    const { sections, displayedThreads, displayedProjects, hasMatches, hasMore } = chatOverviewQuery.selectThreads({
       threads,
       changedProjects: state.changedProjects,
       filterMode,
@@ -191,6 +191,7 @@ const chatOverviewView = (() => {
       ? chatOverviewListView.renderOverviewSections(sections, { isUnread: isThreadUnread, isCompletionTickVisible })
       : chatOverviewListView.renderThreadList(displayedThreads, {
         changedProjects: state.changedProjects,
+        displayedProjects,
         projectGitActionPending,
         filterMode,
         collapsedProjectPaths,

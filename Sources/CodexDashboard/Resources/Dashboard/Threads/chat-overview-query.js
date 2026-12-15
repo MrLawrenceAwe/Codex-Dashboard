@@ -4,25 +4,29 @@ const chatOverviewQuery = (() => {
     unpushedCommits: 'push',
     uncommittedChangesAndUnpushedCommits: 'commit',
   };
-  function summarizeActivity(threads, isThreadUnread, hiddenChangeIndicatorPaths) {
+  function summarizeActivity(threads, isThreadUnread, hiddenChangeIndicatorPaths, projects = [], overrides = new Map()) {
     let runningCount = 0;
     const indicatedChangedProjectPaths = new Set();
     const changedProjects = new Map();
     const seenProjectPaths = new Set();
     let unreadCount = 0;
 
+    function addProject(path, name, status) {
+      seenProjectPaths.add(path);
+      const effectiveStatus = overrides.get(path) ?? status;
+      const actionID = actionsByGitStatus[effectiveStatus];
+      if (!actionID) return;
+      changedProjects.set(path, { name, status: effectiveStatus, actionID });
+      if (!hiddenChangeIndicatorPaths.has(path)) indicatedChangedProjectPaths.add(path);
+    }
+
+    projects.forEach(({ path, name, gitStatus }) => addProject(path, name, gitStatus));
     threads.forEach((thread) => {
       if (thread.runState === 'running') runningCount += 1;
       if (isThreadUnread(thread)) unreadCount += 1;
       const projectPath = thread.projectGroupPath;
       if (projectPath && !seenProjectPaths.has(projectPath)) {
-        seenProjectPaths.add(projectPath);
-        const status = thread.projectGitStatus;
-        const actionID = actionsByGitStatus[status];
-        if (actionID) {
-          changedProjects.set(projectPath, { status, actionID });
-          if (!hiddenChangeIndicatorPaths.has(projectPath)) indicatedChangedProjectPaths.add(projectPath);
-        }
+        addProject(projectPath, thread.projectName, thread.projectGitStatus);
       }
     });
     return { runningCount, unreadCount, indicatedChangedProjectPaths, changedProjects };
@@ -46,10 +50,13 @@ const chatOverviewQuery = (() => {
     }
     if (filterMode === 'changedProjects') {
       const matchingThreads = threads.filter(thread => changedProjects.has(thread.projectGroupPath));
-      const projectPaths = [...new Set(matchingThreads.map(thread => thread.projectGroupPath))];
+      const projectPaths = [...changedProjects.keys()];
       const displayedProjectPaths = new Set(projectPaths.slice(0, visibleItemLimit));
       return {
         displayedThreads: matchingThreads.filter(thread => displayedProjectPaths.has(thread.projectGroupPath)),
+        displayedProjects: projectPaths.slice(0, visibleItemLimit).map(path => ({
+          path, name: changedProjects.get(path).name,
+        })),
         hasMatches: projectPaths.length > 0,
         hasMore: visibleItemLimit < projectPaths.length,
       };

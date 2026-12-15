@@ -116,6 +116,10 @@ extension AppCoordinator {
     func dashboardSnapshotPayload() -> DashboardSnapshot {
         DashboardSnapshot(
             threads: threads,
+            projects: savedProjectNames.keys.sorted().compactMap { path in
+                guard let name = savedProjectNames[path], let status = savedProjectGitStatuses[path] else { return nil }
+                return RendererProject(path: path, name: name, gitStatus: status)
+            },
             accountPopover: accounts.popoverSnapshot(isBusy: isPerformingAction)
         )
     }

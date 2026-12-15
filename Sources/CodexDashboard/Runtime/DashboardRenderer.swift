@@ -234,6 +234,9 @@ final class DashboardRenderer {
                 try await deliver(expression, to: previouslyHealthyTargets, subject: "thread changes")
             }
         }
+        if snapshot.projects != (lastSnapshot?.projects ?? []) || (didMountAnyTarget && !snapshot.projects.isEmpty) {
+            try await deliver(RendererScript.deliverProjects(snapshot.projects), to: targets, subject: "project Git status")
+        }
         if didMountAnyTarget || accountPopoverChanged {
             try await deliverAccountPopover(snapshot.accountPopover, to: targets)
         }

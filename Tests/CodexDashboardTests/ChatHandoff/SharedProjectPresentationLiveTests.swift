@@ -19,6 +19,7 @@ final class SharedProjectPresentationLiveTests: XCTestCase {
         }
         let connections = endpoints.map { ProjectSyncConnection(endpoint: $0) }
         defer { Task { for connection in connections { await connection.disconnect() }; await mirror.disconnect() } }
+        let contractSource = try InjectionBundle.loadRendererContractSource()
         for connection in connections {
             let targets = await connection.client.mainRendererTargets()
             let target = try XCTUnwrap(targets.first)
@@ -26,14 +27,15 @@ final class SharedProjectPresentationLiveTests: XCTestCase {
               (() => {
                 if (window.__codexDashboard?.requestAppServer) return true;
                 window.__codexDashboard ??= {};
-                window.__codexDashboard.requestAppServer = ({method, params}) => new Promise(resolve => {
-                  const id = 'presentation-test-' + crypto.randomUUID();
-                  const timer = setTimeout(() => finish({error: {message: 'Timed out'}}), 15000);
-                  function finish(message) { clearTimeout(timer); window.removeEventListener('message', receive); resolve(JSON.stringify(message)); }
-                  function receive(event) { if (event.data?.type === 'mcp-response' && event.data.message?.id === id) finish(event.data.message); }
-                  window.addEventListener('message', receive);
-                  window.electronBridge.sendMessageFromView({type: 'mcp-request', hostId: 'local', request: {id, method, params}});
-                });
+                (contractSource)
+                window.__codexDashboard.requestAppServer = async ({method, params}) => {
+                  try {
+                    const client = await codexUIContracts.localAppServerClient();
+                    return JSON.stringify({result: await client.sendRequest(method, params, {timeoutMs: 15000})});
+                  } catch (error) {
+                    return JSON.stringify({error: {message: error.message}});
+                  }
+                };
                 return true;
               })()
             """, in: target)
