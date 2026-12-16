@@ -11,15 +11,19 @@ extension DashboardRendererTests {
                 "Set CODEX_DASHBOARD_LIVE_TEST=1 with Codex on port \(CodexConfiguration.devToolsPort)."
             )
         }
+        let devTools = DevToolsClient()
         let renderer = try DashboardRenderer(
-            devTools: DevToolsClient(),
+            devTools: devTools,
             injectionBundle: InjectionBundle(version: "test", mountExpression: "true")
         )
 
         let checks = await renderer.compatibilityChecks()
+        await devTools.disconnect()
 
+        let modelSettings = try XCTUnwrap(checks.first { $0.id == RendererCompatibilityChecker.modelSettingsID })
+        XCTAssertEqual(modelSettings.status, .compatible, modelSettings.detail)
         XCTAssertTrue(
-            checks.allSatisfy { $0.status == .compatible },
+            checks.allSatisfy { $0.status == .compatible || $0.status == .pending },
             checks.map { "\($0.title): \($0.detail)" }.joined(separator: "\n")
         )
     }
@@ -45,6 +49,7 @@ extension DashboardRendererTests {
         )
         let devTools = StubRendererDevTools(targets: [target])
         await devTools.setEvaluationResult(true)
+        await devTools.setModelPickerResult("compatible")
         let renderer = try DashboardRenderer(
             devTools: devTools,
             injectionBundle: InjectionBundle(version: "test", mountExpression: "true")
@@ -90,8 +95,14 @@ extension DashboardRendererTests {
         XCTAssertTrue(unmountedExpressions[0].contains("hasMountedComposer()"))
 
         await devTools.setEvaluationResult(true, matching: "hasMountedComposer()")
+        await devTools.setModelPickerResult("missing-reasoning-slider")
         let mounted = await checker.checkComposer(in: target)
         XCTAssertEqual(mounted.map(\.status), [.warning, .warning, .warning])
+        XCTAssertEqual(mounted.last?.detail, "The model picker has no reasoning slider.")
+
+        await devTools.setModelPickerResult("pending")
+        let loading = await checker.checkComposer(in: target, ids: [RendererCompatibilityChecker.modelSettingsID])
+        XCTAssertEqual(loading.map(\.status), [.pending])
     }
 
 }

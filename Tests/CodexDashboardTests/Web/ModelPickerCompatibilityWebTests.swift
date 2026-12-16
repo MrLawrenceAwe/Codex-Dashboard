@@ -18,6 +18,8 @@ final class ModelPickerCompatibilityWebTests: SerializedDashboardWebTestCase {
               trigger.dataset.composerNavigationTarget = 'reasoning';
               trigger.dataset.selectedReasoningEffort = 'medium';
               trigger.setAttribute('aria-expanded', 'false');
+              trigger.disabled = true;
+              trigger.setAttribute('aria-busy', 'true');
               trigger.addEventListener('click', () => {
                 if (trigger.getAttribute('aria-expanded') === 'true') return;
                 trigger.setAttribute('aria-expanded', 'true');
@@ -27,8 +29,9 @@ final class ModelPickerCompatibilityWebTests: SerializedDashboardWebTestCase {
                 viewToggle.dataset.modelPickerViewToggle = 'true';
                 const slider = document.createElement('div');
                 slider.dataset.reasoningSlider = 'true';
-                menu.append(viewToggle, slider);
+                menu.append(viewToggle);
                 document.body.append(menu);
+                setTimeout(() => menu.append(slider), 50);
               });
               shell.append(trigger);
               document.body.addEventListener('keydown', (event) => {
@@ -37,13 +40,20 @@ final class ModelPickerCompatibilityWebTests: SerializedDashboardWebTestCase {
                   document.querySelector('[data-model-picker-view]')?.remove();
                 }
               });
-              codexUIContracts.probeModelPickerControls(300).then((isCompatible) => {
+              (async () => {
+                const loading = await codexUIContracts.probeModelPickerControls(300);
+                const openedWhileLoading = trigger.getAttribute('aria-expanded');
+                trigger.disabled = false;
+                trigger.removeAttribute('aria-busy');
+                const settled = await codexUIContracts.probeModelPickerControls(300);
                 window.__modelPickerProbeResult = JSON.stringify([
-                  isCompatible,
+                  loading,
+                  openedWhileLoading,
+                  settled,
                   trigger.getAttribute('aria-expanded'),
                   document.querySelector('[data-model-picker-view]') === null,
                 ]);
-              });
+              })();
               return true;
             })()
             """
@@ -59,8 +69,10 @@ final class ModelPickerCompatibilityWebTests: SerializedDashboardWebTestCase {
             with: Data(try XCTUnwrap(serialized).utf8)
         ) as? [Any]
 
-        XCTAssertEqual(result?[0] as? Bool, true)
+        XCTAssertEqual(result?[0] as? String, "pending")
         XCTAssertEqual(result?[1] as? String, "false")
-        XCTAssertEqual(result?[2] as? Bool, true)
+        XCTAssertEqual(result?[2] as? String, "compatible")
+        XCTAssertEqual(result?[3] as? String, "false")
+        XCTAssertEqual(result?[4] as? Bool, true)
     }
 }

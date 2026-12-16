@@ -3,11 +3,10 @@ import XCTest
 @testable import CodexDashboard
 
 actor StubRendererDevTools: DevToolsServing {
-    func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) -> String? { nil }
-
     private let rendererTargets: [DevToolsTarget]
     private var evaluationResult = false
     private var evaluatedExpressions: [String] = []
+    private var modelPickerResult: String?
     private var matchingEvaluation: (expression: String, result: Bool)?
     private var failThreadChangesInTargetID: String?
 
@@ -17,6 +16,16 @@ actor StubRendererDevTools: DevToolsServing {
 
     func mainRendererTargets() -> [DevToolsTarget] {
         rendererTargets
+    }
+
+    func evaluateString(_ expression: String, in target: DevToolsTarget, timeout: Duration) -> String? {
+        guard expression.contains("codexUIContracts.probeModelPickerControls()") else { return nil }
+        evaluatedExpressions.append(expression)
+        return modelPickerResult
+    }
+
+    func setModelPickerResult(_ result: String) {
+        modelPickerResult = result
     }
 
     func evaluateBoolean(_ expression: String, in target: DevToolsTarget) -> Bool {

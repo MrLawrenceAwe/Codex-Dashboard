@@ -608,14 +608,20 @@ const codexUIContracts = (() => {
   }
 
   function modelPicker() {
-    return [...document.querySelectorAll('[data-model-picker-view]')].find(isVisible) || null;
+    return [...document.querySelectorAll('[data-model-picker-view]')]
+      .find((picker) => isVisible(picker) && !picker.closest('[hidden], [inert], [aria-hidden="true"]')) || null;
   }
 
   async function probeModelPickerControls(timeout = 1200) {
     const trigger = modelPickerTrigger();
-    if (!trigger) return false;
+    if (!trigger) return 'missing-trigger';
+    // While the catalog loads, Codex renders a disabled button at the same
+    // navigation target as the real picker. It cannot open a menu yet.
+    if (trigger.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]')) return 'pending';
     const waitFor = (value) => domUtils.waitFor(value, { timeout, interval: 25 });
-    const wasExpanded = trigger.getAttribute('aria-expanded') === 'true';
+    const isExpanded = () => trigger.getAttribute('aria-expanded') === 'true'
+      || trigger.dataset.state === 'open';
+    const wasExpanded = isExpanded();
     try {
       if (!wasExpanded) {
         trigger.dispatchEvent(new PointerEvent('pointerdown', {
@@ -623,19 +629,28 @@ const codexUIContracts = (() => {
         }));
         trigger.click();
       }
-      const picker = await waitFor(modelPicker);
-      if (!picker) return false;
-      const effort = trigger.dataset.selectedReasoningEffort;
-      const hasSupportedEffort = COMPOSER_PRESET_SCHEMA.reasoningEfforts.includes(effort);
-      return hasSupportedEffort
-        && Boolean(picker.querySelector('[data-model-picker-view-toggle]'))
-        && Boolean(picker.querySelector('[data-reasoning-slider]'));
+      let result = 'missing-menu';
+      await waitFor(() => {
+        if (modelPickerTrigger() !== trigger) {
+          result = 'pending';
+          return true;
+        }
+        const picker = modelPicker();
+        if (!picker) result = 'missing-menu';
+        else if (!picker.querySelector('[data-model-picker-view-toggle]')) result = 'missing-view-toggle';
+        else if (!picker.querySelector('[data-reasoning-slider]')) result = 'missing-reasoning-slider';
+        else if (!COMPOSER_PRESET_SCHEMA.reasoningEfforts.includes(trigger.dataset.selectedReasoningEffort)) {
+          result = 'unsupported-reasoning-effort';
+        } else result = 'compatible';
+        return result === 'compatible';
+      });
+      return result;
     } finally {
-      if (!wasExpanded && trigger.getAttribute('aria-expanded') === 'true') {
+      if (!wasExpanded && isExpanded() && modelPickerTrigger() === trigger) {
         modelPicker()?.dispatchEvent(new KeyboardEvent('keydown', {
           key: 'Escape', code: 'Escape', bubbles: true,
         }));
-        await waitFor(() => trigger.getAttribute('aria-expanded') !== 'true');
+        await waitFor(() => !isExpanded());
       }
     }
   }

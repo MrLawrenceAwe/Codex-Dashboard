@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 struct RendererCompatibilityChecker {
     static let modelSettingsID = "model-picker"
+    private static let modelSettingsTitle = "Model settings controls"
     private static let composerChecks = [
         (id: "composer", title: "Composer integration",
          expression: "codexUIContracts.hasComposerInsertionContract()",
@@ -11,13 +12,9 @@ struct RendererCompatibilityChecker {
         (id: "composer-controls", title: "Composer controls",
          expression: "Boolean(codexUIContracts.composerAddButton())",
          success: "Codex exposes an Add button beside the active composer for prompt-library integration.",
-         failure: "No compatible Add button was found beside the mounted composer."),
-        (id: modelSettingsID, title: "Model settings controls",
-         expression: "codexUIContracts.probeModelPickerControls()",
-         success: "Codex exposes the model-picker and reasoning controls used by saved prompt presets.",
-         failure: "The model-picker or reasoning controls used by saved prompt presets were not found.")
+         failure: "No compatible Add button was found beside the mounted composer.")
     ]
-    static let composerCheckIDs = Set(composerChecks.map(\.id))
+    static let composerCheckIDs = Set(composerChecks.map(\.id) + [modelSettingsID])
 
     private let devTools: any DevToolsServing
     private let contractSource: String
@@ -103,7 +100,8 @@ struct RendererCompatibilityChecker {
         ids: Set<String> = composerCheckIDs
     ) async -> [CompatibilityCheck] {
         let checks = Self.composerChecks.filter { ids.contains($0.id) }
-        guard !checks.isEmpty else { return [] }
+        let checkModelSettings = ids.contains(Self.modelSettingsID)
+        guard !checks.isEmpty || checkModelSettings else { return [] }
 
         let readiness = await inspect(
             id: "composer-readiness",
@@ -115,9 +113,13 @@ struct RendererCompatibilityChecker {
             in: target
         )
         guard readiness.status == .compatible else {
-            return checks.map {
+            var results = checks.map {
                 CompatibilityCheck(id: $0.id, title: $0.title, status: readiness.status, detail: readiness.detail)
             }
+            if checkModelSettings {
+                results.append(modelSettingsCheck(readiness.status, detail: readiness.detail))
+            }
+            return results
         }
 
         var results: [CompatibilityCheck] = []
@@ -132,7 +134,42 @@ struct RendererCompatibilityChecker {
                 in: target
             ))
         }
+        if checkModelSettings {
+            results.append(await inspectModelSettings(in: target))
+        }
         return results
+    }
+
+    private func inspectModelSettings(in target: DevToolsTarget) async -> CompatibilityCheck {
+        do {
+            let result = try await devTools.evaluateString(
+                contractExpression("codexUIContracts.probeModelPickerControls()"), in: target
+            )
+            switch result {
+            case "compatible":
+                return modelSettingsCheck(.compatible, detail: "Codex exposes the model picker and reasoning controls used by saved prompt presets.")
+            case "pending":
+                return modelSettingsCheck(.pending, detail: "Waiting for Codex to make the active composer’s model picker available.")
+            case "missing-trigger":
+                return modelSettingsCheck(.warning, detail: "The active composer has no model picker button.")
+            case "missing-menu":
+                return modelSettingsCheck(.warning, detail: "The model picker button did not open a menu.")
+            case "missing-view-toggle":
+                return modelSettingsCheck(.warning, detail: "The model picker has no control for switching between the compact and advanced views.")
+            case "missing-reasoning-slider":
+                return modelSettingsCheck(.warning, detail: "The model picker has no reasoning slider.")
+            case "unsupported-reasoning-effort":
+                return modelSettingsCheck(.warning, detail: "The model picker did not report a supported reasoning effort for the current model.")
+            default:
+                return modelSettingsCheck(.unavailable, detail: "The renderer returned an unexpected model picker status.")
+            }
+        } catch {
+            return modelSettingsCheck(.unavailable, detail: "The renderer check could not complete: \(error.localizedDescription)")
+        }
+    }
+
+    private func modelSettingsCheck(_ status: CompatibilityStatus, detail: String) -> CompatibilityCheck {
+        CompatibilityCheck(id: Self.modelSettingsID, title: Self.modelSettingsTitle, status: status, detail: detail)
     }
 
     private func contractExpression(_ expression: String) -> String {

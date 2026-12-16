@@ -12,8 +12,13 @@ test('model-picker compatibility uses the supplied reasoning schema', async () =
   const trigger = {
     dataset: { selectedReasoningEffort: 'future-effort' },
     getAttribute: () => 'true',
+    matches: () => false,
   };
-  const picker = { querySelector: () => ({}) };
+  let availableControl = () => true;
+  const picker = {
+    closest: () => null,
+    querySelector: selector => availableControl(selector) ? {} : null,
+  };
   const contract = vm.runInNewContext(`${source}\ncodexUIContracts`, {
     COMPOSER_PRESET_SCHEMA: { reasoningEfforts: ['future-effort'] },
     domUtils: { isVisible: () => true, waitFor: async value => value() },
@@ -22,7 +27,11 @@ test('model-picker compatibility uses the supplied reasoning schema', async () =
         ? [trigger] : selector === '[data-model-picker-view]' ? [picker] : [],
     },
   });
-  assert.equal(await contract.probeModelPickerControls(), true);
+  assert.equal(await contract.probeModelPickerControls(), 'compatible');
   trigger.dataset.selectedReasoningEffort = 'medium';
-  assert.equal(await contract.probeModelPickerControls(), false);
+  assert.equal(await contract.probeModelPickerControls(), 'unsupported-reasoning-effort');
+  availableControl = selector => selector !== '[data-reasoning-slider]';
+  assert.equal(await contract.probeModelPickerControls(), 'missing-reasoning-slider');
+  availableControl = selector => selector !== '[data-model-picker-view-toggle]';
+  assert.equal(await contract.probeModelPickerControls(), 'missing-view-toggle');
 });
