@@ -113,13 +113,13 @@ const composerModelPicker = (() => {
   async function selectSpeed(speed, isCurrent) {
     const menu = await openCompactMenu(isCurrent);
     if (!menu || !isCurrent()) return false;
-    const toggle = [...menu.querySelectorAll('[role="menuitemcheckbox"]')]
-      .find((candidate) => isAvailable(candidate)
-        && /^Enable (fast|standard) mode$/.test(candidate.getAttribute('aria-label') || ''));
+    const speedCheckbox = '[role="menuitemcheckbox"]:has([data-fast-mode-enabled])';
+    const findToggle = (view) => [...view?.querySelectorAll(speedCheckbox) ?? []].find(isAvailable);
+    const toggle = findToggle(menu);
     if (toggle) {
       const checked = speed === 'fast' ? 'true' : 'false';
       if (toggle.getAttribute('aria-checked') !== checked) toggle.click();
-      return Boolean(await waitFor(() => toggle.isConnected && toggle.getAttribute('aria-checked') === checked, isCurrent));
+      return Boolean(await waitFor(() => findToggle(picker())?.getAttribute('aria-checked') === checked, isCurrent));
     }
     // Accounts with more speed tiers expose a Speed flyout in the same compact view.
     const item = [...menu.querySelectorAll('[role="menuitem"]')]

@@ -165,8 +165,10 @@ final class ComposerInsertionWebTests: SerializedDashboardWebTestCase {
               menu.dataset.modelPickerView = 'simple';
               const toggle = document.createElement('button');
               toggle.setAttribute('role', 'menuitemcheckbox');
-              toggle.setAttribute('aria-label', 'Enable fast mode');
               toggle.setAttribute('aria-checked', 'false');
+              const indicator = document.createElement('span');
+              indicator.dataset.fastModeEnabled = 'false';
+              toggle.append(indicator);
               toggle.addEventListener('click', () => { window.__speedChanged = true; });
               menu.append(toggle);
               document.body.append(menu);

@@ -60,6 +60,10 @@ extension PromptLibraryWebTests {
         try await checkPresetApplication(speedFlyout: true, model: "gpt-6.2-sol", label: "GPT-6.2 Sol")
     }
 
+    func testPromptPresetInsertsWhenStandardSpeedIsAlreadySelected() async throws {
+        try await checkPresetApplication(speedFlyout: false, speed: "standard")
+    }
+
     func testLockedModelDoesNotOpenAccessOptionsOrInsertPrompt() async throws {
         try await checkPresetApplication(speedFlyout: false, locked: true)
     }
@@ -68,7 +72,8 @@ extension PromptLibraryWebTests {
         speedFlyout: Bool,
         locked: Bool = false,
         model: String = "gpt-6-luna",
-        label: String = "GPT-6 Luna"
+        label: String = "GPT-6 Luna",
+        speed: String = "fast"
     ) async throws {
         let webView = try await DashboardWebTestHarness.promptLibraryWebView()
         _ = try await webView.evaluateJavaScript(
@@ -163,12 +168,14 @@ extension PromptLibraryWebTests {
                 });
                 const speed = document.createElement('div');
                 speed.setAttribute('role', 'menuitemcheckbox');
-                speed.setAttribute('aria-label', 'Enable fast mode');
+                speed.setAttribute('aria-label', 'Fast');
                 speed.setAttribute('aria-checked', 'false');
-                speed.textContent = 'Fast mode';
+                const speedIndicator = document.createElement('span');
+                speedIndicator.dataset.fastModeEnabled = 'false';
+                speed.append(speedIndicator);
                 speed.addEventListener('click', () => {
                   speed.setAttribute('aria-checked', 'true');
-                  speed.setAttribute('aria-label', 'Enable standard mode');
+                  speedIndicator.dataset.fastModeEnabled = 'true';
                   record('Speed:Fast');
                 });
                 compact.append(slider, speed);
@@ -220,7 +227,7 @@ extension PromptLibraryWebTests {
               document.querySelector('[name="hasPreset"]').click();
               document.querySelector('[name="presetModel"]').value = '\(model)';
               document.querySelector('[name="presetReasoningEffort"]').value = 'low';
-              document.querySelector('[name="presetSpeed"]').value = 'fast';
+              document.querySelector('[name="presetSpeed"]').value = '\(speed)';
               document.querySelector('[data-prompt-form] button[type="submit"]').click();
               const summary = [...document.querySelectorAll('.dashboard-prompt-preset-summary em')]
                 .map((item) => item.textContent);
@@ -279,16 +286,15 @@ extension PromptLibraryWebTests {
         XCTAssertEqual(presetDefaults["presetFieldsDisabled"] as? Bool, true)
         XCTAssertEqual(
             values["preset"] as? [String: String],
-            ["model": model, "reasoningEffort": "low", "speed": "fast"]
+            ["model": model, "reasoningEffort": "low", "speed": speed]
         )
-        XCTAssertEqual(values["summary"] as? [String], [label, "Low", "Fast"])
+        XCTAssertEqual(values["summary"] as? [String], [label, "Low", speed.capitalized])
         XCTAssertEqual(values["usesPresetByDefault"] as? Bool, false)
         XCTAssertEqual(values["usesPresetAfterToggle"] as? Bool, true)
-        XCTAssertEqual(
-            values["applied"] as? [String],
-            ["Model:\(label)", "Effort:Low", "Speed:Fast"]
-        )
-        XCTAssertEqual(values["promptDialogStates"] as? [Bool], [false, false, false])
+        var expectedChanges = ["Model:\(label)", "Effort:Low"]
+        if speed == "fast" { expectedChanges.append("Speed:Fast") }
+        XCTAssertEqual(values["applied"] as? [String], expectedChanges)
+        XCTAssertEqual(values["promptDialogStates"] as? [Bool], Array(repeating: false, count: expectedChanges.count))
         XCTAssertEqual(values["triggerDialogStates"] as? [Bool], [false])
         XCTAssertEqual(values["content"] as? String, "Review this change")
         XCTAssertEqual(values["dialogClosed"] as? Bool, true)
