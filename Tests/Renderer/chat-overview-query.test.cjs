@@ -193,3 +193,20 @@ test('Local changes renders a saved project without any chats', () => {
   assert.match(markup, /data-dashboard-git-project="\/MacSorter"/);
   assert.match(markup, /<span>Uncommitted<\/span>/);
 });
+
+test('Unread shows a scheduled result once even with a matching local chat', () => {
+  const threads = [{ id: 'run', preview: '' }, { id: 'chat', recencyEpochMillis: 20 }];
+  const scheduled = new Map([
+    ['run', { id: 'run', title: 'Morning review', recencyEpochMillis: 30 }],
+    ['older', { id: 'older', recencyEpochMillis: 10 }],
+  ]);
+  const merged = query.mergeScheduled(threads, scheduled);
+  const state = query.summarizeActivity(merged, () => true, new Set());
+  const page = query.selectThreads({ threads: merged, isThreadUnread: () => true,
+    filterMode: 'unread', visibleItemLimit: 2 });
+  assert.equal(state.unreadCount, 3);
+  assert.deepEqual(Array.from(page.displayedThreads, row => row.id), ['run', 'chat']);
+  assert.equal(page.displayedThreads[0].title, 'Morning review');
+  assert.equal(page.hasMore, true);
+  assert.equal(threads.length, 2);
+});

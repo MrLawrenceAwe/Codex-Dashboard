@@ -107,7 +107,8 @@ final class InjectionBundleTests: XCTestCase {
         let contract = try InjectionBundle.loadRendererContractSource()
 
         XCTAssertTrue(contract.hasPrefix(ComposerPresetSchema.javascriptDeclaration + "\n"))
-        XCTAssertTrue(contract.contains("COMPOSER_PRESET_SCHEMA.reasoningEfforts.includes(effort)"))
+        XCTAssertTrue(contract.contains("COMPOSER_PRESET_SCHEMA.reasoningEfforts.includes(trigger.dataset.selectedReasoningEffort)"))
+        XCTAssertTrue(contract.contains("async function scheduledNotifications("))
         XCTAssertTrue(contract.contains("const dashboardElements"))
         XCTAssertTrue(contract.contains("const domUtils"))
         XCTAssertTrue(contract.contains("const codexUIContracts"))

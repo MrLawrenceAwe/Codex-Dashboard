@@ -283,6 +283,91 @@ const codexUIContracts = (() => {
     return null;
   }
 
+  // Scheduled results and sidebar read flags are independent. Resolve the
+  // window's selectors once, without depending on minified module IDs.
+  let scheduledBindings;
+  async function findScheduledBindings() {
+    const runtime = await loadCodexRendererRuntime();
+    if (!runtime?.m) return null;
+    const modules = Object.entries(runtime.m);
+    function exportsMatching(...markers) {
+      const matches = modules.filter(([, factory]) => markers.every(marker => String(factory).includes(marker)));
+      return matches.length === 1 ? Object.values(runtime(matches[0][0])) : [];
+    }
+    const history = exportsMatching('.readHistoryThreadIds()', '.readSidebarRuns()');
+    const readHistory = history.find(fn => String(fn).includes('.readHistory('));
+    const sidebarKey = history.find(key => Array.isArray(key) && key.includes('sidebar'));
+    if (!sidebarKey) return null;
+    const sidebarSelectors = exportsMatching('allSidebarThreadKeys:', 'pinnedBeforeThreadId:')
+      .filter(value => value?.cache === 'cached');
+    const isUnread = exportsMatching('startupUnread', '.byKey.has(')
+      .find(fn => /\.byKey\.has\(\w+\)\?[^:]+\.has\(/.test(String(fn)));
+    const setRead = exportsMatching('.setInboxItemReadState(')
+      .find(fn => String(fn).includes('.setInboxItemReadState('));
+    return { sidebarKey, sidebarSelectors, isUnread, readHistory, setRead };
+  }
+
+  function scheduledScope() {
+    return sidebarAppScope(parentFibers(sidebar()).next().value);
+  }
+
+  async function scheduledNotifications(previous) {
+    const scope = scheduledScope();
+    if (!scope) return [];
+    scheduledBindings ??= await findScheduledBindings();
+    if (!scheduledBindings) return [];
+    const { sidebarKey, sidebarSelectors, isUnread, readHistory } = scheduledBindings;
+    const data = scope.queryClient.getQueryData(sidebarKey);
+    if (!data) return [];
+    const runs = new Map(data.unreadRunCounts.unreadRuns.map(run => [run.threadId, run]));
+    const inboxIDs = new Set(runs.keys());
+    const unreadChats = new Set();
+    // Sidebar chats can remain unread after the corresponding inbox result
+    // was read. Ignore stale IDs no longer in the window's sidebar.
+    if (isUnread) {
+      const keys = sidebarSelectors.map(selector => scope.get(selector))
+        .find(value => Array.isArray(value?.allSidebarThreadKeys))?.allSidebarThreadKeys ?? [];
+      const visible = new Set(keys);
+      for (const run of data.recentRuns) {
+        const key = 'local:' + run.threadId;
+        if (visible.has(key) && isUnread(scope.get, key)) {
+          unreadChats.add(run.threadId);
+          runs.set(run.threadId, run);
+        }
+      }
+    }
+    const rows = [];
+    for (const [id, run] of runs) {
+      const inbox = inboxIDs.has(id);
+      const unreadChat = unreadChats.has(id);
+      const cached = previous.get(id);
+      if (cached && cached.inbox === inbox && cached.unreadChat === unreadChat && cached.title === run.automationName) {
+        rows.push(cached);
+        continue;
+      }
+      let item;
+      try {
+        const history = await readHistory({ threadId: id, limit: 1 });
+        item = history.items.find(entry => entry.threadId === id);
+      } catch { /* A missing preview must not hide the notification. */ }
+      rows.push({
+        id, inbox, unreadChat, scheduled: true, runState: 'idle',
+        title: run.automationName || item?.title || 'Scheduled task',
+        preview: item?.description || (inbox ? 'Unread result' : 'Unread chat'),
+        recencyEpochMillis: item?.createdAt ?? 0,
+        projectName: 'Scheduled', projectGroupPath: 'Scheduled',
+      });
+    }
+    return scope === scheduledScope() ? rows : [];
+  }
+
+  function markScheduledRead(id) {
+    const scope = scheduledScope();
+    if (!scope || !scheduledBindings?.setRead) return false;
+    scheduledBindings.setRead(scope, { threadId: id }, true);
+    return true;
+  }
+
   let appServerClientKey;
 
   async function findAppServerClientKey() {
@@ -826,6 +911,8 @@ const codexUIContracts = (() => {
     activeComposerExplicitlyHasNoProject,
     activeComposerProjectID,
     activeComposerProject,
+    scheduledNotifications,
+    markScheduledRead,
     threadUnreadStates,
     markThreadsRead,
     showToast,

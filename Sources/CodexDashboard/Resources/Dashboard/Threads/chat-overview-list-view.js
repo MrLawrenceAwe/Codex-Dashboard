@@ -7,6 +7,7 @@ const chatOverviewListView = (() => {
   };
 
   function formatRelativeTime(recencyEpochMillis) {
+    if (!recencyEpochMillis) return '';
     const seconds = Math.max(0, Math.round((Date.now() - Number(recencyEpochMillis || 0)) / 1000));
     if (seconds < 60) return 'just now';
     const minutes = Math.floor(seconds / 60);
@@ -159,7 +160,7 @@ const chatOverviewListView = (() => {
           <button type="button" class="dashboard-project-toggle" data-project-toggle="${domUtils.escapeHTML(projectPath)}" aria-expanded="${String(!isCollapsed)}" aria-controls="${projectListID}">
             <span class="dashboard-project-title">
               <span class="dashboard-project-chevron">${dashboardIcons.render('chevron')}</span>
-              ${renderProjectIdentity(project, projectPath)}
+              ${renderProjectIdentity(project, projectThreads[0]?.scheduled ? '' : projectPath)}
               ${renderChangeStatus(changedProjects.get(projectPath), indicatorsHidden, true)}
             </span>
           </button>

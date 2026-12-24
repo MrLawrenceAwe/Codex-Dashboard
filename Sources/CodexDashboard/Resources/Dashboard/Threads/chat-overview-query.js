@@ -4,6 +4,12 @@ const chatOverviewQuery = (() => {
     unpushedCommits: 'push',
     uncommittedChangesAndUnpushedCommits: 'commit',
   };
+  function mergeScheduled(threads, scheduled) {
+    if (!scheduled.size) return threads;
+    return [...threads.filter(thread => !scheduled.has(thread.id)), ...scheduled.values()]
+      .sort((a, b) => b.recencyEpochMillis - a.recencyEpochMillis);
+  }
+
   function summarizeActivity(threads, isThreadUnread, hiddenChangeIndicatorPaths, projects = [], overrides = new Map()) {
     let runningCount = 0;
     const indicatedChangedProjectPaths = new Set();
@@ -69,5 +75,5 @@ const chatOverviewQuery = (() => {
     };
   }
 
-  return { summarizeActivity, selectThreads };
+  return { mergeScheduled, summarizeActivity, selectThreads };
 })();

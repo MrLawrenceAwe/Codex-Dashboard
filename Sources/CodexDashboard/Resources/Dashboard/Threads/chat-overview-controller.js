@@ -27,6 +27,28 @@ function createChatOverview({ catalog, projectGitActions }) {
   let destroyed = false;
   let readConfirmation;
   let unreadState;
+  let scheduled = new Map();
+  let refreshingScheduled = false;
+
+  async function refreshScheduled() {
+    if (destroyed || refreshingScheduled) return;
+    refreshingScheduled = true;
+    try {
+      const rows = await codexHost.scheduledNotifications(scheduled);
+      if (destroyed || (rows.length === scheduled.size && rows.every(row => scheduled.get(row.id) === row))) return;
+      scheduled = new Map(rows.map(row => [row.id, row]));
+      checkReadConfirmation();
+      requestRender();
+    } catch (error) {
+      console.warn('Dashboard could not load Scheduled results', error);
+    } finally {
+      refreshingScheduled = false;
+    }
+  }
+
+  function unreadCandidates() {
+    return chatOverviewQuery.mergeScheduled(currentThreads(), scheduled);
+  }
   const completionIndicators = createThreadCompletionIndicators({
     findThread: catalog.findThread,
     isThreadUnread: (thread) => unreadState.isThreadUnread(thread),
@@ -34,6 +56,7 @@ function createChatOverview({ catalog, projectGitActions }) {
   });
   unreadState = createThreadUnreadState({
     findThread: catalog.findThread,
+    refreshScheduled,
     isOpen: pageState.isOpen,
     onChange: () => {
       requestRender();
@@ -41,7 +64,7 @@ function createChatOverview({ catalog, projectGitActions }) {
     },
     completionIndicators,
   });
-  const { isThreadUnread } = unreadState;
+  const isThreadUnread = thread => scheduled.has(thread.id) || unreadState.isThreadUnread(thread);
   const isCompletionTickVisible = completionIndicators.isVisible;
 
   function savePreferences() {
@@ -53,29 +76,37 @@ function createChatOverview({ catalog, projectGitActions }) {
   }
 
   function deriveViewState() {
-    return chatOverviewQuery.summarizeActivity(
+    const state = chatOverviewQuery.summarizeActivity(
       currentThreads(), isThreadUnread, hiddenChangeIndicatorPaths, savedProjects, gitStatusOverrides,
     );
+    for (const row of scheduled.values()) {
+      if (!catalog.findThread(row.id)) state.unreadCount += 1;
+    }
+    return state;
   }
 
   function openThread(thread) {
+    if (thread.inbox) {
+      codexHost.markScheduledRead(thread.id);
+      void refreshScheduled();
+    }
     closeChatOverview();
     codexHost.navigateToThread(thread);
   }
 
-  function unconfirmedReadIDs(ids) {
+  function unconfirmedReadIDs(ids, scheduledIDs) {
     return ids.filter((id) => {
       const thread = catalog.findThread(id);
-      return !thread || isThreadUnread(thread);
+      return thread ? isThreadUnread(thread) : !scheduledIDs.has(id) || scheduled.has(id);
     });
   }
 
   function checkReadConfirmation() {
-    if (!readConfirmation || unconfirmedReadIDs(readConfirmation.ids).length) return;
+    if (!readConfirmation || unconfirmedReadIDs(readConfirmation.ids, readConfirmation.scheduledIDs).length) return;
     readConfirmation.finish([]);
   }
 
-  function waitForReadConfirmation(ids) {
+  function waitForReadConfirmation(ids, scheduledIDs) {
     return new Promise((resolve) => {
       const finish = (remaining) => {
         if (readConfirmation?.finish !== finish) return;
@@ -84,9 +115,9 @@ function createChatOverview({ catalog, projectGitActions }) {
         resolve(remaining);
       };
       readConfirmation = {
-        ids,
+        ids, scheduledIDs,
         finish,
-        timer: window.setTimeout(() => finish(unconfirmedReadIDs(ids)), 5000),
+        timer: window.setTimeout(() => finish(unconfirmedReadIDs(ids, scheduledIDs)), 5000),
       };
       checkReadConfirmation();
     });
@@ -94,23 +125,32 @@ function createChatOverview({ catalog, projectGitActions }) {
 
   async function markAllAsRead() {
     if (markAllReadPending) return;
-    const unreadIDs = currentThreads().filter(isThreadUnread).map((thread) => thread.id);
+    const unread = unreadCandidates().filter(isThreadUnread);
+    const unreadIDs = unread.map(thread => thread.id);
     if (!unreadIDs.length) return;
     markAllReadPending = true;
     markAllReadError = '';
     projectGitActionNotice = null;
     renderChatOverview();
     try {
-      const { available, failedIDs } = codexHost.markThreadsRead(unreadIDs);
+      const scheduledIDs = new Set(scheduled.keys());
+      const chatIDs = unread.filter(thread => !thread.inbox || thread.unreadChat
+        || unreadState.isThreadUnread(thread)).map(thread => thread.id);
+      const { available, failedIDs } = chatIDs.length
+        ? codexHost.markThreadsRead(chatIDs) : { available: true, failedIDs: [] };
       if (!available) {
         markAllReadError = 'Codex’s read-state action is unavailable. Restart Codex and try again.';
         return;
       }
+      for (const thread of unread) {
+        if (thread.inbox && !codexHost.markScheduledRead(thread.id)) failedIDs.push(thread.id);
+      }
+      void refreshScheduled();
       const submittedIDs = unreadIDs.filter((id) => !failedIDs.includes(id));
       unreadState.markReadRequested(submittedIDs);
       unreadState.syncUnread();
       const unconfirmedIDs = submittedIDs.length
-        ? await waitForReadConfirmation(submittedIDs) : [];
+        ? await waitForReadConfirmation(submittedIDs, scheduledIDs) : [];
       const failed = failedIDs.length + unconfirmedIDs.length;
       markAllReadError = failed
         ? `Codex could not confirm ${failed} ${failed === 1 ? 'chat' : 'chats'} as read. Try again.`
@@ -179,7 +219,7 @@ function createChatOverview({ catalog, projectGitActions }) {
     const state = deriveViewState();
     if (state.unreadCount === 0) markAllReadError = '';
     const rendered = chatOverviewView.render({
-      threads: currentThreads(),
+      threads: filterMode === 'unread' ? unreadCandidates() : currentThreads(),
       filterMode,
       visibleItemLimit: visibleLimit,
       collapsedProjectPaths,
@@ -311,13 +351,14 @@ function createChatOverview({ catalog, projectGitActions }) {
     const eventTarget = event.target instanceof Element ? event.target : null;
     const target = eventTarget?.closest('[data-open-thread]');
     if (!target) return;
-    const thread = catalog.findThread(target.dataset.openThread);
+    const thread = scheduled.get(target.dataset.openThread) ?? catalog.findThread(target.dataset.openThread);
     if (thread) openThread(thread);
   }
 
   function openChatOverview() {
     runningChatsPopover.close();
     if (!pageState.open()) return;
+    void refreshScheduled();
     if (unreadState.syncUnread()) viewNeedsRender = true;
     if (viewNeedsRender) renderChatOverview();
     else chatOverviewView.updateSidebarStatus(deriveViewState());

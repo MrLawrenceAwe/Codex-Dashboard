@@ -75,6 +75,9 @@ const codexHost = {
     };
   },
 
+  scheduledNotifications: codexUIContracts.scheduledNotifications,
+  markScheduledRead: codexUIContracts.markScheduledRead,
+
   threadUnreadStates() {
     return codexUIContracts.threadUnreadStates();
   },

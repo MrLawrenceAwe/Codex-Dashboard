@@ -1,4 +1,4 @@
-function createThreadUnreadState({ findThread, isOpen, onChange, completionIndicators }) {
+function createThreadUnreadState({ findThread, isOpen, onChange, completionIndicators, refreshScheduled }) {
   const sidebarOverrideLifetimeMillis = 10_000;
   let unreadThreadIDs = new Set();
   let persistedUnreadThreadIDs = new Set();
@@ -68,6 +68,7 @@ function createThreadUnreadState({ findThread, isOpen, onChange, completionIndic
   }
 
   function refreshUnreadFromSidebar() {
+    refreshScheduled();
     if (syncUnreadFromSidebar()) onChange();
   }
 
@@ -122,6 +123,7 @@ function createThreadUnreadState({ findThread, isOpen, onChange, completionIndic
   function startMonitoring() {
     if (!unreadMonitoringStarted) {
       unreadMonitoringStarted = true;
+      refreshScheduled();
       scheduleUnreadSync();
       document.addEventListener('visibilitychange', handleVisibilityChange);
     }
