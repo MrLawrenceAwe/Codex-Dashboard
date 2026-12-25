@@ -473,7 +473,10 @@ After a restart, Dashboard checks compatibility again once the new renderer moun
 ## Git actions in the chat header
 
 Dashboard adds **Commit**, **Commit & push**, and **Push** next to the chat’s
-Share and Summary buttons, including when the summary panel is closed.
+Share and Summary buttons. If Codex unloads the Git controls when you close
+Summary, clicking a shortcut briefly opens Summary to access them. Dashboard
+checks that the chat and checkout match before selecting the action, then closes
+Summary after the handoff.
 Commit starts Codex’s native commit workflow directly, leaving the message blank
 so Codex generates it automatically. Commit & push starts Codex’s combined
 commit-and-push workflow directly. The intermediate menus stay hidden for both actions.

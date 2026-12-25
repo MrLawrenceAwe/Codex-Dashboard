@@ -163,7 +163,10 @@ reads and decoding through `Core/git-status.js`.
 `Core/git-toolbar.js` mounts repository actions in the header group containing
 the Summary button. `codex-ui-contracts.js` finds the menu on the Summary checkout row
 and verifies its branch-action component or Cancel action, conversation, host, and repository scope,
-including in hidden summary panels. When Codex hides the Git menu with
+including in hidden summary panels. If Codex unmounts the panel, the toolbar
+uses the selected chat’s shared repository snapshot while Summary is closed.
+A click opens Summary and waits for a matching local Git scope before invoking
+the native workflow. When Codex hides the Git menu with
 Git-based diffs disabled, the shortcuts call the selected checkout's deferred
 commit command and select the corresponding enabled action in its native dialog.
 When the menu is present, shortcuts open it and select

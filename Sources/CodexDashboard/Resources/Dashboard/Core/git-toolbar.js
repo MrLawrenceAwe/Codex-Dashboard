@@ -54,7 +54,16 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     const project = selectedProjectContext();
     if (project) return project;
     const threadID = codexUIContracts.selectedThreadID();
-    return isProjectChat(threadID) ? codexUIContracts.headerGitContext() : null;
+    if (!threadID || !isProjectChat(threadID)) return null;
+    const native = codexUIContracts.headerGitContext();
+    if (native) return native;
+    // Codex can unmount the entire Git scope when Summary closes. Use the
+    // catalog for availability only, then verify the native target on click.
+    const thread = findThread(threadID);
+    const toggle = codexUIContracts.summaryToggle();
+    if (!thread?.sharesGroupRepository || !thread.checkoutPath?.startsWith('/')
+      || toggle?.getAttribute('aria-pressed') !== 'false' || toggle.disabled) return null;
+    return { threadID, path: thread.checkoutPath, hostID: 'local', summaryToggle: toggle };
   }
 
   function refreshProjectStatus(context) {
@@ -108,7 +117,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
 
   function disabledReason(context, action) {
     if (context.workflowRunning || projectGitActions.isRunning(context.path)) return 'Wait for the current Git operation to finish.';
-    if (!context.newChat && !context.menu && !context.openCommitDialog) return 'Codex is preparing Git actions for this chat.';
+    if (!context.newChat && !context.summaryToggle && !context.menu && !context.openCommitDialog) return 'Codex is preparing Git actions for this chat.';
     if (action !== 'commit') {
       const remote = remoteState(context.path);
       if (remote !== true) return remote === false
@@ -243,10 +252,11 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
 
   async function activate(action, anchor) {
     if (pending) return;
-    const context = gitContext();
+    let context = gitContext();
     if (!context || (!context.newChat && !isProjectChat(context.threadID))) return;
     if (disabledReason(context, action)) { sync(); return; }
     closeMenu();
+    const { summaryToggle } = context;
     const operation = { context };
     pending = operation;
     const nativeMenuLabel = action === 'push' ? 'Push' : 'Commit';
@@ -259,6 +269,19 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
           report: (message, completed) => showFeedback(context, message, completed),
         });
         return;
+      }
+      if (summaryToggle) {
+        summaryToggle.click();
+        const native = await domUtils.waitFor(() => {
+          if (destroyed || pending !== operation || !isProjectChat(context.threadID)) return { cancelled: true };
+          return codexUIContracts.headerGitContext();
+        });
+        if (native?.cancelled) return;
+        if (!sameContext(context, native) || disabledReason(native, action)) {
+          showFeedback(context, 'Check Git actions in Summary for this checkout.', true);
+          return;
+        }
+        context = native;
       }
       if (context.openCommitDialog) {
         context.openCommitDialog();
@@ -297,6 +320,9 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       else if (toolbar) toolbar.title = 'Codex could not open Git actions. Try again.';
     } finally {
       if (context.newChat) projectStatuses.delete(context.path);
+      if (summaryToggle && !menuContext && summaryToggle === codexUIContracts.summaryToggle()
+        && summaryToggle.getAttribute('aria-pressed') === 'true'
+        && codexUIContracts.selectedThreadID() === context.threadID) summaryToggle.click();
       document.body.removeAttribute('data-dashboard-git-handoff');
       if (pending === operation) pending = undefined;
       if (!destroyed) sync();
@@ -478,5 +504,5 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     feedbackMessage = undefined;
   }
 
-  return { mount, sync, destroy, readCompatibility };
+  return { mount, sync, destroy, readCompatibility, selectedThreadID: () => gitContext()?.threadID };
 }

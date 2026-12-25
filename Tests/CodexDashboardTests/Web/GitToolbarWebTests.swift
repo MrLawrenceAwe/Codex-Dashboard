@@ -33,7 +33,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
     }
 
     func testCompatibilityRetriesMountWhenGitCommandsRegisterWithoutDOMChanges() async throws {
-        let webView = try await fixture()
+        let webView = try await fixture(pinnedSummary: true)
         let absent = try await webView.evaluateJavaScript("""
         window.gitScope = document.getElementById('current-git').__reactFiber$test.return.return.memoizedProps;
         window.gitScope.registerCommands = false;
@@ -52,6 +52,54 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         window.__codexDashboard.readGitToolbar()
         """) as? String
         XCTAssertEqual(state, "compatible")
+    }
+
+    func testClosedSummaryMountsNativeGitOnDemandAndClosesAfterSelection() async throws {
+        let webView = try await fixture()
+        let state = try await webView.evaluateJavaScript("""
+        window.showCommitDialog = true;
+        window.summary = document.getElementById('current-git').closest('[data-summary-panel-variant]');
+        window.summary.remove();
+        window.toggle = document.querySelector('[data-thread-summary-panel-toggle]');
+        window.toggle.onclick = () => {
+          const open = toggle.getAttribute('aria-pressed') === 'false';
+          toggle.setAttribute('aria-pressed', String(open));
+          if (open) setTimeout(() => document.body.append(summary), 60);
+          else summary.remove();
+        };
+        window.__codexDashboard.readGitToolbar()
+        """) as? String
+        XCTAssertEqual(state, "compatible")
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "window.__codexDashboard.selectedGitThreadID() === 'current' && !document.querySelector('[data-git-action=commit]').disabled",
+            in: webView)
+        _ = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=commit]').click()")
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "window.confirmedAction === 'commit' && !summary.isConnected && toggle.getAttribute('aria-pressed') === 'false'",
+            in: webView)
+    }
+
+    func testClosedSummaryRejectsDifferentNativeCheckout() async throws {
+        let webView = try await fixture()
+        _ = try await webView.evaluateJavaScript("""
+        const git = document.getElementById('current-git');
+        git.__reactFiber$test.return.return.memoizedProps.target.root = '/tmp/different';
+        const panel = git.closest('[data-summary-panel-variant]');
+        panel.remove();
+        const toggle = document.querySelector('[data-thread-summary-panel-toggle]');
+        toggle.onclick = () => {
+          toggle.setAttribute('aria-pressed', 'true');
+          document.body.append(panel);
+        };
+        true
+        """)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "!document.querySelector('[data-git-action=commit]').disabled", in: webView)
+        _ = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=commit]').click()")
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "panel.isConnected && !document.body.hasAttribute('data-dashboard-git-handoff')", in: webView)
+        let actions = try await webView.evaluateJavaScript("window.actions.length") as? Int
+        XCTAssertEqual(actions, 0)
     }
 
     func testLegacyFolderGroupedChatShowsGitActionsWithoutExplicitProjectID() async throws {

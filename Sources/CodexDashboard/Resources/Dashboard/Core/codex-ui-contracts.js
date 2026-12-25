@@ -797,17 +797,20 @@ const codexUIContracts = (() => {
       return [...document.querySelectorAll('[data-app-shell-header-slot="end"] [data-app-shell-header-slot-content]')]
         .find(element => isVisible(element) && !element.closest('[aria-hidden="true"], [inert]')) || null;
     }
-    const buttons = document.querySelectorAll('button[data-thread-summary-panel-toggle]');
-    for (const button of buttons) {
-      const header = button.closest(chatHeaderSelector);
-      if (!header || !isVisible(button) || button.closest('[aria-hidden="true"], [inert]')) continue;
-      const slot = button.closest('[data-app-shell-header-slot-content]');
-      if (slot && header.contains(slot)) return slot;
-      const controlGroup = button.closest('[data-control-group]');
-      return controlGroup && controlGroup !== header && header.contains(controlGroup)
-        ? controlGroup.parentElement : button.parentElement;
-    }
-    return null;
+    const button = summaryToggle();
+    if (!button) return null;
+    const header = button.closest(chatHeaderSelector);
+    const slot = button.closest('[data-app-shell-header-slot-content]');
+    if (slot && header.contains(slot)) return slot;
+    const controlGroup = button.closest('[data-control-group]');
+    return controlGroup && controlGroup !== header && header.contains(controlGroup)
+      ? controlGroup.parentElement : button.parentElement;
+  }
+
+  function summaryToggle() {
+    return [...document.querySelectorAll('button[data-thread-summary-panel-toggle]')]
+      .find(button => button.closest(chatHeaderSelector) && isVisible(button)
+        && !button.closest('[aria-hidden="true"], [inert]'));
   }
 
   // Summary panels for other chats remain mounted, including while hidden.
@@ -936,6 +939,7 @@ const codexUIContracts = (() => {
     pushControlHostAttribute,
     chatHeaderSelector,
     chatHeaderActionsHost,
+    summaryToggle,
     headerGitContext,
     gitActionsMenu,
     gitActionMenuItem,
