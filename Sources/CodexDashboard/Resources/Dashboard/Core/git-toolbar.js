@@ -1,4 +1,4 @@
-function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRemote, repositoryStatusReader, repositoryState, projectGitActions }) {
+function createGitToolbar({ findThread, gitActionsBlocked, prefetchRemote, remoteState, subscribeRemote, repositoryStatusReader, repositoryState, projectGitActions }) {
   let toolbar;
   let observer;
   let frame;
@@ -136,7 +136,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     }
     if (action === 'push' && !gitStatus.hasUnpushedCommits(status)) return 'No unpushed commits.';
     if (action !== 'push' && !gitStatus.hasUncommittedChanges(status)) return 'No changes to commit.';
-    if (findThread(context.threadID)?.gitActionsBlockedUntilCompletion) {
+    if (context.newChat ? gitActionsBlocked(context.path) : findThread(context.threadID)?.gitActionsBlockedUntilCompletion) {
       return 'Wait for a response working in this checkout to finish without interruption before committing or pushing these files.';
     }
     if (action === 'push' && combinedPushChecks.has(context.path)) return 'Checking for unpushed commits…';
@@ -301,7 +301,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     try {
       if (context.newChat) {
         await projectGitActions.run(context.path, action, {
-          isCurrent: () => !destroyed && sameContext(context, selectedProjectContext()),
+          isCurrent: () => !destroyed && !gitActionsBlocked(context.path) && sameContext(context, selectedProjectContext()),
           report: (message, completed) => showFeedback(context, message, completed),
         });
         return;

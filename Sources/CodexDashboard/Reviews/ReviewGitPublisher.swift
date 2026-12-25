@@ -93,7 +93,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
                             guard try await workspaceCheckpoint.workspace(at: path) == expectedWorkspace else {
                                 throw ReviewLoopError("The checkout changed during remote synchronization.")
                             }
-                            try await mergeRemote(remoteCommit, at: path, checkActive: checkActive)
+                            try await mergeRemote(remoteCommit, at: expectedWorkspace.root, checkActive: checkActive)
                             let merged = try await workspaceCheckpoint.workspace(at: path)
                             guard merged.root == expectedWorkspace.root, merged.git == git else {
                                 throw ReviewLoopError("The checkout changed during remote synchronization.")
@@ -288,13 +288,35 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         return commit
     }
 
+    private func requireSafeMergePaths(_ commit: String, at root: String) async throws {
+        // Some Git versions still overwrite ignored files in a three-way merge
+        // with --no-overwrite-ignore. Check additions, including rename targets.
+        let additions = try await ReviewGitCommand.output(
+            ["diff", "--no-ext-diff", "--no-relative", "--no-renames", "--name-only", "--diff-filter=A", "-z", "HEAD", commit, "--"], at: root)
+        for relative in additions.split(separator: "\0") {
+            var path = root
+            for component in relative.split(separator: "/") {
+                path += "/" + component
+                var info = stat()
+                if lstat(path, &info) != 0 {
+                    if errno == ENOENT { break }
+                    throw ReviewLoopError("Could not check the incoming Git path \(relative). Inspect it before resuming.")
+                }
+                if component.endIndex == relative.endIndex || info.st_mode & S_IFMT != S_IFDIR {
+                    throw ReviewLoopError("Remote changes may overwrite local or ignored files at \(path). Inspect the path before resuming.")
+                }
+            }
+        }
+    }
+
     private func mergeRemote(_ commit: String, at path: String,
                              checkActive: @MainActor @Sendable () throws -> Void) async throws {
         // A clean index can still belong to an unfinished merge or rebase.
         // Never abort or continue an operation initiated by somebody else.
         try await ReviewGitCommand.requireNoOperation(at: path)
+        try await requireSafeMergePaths(commit, at: path)
         do {
-            let merge = try await runMutation(["merge", "--no-edit", "--ff", "--no-autostash", commit],
+            let merge = try await runMutation(["merge", "--no-edit", "--ff", "--no-autostash", "--no-overwrite-ignore", commit],
                                              at: path, timeout: 60, checkActive: checkActive)
             guard merge.terminationStatus == 0 else {
                 throw ReviewLoopError("Remote changes could not be merged automatically. Resolve the histories, explicitly push the resolved branch, then resume. "

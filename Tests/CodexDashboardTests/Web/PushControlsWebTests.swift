@@ -70,6 +70,35 @@ final class PushControlsWebTests: SerializedDashboardWebTestCase {
         """, mockGitClient: true)
     }
 
+    func testBlankChatHonorsCheckoutBlock() async throws {
+        let webView = try await fixture(dialogOpen: false, prefetchProject: true)
+        _ = try await webView.callAsyncJavaScript("""
+          document.getElementById('commit-dialog').remove();
+          await respondRemote(true);
+        """, arguments: [:], in: nil, contentWorld: .page)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "remoteRequests.some(r => r.method === 'branch-ahead-count')", in: webView)
+        _ = try await webView.evaluateJavaScript("""
+          remoteRequests.find(r => r.method === 'status-summary').resolve({
+            type: 'success', stagedCount: 0, unstagedCount: 1, untrackedCount: 0
+          });
+          remoteRequests.find(r => r.method === 'branch-ahead-count').resolve({ commitsAhead: 1 });
+        """)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "document.querySelectorAll('[data-git-action]:enabled').length === 3", in: webView)
+        for blocked in [true, false] {
+            let payload = try DashboardWebTestHarness.snapshotPayload(for: [
+                .fixture(id: "other", checkoutPath: "/tmp/other", gitActionsBlockedUntilCompletion: true),
+                .fixture(id: "existing", checkoutPath: "/tmp/repository", gitActionsBlockedUntilCompletion: blocked),
+            ])
+            let disabled = try await webView.evaluateJavaScript("""
+              window.__codexDashboard.applyThreads((\(payload)).threads);
+              document.querySelectorAll('[data-git-action]:disabled').length
+            """) as? Int
+            XCTAssertEqual(disabled, blocked ? 3 : 0)
+        }
+    }
+
     func testProjectToolbarPrefetchDisablesPushOnOpeningAndReusesPendingRequest() async throws {
         for replyBeforeOpening in [true, false] {
             let webView = try await fixture(dialogOpen: false, prefetchProject: true)

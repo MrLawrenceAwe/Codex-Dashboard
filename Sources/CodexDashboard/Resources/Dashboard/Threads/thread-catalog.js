@@ -1,14 +1,22 @@
 function createThreadCatalog() {
+  const blockedCheckouts = new Set();
   let threads = [];
   let threadsByID = new Map();
 
   function applyThreads(nextThreads) {
+    blockedCheckouts.clear();
+    for (const thread of nextThreads) {
+      if (!thread.gitActionsBlockedUntilCompletion) continue;
+      if (thread.checkoutPath) blockedCheckouts.add(thread.checkoutPath);
+      if (thread.sharesGroupRepository && thread.projectGroupPath) blockedCheckouts.add(thread.projectGroupPath);
+    }
     threads = nextThreads;
     threadsByID = new Map(threads.map((thread) => [thread.id, thread]));
     return threads;
   }
 
   function clear() {
+    blockedCheckouts.clear();
     threads = [];
     threadsByID.clear();
   }
@@ -28,5 +36,6 @@ function createThreadCatalog() {
     return threads.filter((thread) => thread.projectID === projectID)
       .map((thread) => ({ id: thread.id, title: thread.title }));
   }
-  return { applyThreads, threadsWithChanges, clear, currentThreads: () => threads, findThread: (id) => threadsByID.get(id), threadReferencesForProject };
+  return { gitActionsBlocked: path => blockedCheckouts.has(path),
+    applyThreads, threadsWithChanges, clear, currentThreads: () => threads, findThread: (id) => threadsByID.get(id), threadReferencesForProject };
 }

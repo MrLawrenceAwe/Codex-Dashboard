@@ -11,6 +11,7 @@ const threadCatalog = createThreadCatalog();
 const projectGitActions = createProjectGitActions({ gitWorker, requestRPC: codexRPCClient.request });
 const gitToolbar = createGitToolbar({
   projectGitActions,
+  gitActionsBlocked: threadCatalog.gitActionsBlocked,
   findThread: threadCatalog.findThread,
   prefetchRemote: pushControls.prefetchRemote,
   remoteState: pushControls.remoteState,

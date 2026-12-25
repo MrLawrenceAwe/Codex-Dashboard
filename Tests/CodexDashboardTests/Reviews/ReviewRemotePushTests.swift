@@ -591,6 +591,34 @@ final class ReviewRemotePushTests: XCTestCase {
         }
     }
 
+    func testRemoteMergePreservesIgnoredFile() async throws {
+        let (checkout, remote) = try await fixture()
+        let root = URL(fileURLWithPath: checkout)
+        try Data(".env\n".utf8).write(to: root.appendingPathComponent(".gitignore"))
+        _ = try await git(["add", ".gitignore"], at: checkout)
+        _ = try await git(["commit", "-m", "Ignore local settings"], at: checkout)
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        let other = try await otherCheckout(remote)
+        try Data("remote".utf8).write(to: URL(fileURLWithPath: other).appendingPathComponent(".env"))
+        _ = try await git(["add", "-f", ".env"], at: other)
+        _ = try await git(["commit", "-m", "Track settings"], at: other)
+        _ = try await git(["push", "origin", "main"], at: other)
+        let file = root.appendingPathComponent(".env")
+        try Data("personal".utf8).write(to: file)
+        _ = try await git(["commit", "--allow-empty", "-m", "Local fix"], at: checkout)
+        let checkpoint = ReviewWorkspaceCheckpoint()
+        let fix = try await checkpoint.workspace(at: checkout)
+        do {
+            _ = try await ReviewGitPublisher().reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: fix)
+            XCTFail("An ignored file collision must stop publication")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("ignored"), error.localizedDescription)
+        }
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "personal")
+        let unchanged = try await checkpoint.workspace(at: checkout)
+        XCTAssertEqual(unchanged, fix)
+    }
+
     func testConflictingRemoteMergeAbortsAndLeavesBothBranchesUntouched() async throws {
         let (checkout, remote) = try await fixture()
         let file = URL(fileURLWithPath: checkout).appendingPathComponent("shared.txt")

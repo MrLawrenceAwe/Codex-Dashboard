@@ -339,7 +339,9 @@ or create a branch that was absent during the check. A change to the destination
 after the check can block the push. If the destination branch has advanced separately,
 Dashboard fetches and merges its changes into the clean checkout and
 runs read-only verification of the original findings before publishing the merged
-HEAD. The original fix commit is preserved. Merge conflicts are aborted and block
+HEAD. The original fix commit is preserved. Before merging, Dashboard checks
+incoming additions for local path collisions, including ignored files. If it finds
+one, the loop pauses so you can inspect the path. Merge conflicts are aborted and block
 the loop. Resolve conflicts and explicitly push the resolved history before resuming. Other push
 failures block the loop; Resume retries without another fix prompt.
 
@@ -507,6 +509,7 @@ A failed push preserves the local commit for retry with Push. Project or branch
 changes cancel any remaining steps before the next Git write.
 The shortcuts disappear on Dashboard pages. A running response keeps Git shortcuts
 available until the checkout's files differ from the last normally completed response.
+The same block applies to blank project chats for that checkout.
 Once edits block the shortcuts, a response working in the same checkout can unlock
 them for every chat using that checkout. This includes chats started outside a
 project when their tools record a working directory or patch path in the checkout.
