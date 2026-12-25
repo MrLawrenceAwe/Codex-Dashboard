@@ -619,6 +619,41 @@ final class ReviewRemotePushTests: XCTestCase {
         XCTAssertEqual(unchanged, fix)
     }
 
+    func testRemoteDirectoryRenamePreservesIgnoredFile() async throws {
+        let (checkout, remote) = try await fixture()
+        let root = URL(fileURLWithPath: checkout)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("old"), withIntermediateDirectories: false)
+        try Data("base".utf8).write(to: root.appendingPathComponent("old/base"))
+        try Data("new/settings\n".utf8).write(to: root.appendingPathComponent(".gitignore"))
+        _ = try await git(["add", "."], at: checkout)
+        _ = try await git(["commit", "-m", "Base"], at: checkout)
+        _ = try await git(["push", "-u", "origin", "main"], at: checkout)
+        let other = try await otherCheckout(remote)
+        _ = try await git(["mv", "old", "new"], at: other)
+        _ = try await git(["commit", "-m", "Move directory"], at: other)
+        _ = try await git(["push", "origin", "main"], at: other)
+        try Data("tracked".utf8).write(to: root.appendingPathComponent("old/settings"))
+        _ = try await git(["add", "."], at: checkout)
+        _ = try await git(["commit", "-m", "Local fix"], at: checkout)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("new"), withIntermediateDirectories: false)
+        let file = root.appendingPathComponent("new/settings")
+        try Data("personal".utf8).write(to: file)
+        let checkpoint = ReviewWorkspaceCheckpoint()
+        let fix = try await checkpoint.workspace(at: checkout)
+        for mode in ["conflict", "true"] {
+            _ = try await git(["config", "merge.directoryRenames", mode], at: checkout)
+            do {
+                _ = try await ReviewGitPublisher().reconcileAndPublishFix(fix.revision, at: checkout, expectedWorkspace: fix)
+                XCTFail("An inferred destination must not overwrite ignored files")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains("ignored"), error.localizedDescription)
+            }
+            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "personal")
+            let unchanged = try await checkpoint.workspace(at: checkout)
+            XCTAssertEqual(unchanged, fix)
+        }
+    }
+
     func testConflictingRemoteMergeAbortsAndLeavesBothBranchesUntouched() async throws {
         let (checkout, remote) = try await fixture()
         let file = URL(fileURLWithPath: checkout).appendingPathComponent("shared.txt")

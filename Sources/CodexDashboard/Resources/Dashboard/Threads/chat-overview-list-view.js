@@ -74,9 +74,12 @@ const chatOverviewListView = (() => {
   function renderProjectActions(projectPath, gitChange, indicatorsHidden, pending) {
     if (!gitChange) return '';
     const label = gitActionLabels[gitChange.actionID];
+    const reason = gitChange.blocked
+      ? 'Wait for a response working in this checkout to finish without interruption before committing or pushing these files.'
+      : pending ? 'Wait for the current Git operation to finish' : '';
     return `
       <button type="button" class="dashboard-project-indicators" data-project-indicators="${domUtils.escapeHTML(projectPath)}" title="${indicatorsHidden ? 'Show change indicators for this project' : 'Hide change indicators for this project'}">${dashboardIcons.render(indicatorsHidden ? 'rotateCounterclockwise' : 'eyeOff')}<span>${indicatorsHidden ? 'Show change indicators' : 'Hide change indicators'}</span></button>
-      <button type="button" class="dashboard-project-git-action" data-project-git-action="${domUtils.escapeHTML(projectPath)}" title="${pending ? 'Wait for the current Git operation to finish' : `${label} in this project’s repository`}"${pending ? ' disabled' : ''}>${dashboardIcons.render('gitChanges')}<span>${label}</span></button>`;
+      <button type="button" class="dashboard-project-git-action" data-project-git-action="${domUtils.escapeHTML(projectPath)}" title="${reason || `${label} in this project’s repository`}"${reason ? ' disabled' : ''}>${dashboardIcons.render('gitChanges')}<span>${label}</span></button>`;
   }
 
   function renderProjectIdentity(projectName, projectPath) {

@@ -79,6 +79,9 @@ function createChatOverview({ catalog, projectGitActions }) {
     const state = chatOverviewQuery.summarizeActivity(
       currentThreads(), isThreadUnread, hiddenChangeIndicatorPaths, savedProjects, gitStatusOverrides,
     );
+    for (const [path, change] of state.changedProjects) {
+      change.blocked = catalog.gitActionsBlocked(path);
+    }
     for (const row of scheduled.values()) {
       if (!catalog.findThread(row.id)) state.unreadCount += 1;
     }
@@ -180,14 +183,14 @@ function createChatOverview({ catalog, projectGitActions }) {
   async function runGitActionForProject(projectPath) {
     if (projectGitActionPending) return;
     const gitChange = deriveViewState().changedProjects.get(projectPath);
-    if (!gitChange || !projectPath) return;
+    if (!gitChange || gitChange.blocked || !projectPath) return;
     projectGitActionPending = true;
     clearTimeout(projectGitNoticeTimer);
     projectGitActionNotice = { message: 'Preparing Git action…', kind: 'progress' };
     renderChatOverview();
     try {
       await projectGitActions.run(projectPath, gitChange.actionID, {
-        isCurrent: () => !destroyed && pageState.isOpen()
+        isCurrent: () => !destroyed && pageState.isOpen() && !catalog.gitActionsBlocked(projectPath)
           && (savedProjects.some(project => project.path === projectPath)
             || currentThreads().some(thread => thread.projectGroupPath === projectPath)),
         report(message, completed = false) {

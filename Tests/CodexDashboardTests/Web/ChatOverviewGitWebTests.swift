@@ -223,6 +223,48 @@ extension ChatOverviewWebTests {
     }
 
 
+    func testOverviewCommitUnlocksWhenCheckoutBlockClears() async throws {
+        let webView = try await DashboardWebTestHarness.chatOverviewWebView()
+        var thread = ThreadSummary.fixture(id: "local", checkoutPath: "/tmp/local", projectGitStatus: .uncommittedChanges)
+        let ready = try DashboardWebTestHarness.snapshotPayload(for: [thread])
+        thread.gitActionsBlockedUntilCompletion = true
+        let blocked = try DashboardWebTestHarness.snapshotPayload(for: [thread])
+        let disabled = try await webView.evaluateJavaScript("""
+        (() => {
+          window.__codexDashboard.applyThreads((\(blocked)).threads);
+          window.__codexDashboard.openChatOverview();
+          document.querySelector('[data-filter="changedProjects"]').click();
+          return document.querySelector('[data-project-git-action]').disabled;
+        })()
+        """) as? Bool
+        XCTAssertEqual(disabled, true)
+        _ = try await webView.evaluateJavaScript("window.__codexDashboard.applyThreads((\(ready)).threads)")
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "document.querySelector('[data-project-git-action]')?.disabled === false", in: webView)
+    }
+
+    func testOverviewRechecksCheckoutBlockDuringPush() async throws {
+        let webView = try await directGitFixture()
+        var thread = ThreadSummary.fixture(id: "project-thread", checkoutPath: "/tmp/project",
+                                           projectGitStatus: .unpushedCommits)
+        thread.gitActionsBlockedUntilCompletion = true
+        let payload = try DashboardWebTestHarness.snapshotPayload(for: [thread])
+        _ = try await webView.evaluateJavaScript("""
+        document.querySelector('[data-project-git-action]').click();
+        window.__codexDashboard.applyThreads((\(payload)).threads);
+        """)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "document.querySelector('[data-chat-overview-notice]')?.textContent.includes('cancelled') || window.pushes > 0",
+            in: webView)
+        let blocked = try await webView.evaluateJavaScript("""
+        (() => {
+          const button = document.querySelector('[data-project-git-action]');
+          return [window.pushes === 0, button?.disabled === true];
+        })()
+        """) as? [Bool]
+        XCTAssertEqual(blocked, [true, true])
+    }
+
     func testDashboardPushUsesWorkerWithoutOpeningAChat() async throws {
         let webView = try await directGitFixture()
         _ = try await webView.evaluateJavaScript("document.querySelector('[data-project-git-action]').click()")

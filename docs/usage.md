@@ -34,7 +34,8 @@ commits; hover it for the status. It clears when the project is clean.
 projects remain under **Indicators hidden** in Local changes. **Commit** commits
 the project's pending changes directly. **Push** publishes its unpushed commits.
 Both use the same repository workflow as blank project chats and keep the dashboard
-open. Git action feedback appears in Codex toasts when available, or above the
+open. When a checkout is blocked by unfinished changes, both actions wait for a
+response in that checkout to finish normally. Git action feedback appears in Codex toasts when available, or above the
 project list when toasts are unavailable. Git status uses local
 remote-tracking refs without fetching; repositories without a remote show only
 uncommitted changes.
@@ -341,7 +342,10 @@ Dashboard fetches and merges its changes into the clean checkout and
 runs read-only verification of the original findings before publishing the merged
 HEAD. The original fix commit is preserved. Before merging, Dashboard checks
 incoming additions for local path collisions, including ignored files. If it finds
-one, the loop pauses so you can inspect the path. Merge conflicts are aborted and block
+one, the loop pauses so you can inspect the path. Dashboard also requires a manual
+merge when one branch adds files under a directory the other removed, or when
+there are multiple merge bases. Git can infer destinations absent from both
+branches and overwrite ignored files there. Merge conflicts are aborted and block
 the loop. Resolve conflicts and explicitly push the resolved history before resuming. Other push
 failures block the loop; Resume retries without another fix prompt.
 

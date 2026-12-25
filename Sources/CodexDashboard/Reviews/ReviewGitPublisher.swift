@@ -288,6 +288,40 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         return commit
     }
 
+    private func requireSafeDirectoryMoves(_ commit: String, at root: String) async throws {
+        // A three-way merge can write a path present in neither tip, even on
+        // conflict. Aborting then deletes any ignored file it replaced.
+        let bases = try await ReviewGitCommand.output(["merge-base", "--all", "HEAD", commit], at: root)
+        guard !bases.contains("\n") else {
+            throw ReviewLoopError("Multiple merge bases prevent checking inferred paths for ignored files. Merge manually.")
+        }
+        func changes(_ tip: String) async throws -> (removed: Set<Substring>, addedUnder: Set<Substring>) {
+            // -t includes removed directories. Treat renames as delete/add so
+            // this check does not depend on Git's similarity thresholds.
+            let fields = try await ReviewGitCommand.output(
+                ["diff-tree", "-r", "-t", "--no-renames", "--diff-filter=AD", "--name-status", "-z", bases, tip, "--"],
+                at: root).split(separator: "\0")
+            var removed = Set<Substring>()
+            var addedUnder = Set<Substring>()
+            var entries = fields.makeIterator()
+            while let status = entries.next(), let path = entries.next() {
+                if status == "D" {
+                    removed.insert(path)
+                } else {
+                    for slash in path.indices where path[slash] == "/" {
+                        addedUnder.insert(path[..<slash])
+                    }
+                }
+            }
+            return (removed, addedUnder)
+        }
+        let local = try await changes("HEAD")
+        let remote = try await changes(commit)
+        if !local.removed.isDisjoint(with: remote.addedUnder) || !remote.removed.isDisjoint(with: local.addedUnder) {
+            throw ReviewLoopError("A file was added inside a directory removed on the other branch. Merge manually to protect ignored files.")
+        }
+    }
+
     private func requireSafeMergePaths(_ commit: String, at root: String) async throws {
         // Some Git versions still overwrite ignored files in a three-way merge
         // with --no-overwrite-ignore. Check additions, including rename targets.
@@ -315,6 +349,7 @@ struct ReviewGitPublisher: ReviewGitPublishing {
         // Never abort or continue an operation initiated by somebody else.
         try await ReviewGitCommand.requireNoOperation(at: path)
         try await requireSafeMergePaths(commit, at: path)
+        try await requireSafeDirectoryMoves(commit, at: path)
         do {
             let merge = try await runMutation(["merge", "--no-edit", "--ff", "--no-autostash", "--no-overwrite-ignore", commit],
                                              at: path, timeout: 60, checkActive: checkActive)
