@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import CodexDashboard
@@ -11,6 +12,31 @@ final class AppCoordinatorRecoveryTests: XCTestCase {
     private var modelSettingsWarning: CompatibilityCheck {
         CompatibilityCheck(id: RendererCompatibilityChecker.modelSettingsID,
                            title: "Model settings controls", status: .warning, detail: "Controls missing")
+    }
+
+    func testCopyDiagnosticsRechecksStaleToolbarWarningWithoutRefreshingOtherChecks() async {
+        let missing = CompatibilityCheck(id: GitControlsBridge.toolbarID, title: "Git toolbar actions",
+                                         status: .warning, detail: "Shortcuts missing")
+        let visible = CompatibilityCheck(id: missing.id, title: missing.title,
+                                         status: .compatible, detail: "Shortcuts visible")
+        let runtime = StubDashboardRuntime(codexIsRunning: true, maintainsDashboard: true)
+        runtime.gitControlsCompatibilityChecks = [missing]
+        let coordinator = makeAppCoordinator(runtimeFactory: { _ in runtime })
+        coordinator.compatibilityReport = CompatibilityReport(checks: [missing, warning])
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        for result in [nil, missing, visible] {
+            runtime.liveGitToolbarCheck = result
+            await coordinator.copyDiagnostics(to: pasteboard)
+            let text = pasteboard.string(forType: .string) ?? ""
+            XCTAssertEqual(text.contains("Shortcuts missing"), result != visible)
+            XCTAssertTrue(text.contains("Controls missing"))
+            XCTAssertTrue(text.contains(result == visible ? "1 warning" : "2 warnings"))
+        }
+        XCTAssertEqual(coordinator.compatibilityReport?.checks, [visible, warning])
+        XCTAssertEqual(runtime.synchronizeCallCount, 0)
+        XCTAssertEqual(runtime.restartCallCount, 0)
     }
 
     func testGitToolbarWarningStaysVisibleUntilSynchronizationRepairsItWithoutRestartingCodex() async {

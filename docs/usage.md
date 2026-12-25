@@ -439,7 +439,9 @@ including when Codex's toolbar anchor or native Git menu changes. Navigation get
 a short settling period. Dashboard pages, dialogs, and chats without a Git checkout, and chats outside a project
 leave this check pending. The warning clears when the shortcuts return or you
 leave the eligible chat. Dashboard retries mounting the shortcuts in place during
-normal synchronization. The Git toolbar warning alone does not restart Codex.
+normal synchronization. **Copy Diagnostics** rechecks an existing Git toolbar warning before copying.
+If all three shortcuts are visible, Dashboard clears the warning in the report
+and the copied text. The Git toolbar warning alone does not restart Codex.
 
 Dashboard retries a **Model settings controls** warning during normal synchronization.
 A successful check clears the warning in Diagnostics and the menu bar. A model

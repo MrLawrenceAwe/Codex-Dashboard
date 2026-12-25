@@ -307,7 +307,7 @@ final class DashboardStatusItemController: NSObject, NSMenuDelegate {
     }
 
     @objc private func copyDiagnostics() {
-        coordinator.copyDiagnostics()
+        Task { await coordinator.copyDiagnostics() }
     }
 
     @objc private func exportPromptLibrary() {

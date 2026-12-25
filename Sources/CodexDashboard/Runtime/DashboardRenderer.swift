@@ -348,6 +348,13 @@ final class DashboardRenderer {
         lastPromptLibrarySynchronization = now()
     }
 
+    func checkGitToolbar() async -> CompatibilityCheck? {
+        let targets = await targets(forceRefresh: true)
+        guard maintainsDashboard, !targets.isEmpty else { return nil }
+        let observation = await GitControlsBridge(devTools: devTools).synchronize(in: targets)
+        return observation.checks.first { $0.id == GitControlsBridge.toolbarID }
+    }
+
     func compatibilityChecks() async -> [CompatibilityCheck] {
         await compatibilityChecker.check(hasThreads: lastSnapshot.map { !$0.threads.isEmpty } ?? true)
     }

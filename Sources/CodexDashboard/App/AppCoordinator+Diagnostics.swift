@@ -2,7 +2,21 @@ import AppKit
 import Foundation
 
 extension AppCoordinator {
-    func copyDiagnostics() {
+    private func recheckGitToolbarWarning() async {
+        guard let warning = compatibilityReport?.checks.first(where: {
+            $0.id == GitControlsBridge.toolbarID && $0.status == .warning
+        }), let runtime = dashboardRuntime, runtime.maintainsDashboard, !isPerformingAction,
+            let current = await runtime.checkGitToolbar(), current.status == .compatible,
+            runtime.maintainsDashboard, !isPerformingAction, !Task.isCancelled,
+            let checks = compatibilityReport?.checks, checks.contains(warning)
+        else { return }
+
+        // Synchronization can update other checks while the renderer responds.
+        compatibilityReport = CompatibilityReport(checks: checks.map { $0 == warning ? current : $0 })
+    }
+
+    func copyDiagnostics(to pasteboard: NSPasteboard = .general) async {
+        await recheckGitToolbarWarning()
         let diagnostics = DashboardDiagnostics(
             dashboardVersion: DashboardDiagnostics.versionDescription(),
             codexVersion: CodexConfiguration.installedVersion ?? "not found",
@@ -18,7 +32,7 @@ extension AppCoordinator {
             connectionNotice: connectionNotice,
             threadWarning: threadDataWarning
         )
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(diagnostics.text, forType: .string)
+        pasteboard.clearContents()
+        pasteboard.setString(diagnostics.text, forType: .string)
     }
 }

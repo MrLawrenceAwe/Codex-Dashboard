@@ -323,6 +323,8 @@ final class CoordinatorMemoryCredentialVault: AccountCredentialVault, @unchecked
 @MainActor
 final class StubDashboardRuntime: DashboardRuntime {
     var gitControlsCompatibilityChecks: [CompatibilityCheck] = []
+    var liveGitToolbarCheck: CompatibilityCheck?
+    func checkGitToolbar() async -> CompatibilityCheck? { liveGitToolbarCheck }
     var selectedGitThreadIDs: Set<String> = []
     var modelSettingsStatus: CompatibilityStatus = .warning
     var composerCheckResults: [CompatibilityCheck] = []

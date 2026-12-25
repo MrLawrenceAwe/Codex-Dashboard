@@ -33,6 +33,7 @@ protocol DashboardRuntime: AnyObject {
     func completeAccountPopoverAction(_ action: AccountPopoverAction, snapshot: AccountPopoverSnapshot) async
     func useStoredPromptLibraryOnNextSync()
     func flushPromptLibrary() async throws
+    func checkGitToolbar() async -> CompatibilityCheck?
     func rendererCompatibilityChecks() async -> [CompatibilityCheck]
     func checkComposer(in target: DevToolsTarget, ids: Set<String>) async -> [CompatibilityCheck]
 }
@@ -142,6 +143,10 @@ final class CodexDashboardRuntime: DashboardRuntime {
     func flushPromptLibrary() async throws {
         guard codexIsRunning, maintainsDashboard else { return }
         try await renderer.flushPromptLibrary()
+    }
+
+    func checkGitToolbar() async -> CompatibilityCheck? {
+        await renderer.checkGitToolbar()
     }
 
     func rendererCompatibilityChecks() async -> [CompatibilityCheck] {

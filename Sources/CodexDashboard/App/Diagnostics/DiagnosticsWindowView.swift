@@ -235,7 +235,7 @@ struct DiagnosticsWindowView: View {
                     Text("Compatibility was checked because the Codex version changed.")
                         .foregroundStyle(.orange)
                 }
-                Button("Copy Diagnostics") { coordinator.copyDiagnostics() }
+                Button("Copy Diagnostics") { Task { await coordinator.copyDiagnostics() } }
             }
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
