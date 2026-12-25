@@ -474,9 +474,10 @@ After a restart, Dashboard checks compatibility again once the new renderer moun
 
 Dashboard adds **Commit**, **Commit & push**, and **Push** next to the chat’s
 Share and Summary buttons. If Codex unloads the Git controls when you close
-Summary, clicking a shortcut briefly opens Summary to access them. Dashboard
-checks that the chat and checkout match before selecting the action, then closes
-Summary after the handoff.
+Summary, click the shortcut once. Dashboard opens Summary, waits for the
+matching checkout’s Git controls to become ready, and shows progress below the
+buttons. Summary can stay open while Codex reports an active operation.
+“Requested” means Dashboard selected the command. Check Codex for the final result.
 Commit and Commit & push start Codex’s native workflows with the intermediate
 menus hidden. Codex normally generates the message from tracked changes. When
 every change is an untracked file, Dashboard fills a blank message with

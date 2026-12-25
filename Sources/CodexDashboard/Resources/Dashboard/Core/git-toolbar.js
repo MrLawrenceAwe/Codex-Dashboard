@@ -57,6 +57,10 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     if (!threadID || !isProjectChat(threadID)) return null;
     const native = codexUIContracts.headerGitContext();
     if (native) return native;
+    // Keep progress mounted while Summary replaces the Git row. This snapshot
+    // is for rendering only. Selection always checks the live native scope.
+    if (pending?.context.threadID === threadID && pending.context.summaryToggle
+      && findThread(threadID)?.checkoutPath === pending.context.path) return pending.context;
     // Codex can unmount the entire Git scope when Summary closes. Use the
     // catalog for availability only, then verify the native target on click.
     const thread = findThread(threadID);
@@ -209,13 +213,14 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     const needsMessage = action !== 'push' && await repositoryStatusReader.onlyUntracked(context.path);
     let suppliedMessage;
     const handoff = await domUtils.waitFor(() => {
-      if (destroyed || pending !== operation
-        || (!context.newChat && !isProjectChat(context.threadID))
-        || !sameContext(context, gitContext())) return true;
+      if (destroyed || pending !== operation || !isProjectChat(context.threadID)) return true;
+      const current = codexUIContracts.headerGitContext();
+      if (!current) return null;
+      if (!sameContext(context, current) || current.workflowRunning) return true;
       const dialog = codexUIContracts.pushControls();
       if (!dialog?.compatible || !dialog.local || dialog.threadID !== context.threadID
         || dialog.path !== context.path) return null;
-      if (disabledReason(context, action)) return null;
+      if (disabledReason(current, action)) return null;
       const option = dialog.commands.get(action);
       if (!option || option.getAttribute('aria-disabled') === 'true'
         || option.getAttribute('data-disabled') === 'true' || option.disabled) return null;
@@ -242,9 +247,25 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       option.click();
       return { selected: option };
     }, { timeout: 5000, interval: 50 });
-    if (handoff?.selected) {
-      await domUtils.waitFor(() => destroyed || !handoff.selected.isConnected,
-        { timeout: 1000, interval: 16 });
+    if (!handoff?.selected) return;
+    await domUtils.waitFor(() => destroyed || !handoff.selected.isConnected,
+      { timeout: 1000, interval: 16 });
+    if (destroyed || pending !== operation || handoff.selected.isConnected) return;
+
+    operation.submitted = true;
+    // A mounted Summary keeps reporting workflow state through sync(). When we
+    // opened it ourselves, wait for the Cancel action before unloading that row.
+    if (!operation.context.summaryToggle) return;
+    document.body.removeAttribute('data-dashboard-git-handoff');
+    showFeedback(context, actionLabels[action] + ' requested…');
+    const running = () => {
+      if (destroyed || pending !== operation || !isProjectChat(context.threadID)) return false;
+      const current = codexUIContracts.headerGitContext();
+      return sameContext(context, current) && current.workflowRunning;
+    };
+    if (await domUtils.waitFor(running, { timeout: 500, interval: 40 })) {
+      showFeedback(context, actionLabels[action] + ' in progress…');
+      while (running()) await domUtils.delay(150);
     }
   }
 
@@ -285,15 +306,20 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
         });
         return;
       }
+      showFeedback(context, 'Preparing ' + actionLabels[action] + '…');
       if (summaryToggle) {
         summaryToggle.click();
         const native = await domUtils.waitFor(() => {
           if (destroyed || pending !== operation || !isProjectChat(context.threadID)) return { cancelled: true };
-          return codexUIContracts.headerGitContext();
-        });
+          const current = codexUIContracts.headerGitContext();
+          if (!current) return null;
+          if (!sameContext(context, current)) return { mismatch: true };
+          // React mounts the checkout before the command effect is registered.
+          return current.menu || current.openCommitDialog ? current : null;
+        }, { timeout: 5000, interval: 50 });
         if (native?.cancelled) return;
         if (!sameContext(context, native) || disabledReason(native, action)) {
-          showFeedback(context, 'Check Git actions in Summary for this checkout.', true);
+          operation.reason = 'Check Git actions in Summary for this checkout.';
           return;
         }
         context = native;
@@ -307,9 +333,18 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       menuAnchor = anchor;
       context.menu.onOpenChange(true);
       const item = await domUtils.waitFor(() => {
-        if (destroyed || pending !== operation
-          || (!context.newChat && !isProjectChat(context.threadID))
-          || !sameContext(context, gitContext())) return { cancelled: true };
+        if (destroyed || pending !== operation || !isProjectChat(context.threadID)) return { cancelled: true };
+        const current = codexUIContracts.headerGitContext();
+        if (!current) return null;
+        if (!sameContext(context, current) || current.workflowRunning) return { cancelled: true };
+        if (current.menu && current.trigger !== context.trigger) {
+          // The loading row was replaced. Reopen only the menu, never a Git command.
+          closeMenu();
+          menuContext = context = current;
+          menuAnchor = anchor;
+          context.menu.onOpenChange(true);
+          return null;
+        }
         const menu = codexUIContracts.gitActionsMenu(context.trigger);
         positionMenu();
         return menu && codexUIContracts.gitActionMenuItem(menu, nativeMenuLabel);
@@ -332,9 +367,15 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
     } catch (error) {
       closeMenu();
       if (context.newChat) showFeedback(context, String(error.message).slice(0, 600));
-      else if (toolbar) toolbar.title = 'Codex could not open Git actions. Try again.';
+      else operation.reason = String(error.message).slice(0, 300);
     } finally {
       if (context.newChat) projectStatuses.delete(context.path);
+      else if (!destroyed && pending === operation) {
+        const message = operation.submitted
+          ? actionLabels[action] + ' requested. Check Codex for the result.'
+          : operation.reason || 'Could not confirm ' + actionLabels[action] + '. Check the Git menu.';
+        showFeedback(context, message, true);
+      }
       if (summaryToggle && !menuContext && summaryToggle === codexUIContracts.summaryToggle()
         && summaryToggle.getAttribute('aria-pressed') === 'true'
         && codexUIContracts.selectedThreadID() === context.threadID) summaryToggle.click();
@@ -388,7 +429,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       toolbar.append(feedback);
     }
     feedback.hidden = !feedbackMessage || !sameContext(context, feedbackContext);
-    if (!feedback.hidden) feedback.textContent = feedbackMessage;
+    if (!feedback.hidden && feedback.textContent !== feedbackMessage) feedback.textContent = feedbackMessage;
     if (toolbar.parentElement !== host) host.prepend(toolbar);
     for (const button of toolbar.querySelectorAll('button')) {
       const reason = pending ? 'Wait for the current Git operation to finish.' : disabledReason(context, button.dataset.gitAction);

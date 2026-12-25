@@ -59,6 +59,9 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         let state = try await webView.evaluateJavaScript("""
         window.showCommitDialog = true;
         window.summary = document.getElementById('current-git').closest('[data-summary-panel-variant]');
+        document.addEventListener('click', event => {
+          if (event.target.id === 'commit') setTimeout(() => window.setWorkflowRunning('current-git', true), 80);
+        }, true);
         window.summary.remove();
         window.toggle = document.querySelector('[data-thread-summary-panel-toggle]');
         window.toggle.onclick = () => {
@@ -75,8 +78,50 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             in: webView)
         _ = try await webView.evaluateJavaScript("document.querySelector('[data-git-action=commit]').click()")
         try await DashboardWebTestHarness.waitForJavaScript(
+            "document.querySelector('.dashboard-git-feedback')?.textContent.includes('in progress')", in: webView)
+        let locked = try await webView.evaluateJavaScript("""
+        document.querySelector('[data-git-action=commit]').click();
+        window.actions.length === 1 && summary.isConnected && document.querySelector('[data-git-action=commit]').disabled
+        """) as? Bool
+        XCTAssertEqual(locked, true)
+        _ = try await webView.evaluateJavaScript("window.setWorkflowRunning('current-git', false)")
+        try await DashboardWebTestHarness.waitForJavaScript(
             "window.confirmedAction === 'commit' && !summary.isConnected && toggle.getAttribute('aria-pressed') === 'false'",
             in: webView)
+    }
+
+    func testOneClickWaitsForSummaryCommandToBecomeReady() async throws {
+        let webView = try await fixture(registeredGitCommand: true)
+        _ = try await webView.evaluateJavaScript("""
+        window.showCommitDialog = true;
+        window.panel = document.getElementById('checkout-item').closest('[data-summary-panel-variant]');
+        panel.remove();
+        window.commitEffect.deps[1] = false;
+        window.toggle = document.querySelector('[data-thread-summary-panel-toggle]');
+        window.opens = 0;
+        toggle.onclick = () => {
+          const open = toggle.getAttribute('aria-pressed') === 'false';
+          toggle.setAttribute('aria-pressed', String(open));
+          if (!open) { panel.remove(); return; }
+          window.opens++;
+          setTimeout(() => document.body.append(panel), 60);
+          setTimeout(() => { window.commitEffect.deps[1] = true; }, 350);
+        };
+        true
+        """)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "document.querySelector('[data-git-action=commit-and-push]')?.disabled === false", in: webView)
+        let pending = try await webView.evaluateJavaScript("""
+        const shortcut = document.querySelector('[data-git-action=commit-and-push]');
+        shortcut.click();
+        shortcut.click();
+        shortcut.disabled && !!document.querySelector('.dashboard-git-feedback:not([hidden])')
+        """) as? Bool
+        XCTAssertEqual(pending, true)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "window.confirmedAction === 'commit-and-push' && !panel.isConnected", in: webView)
+        let once = try await webView.evaluateJavaScript("window.opens === 1 && window.actions.length === 1") as? Bool
+        XCTAssertEqual(once, true)
     }
 
     func testClosedSummaryRejectsDifferentNativeCheckout() async throws {
@@ -319,6 +364,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                 deps: [null, true, () => oldMenu.memoizedProps.onOpenChange(true), 'git.commit'],
                 inst: { destroy() {} }
               };
+              window.commitEffect = effect;
               effect.next = effect;
               const summary = {
                 memoizedProps: { surface: 'summary-panel', deferGitQueries, registerCommands: true },
