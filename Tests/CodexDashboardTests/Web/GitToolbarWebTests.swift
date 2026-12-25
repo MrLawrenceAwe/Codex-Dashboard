@@ -242,12 +242,15 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                         window.actions.push([threadID, path, action]);
                         if (['Commit', 'Push'].includes(action) && window.showCommitDialog) {
                           const dialog = document.createElement('div'); dialog.setAttribute('role', 'dialog');
-                          const root = document.createElement('div'); root.setAttribute('cmdk-root', '');
+                          const wrapper = document.createElement('div'); wrapper.setAttribute('data-cmdk-root', '');
+                          const root = document.createElement('div'); root.setAttribute('role', 'group');
+                          const menu = {};
                           root.setAttribute('data-codex-shortcut-capture', ''); root.tabIndex = -1;
                           for (const value of ['commit', 'commit-and-push', 'push']) {
-                            const option = document.createElement('div');
-                            option.setAttribute('cmdk-item', ''); option.setAttribute('role', 'option');
-                            option.setAttribute('data-value', value); option.setAttribute('aria-selected', String(value === 'commit'));
+                            const option = document.createElement('button');
+                            option.setAttribute('cmdk-item', ''); option.id = value;
+                            option.__reactFiber$test = { memoizedProps: { menu, value, onSelect() {} } };
+                            option.setAttribute('data-selected', String(value === 'commit'));
                             option.setAttribute('aria-disabled', String(value === 'commit' && window.disableCommitConfirmation === true));
                             option.setAttribute('data-disabled', 'false');
                             option.addEventListener('click', () => {
@@ -258,7 +261,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                           }
                           dialog.__reactFiber$test = { memoizedProps: { open: true, enablePushActions: true,
                             onOpenChange() {}, conversationId: threadID, target: { root: path, hostConfig: { id: 'local' } } } };
-                          dialog.append(root); document.body.append(dialog);
+                          wrapper.append(root); dialog.append(wrapper); document.body.append(dialog);
                         }
                       });
                       content.append(item);
@@ -427,7 +430,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(blocked, true)
         _ = try await webView.evaluateJavaScript("""
         window.selected = 'other';
-        document.querySelector('[cmdk-item][data-value=commit]').setAttribute('aria-disabled', 'false');
+        document.querySelector('#commit').setAttribute('aria-disabled', 'false');
         """)
         try await DashboardWebTestHarness.waitForJavaScript(
             "!document.body.hasAttribute('data-dashboard-git-handoff')", in: webView)

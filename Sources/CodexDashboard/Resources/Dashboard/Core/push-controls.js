@@ -1,6 +1,6 @@
 function createPushControls(gitWorker) {
   const changes = new Map();
-  const blockedEvents = ['pointerdown', 'mousedown', 'click', 'keydown', 'cmdk-item-select'];
+  const blockedEvents = ['pointerdown', 'mousedown', 'click', 'keydown'];
   let observer;
   let context;
   let generation = 0;
@@ -142,9 +142,10 @@ function createPushControls(gitWorker) {
       else requestRemote(context.path, context.hostConfig, generation);
     }
     // Remove ownership of items replaced by Codex during a render.
-    if ([...changes.keys()].some(item => !context.items.includes(item))) restore();
+    const pushItems = [context.commands.get('commit-and-push'), context.commands.get('push')];
+    if ([...changes.keys()].some(item => !pushItems.includes(item))) restore();
     if (hasRemote !== false) { restore(); return; }
-    for (const item of context.items.slice(1)) {
+    for (const item of pushItems) {
       setAttribute(item, 'data-dashboard-no-remote', 'true');
       setAttribute(item, 'aria-disabled', 'true');
       setAttribute(item, 'data-disabled', 'true');
@@ -167,11 +168,12 @@ function createPushControls(gitWorker) {
     let item = target?.closest('[cmdk-item]');
     if (event.type === 'keydown') {
       if (event.key !== 'Enter' || !context.dialog.contains(target)) return;
-      // Cmd+Enter can originate in the message field. cmdk's selected option
-      // determines the action, so check it even when focus is outside the list.
-      item = context.root.querySelector('[cmdk-item][aria-selected="true"], [cmdk-item][data-selected="true"]');
+      // Modified Enter and Enter in the message field activate the selected button.
+      if (event.metaKey || event.ctrlKey || !item) {
+        item = context.root.querySelector('[cmdk-item][data-selected="true"]');
+      }
     }
-    if (!context.items.slice(1).includes(item)) return;
+    if (item !== context.commands.get('commit-and-push') && item !== context.commands.get('push')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }
@@ -189,7 +191,7 @@ function createPushControls(gitWorker) {
     });
     observer.observe(document.body, {
       childList: true, subtree: true, attributes: true,
-      attributeFilter: ['aria-disabled', 'data-disabled', 'data-value', 'role'],
+      attributeFilter: ['aria-disabled', 'data-disabled', 'cmdk-item', 'role'],
     });
     blockedEvents.forEach(type => document.addEventListener(type, block, true));
     sync();

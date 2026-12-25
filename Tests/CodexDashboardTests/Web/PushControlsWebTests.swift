@@ -17,11 +17,11 @@ final class PushControlsWebTests: SerializedDashboardWebTestCase {
         </div>
         <main><div id="composer"><textarea placeholder="Do anything"></textarea></div></main>
         <div role="dialog" id="commit-dialog"><div class="command-menu-dialog">
-          <div cmdk-root data-codex-shortcut-capture><input id="message">
-            <div cmdk-item role="option" data-value="commit" aria-selected="false">Commit</div>
-            <div cmdk-item role="option" data-value="commit-and-push" aria-selected="true">Commit and push</div>
-            <div cmdk-item role="option" data-value="push" aria-disabled="true" data-disabled="true">Push</div>
-          </div>
+          <div data-cmdk-root><div role="group" data-codex-shortcut-capture><input id="message">
+            <button cmdk-item id="commit" data-selected="false">Commit</button>
+            <button cmdk-item id="commit-and-push" data-selected="true">Commit and push</button>
+            <button cmdk-item id="push" aria-disabled="true" data-disabled="true">Push</button>
+          </div></div>
         </div></div>
         <script>
           window.activeProps = { conversationId: 'thread' };
@@ -56,10 +56,14 @@ final class PushControlsWebTests: SerializedDashboardWebTestCase {
             await flushGit();
           };
           window.activations = [];
+          const menu = {};
           document.querySelectorAll('[cmdk-item]').forEach(item => {
-            for (const type of ['click', 'cmdk-item-select']) item.addEventListener(type, () => activations.push(item.dataset.value));
+            item.__reactFiber$test = { memoizedProps: {}, return: {
+              memoizedProps: { menu, value: item.id, onSelect() {} }
+            } };
+            item.addEventListener('click', () => activations.push(item.id));
           });
-          document.querySelector('[cmdk-root]').addEventListener('keydown', e => {
+          document.querySelector('[data-cmdk-root]').addEventListener('keydown', e => {
             if (e.key === 'Enter') activations.push('keyboard');
           });
         </script></body></html>
@@ -122,10 +126,10 @@ final class PushControlsWebTests: SerializedDashboardWebTestCase {
           // No dashboard read/poll is needed to issue or apply this request.
           const requestsAtMount = remoteRequests.length;
           await respondRemote(false);
-          document.querySelector('[data-value="commit-and-push"]').click();
-          document.querySelector('[data-value="push"]').dispatchEvent(new Event('cmdk-item-select'));
+          document.querySelector('#commit-and-push').click();
+          document.querySelector('#push').click();
           document.getElementById('message').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
-          document.querySelector('[data-value="commit"]').click();
+          document.querySelector('#commit').click();
           return [requestsAtMount, lastRemoteRequest.method, lastRemoteRequest.params.cwd,
             document.querySelectorAll('[data-dashboard-no-remote]').length, activations.join(',')];
         """, arguments: [:], in: nil, contentWorld: .page) as? [Any]
@@ -149,8 +153,8 @@ final class PushControlsWebTests: SerializedDashboardWebTestCase {
           await flushGit();
           await respondRemote(true);
           return [cached, remoteRequests.length,
-            document.querySelector('[data-value="commit-and-push"]').getAttribute('aria-disabled'),
-            document.querySelector('[data-value="push"]').getAttribute('aria-disabled')];
+            document.querySelector('#commit-and-push').getAttribute('aria-disabled'),
+            document.querySelector('#push').getAttribute('aria-disabled')];
         """, arguments: [:], in: nil, contentWorld: .page) as? [Any]
         let values = try XCTUnwrap(result)
         XCTAssertEqual(values[0] as? Int, 2)
@@ -199,11 +203,33 @@ final class PushControlsWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(values[3] as? Int, 0)
     }
 
+    func testCommandIdentitySurvivesReorderingAndRejectsMixedMenus() async throws {
+        let webView = try await fixture()
+        let result = try await webView.callAsyncJavaScript("""
+          const push = document.getElementById('push');
+          const commit = document.getElementById('commit');
+          push.parentElement.prepend(push);
+          commit.textContent = 'Valider';
+          await respondRemote(false);
+          const state = window.__codexDashboard.readPushControls().state;
+          commit.click();
+          push.click();
+          push.__reactFiber$test.return.memoizedProps.menu = {};
+          const changed = window.__codexDashboard.readPushControls().state;
+          return [state, activations.join(','), changed, document.querySelectorAll('[data-dashboard-no-remote]').length];
+        """, arguments: [:], in: nil, contentWorld: .page) as? [Any]
+        let values = try XCTUnwrap(result)
+        XCTAssertEqual(values[0] as? String, "compatible")
+        XCTAssertEqual(values[1] as? String, "commit")
+        XCTAssertEqual(values[2] as? String, "incompatible")
+        XCTAssertEqual(values[3] as? Int, 0)
+    }
+
     func testChangedControlsAndTeardownRestoreHostStates() async throws {
         let webView = try await fixture()
         let result = try await webView.callAsyncJavaScript("""
           await respondRemote(false);
-          document.querySelector('[data-value="push"]').setAttribute('data-value', 'new-push-command');
+          document.querySelector('#push').__reactFiber$test.return.memoizedProps.value = 'new-push-command';
           const changed = window.__codexDashboard.readPushControls();
           const restored = document.querySelectorAll('[data-dashboard-no-remote]').length;
           window.__codexDashboard.destroy();
@@ -219,8 +245,8 @@ final class PushControlsWebTests: SerializedDashboardWebTestCase {
         let webView = try await fixture()
         let result = try await webView.callAsyncJavaScript("""
           await respondRemote(false);
-          const item = document.querySelector('[data-value="commit-and-push"]');
-          item.__reactFiber$test = { memoizedProps: { 'aria-disabled': true, 'data-disabled': true } };
+          const item = document.querySelector('#commit-and-push');
+          item.__reactFiber$test.memoizedProps = { 'aria-disabled': true, 'data-disabled': true };
           window.__codexDashboard.destroy();
           return [item.getAttribute('aria-disabled'), item.getAttribute('data-disabled'), item.hasAttribute('data-dashboard-no-remote')];
         """, arguments: [:], in: nil, contentWorld: .page) as? [Any]

@@ -144,8 +144,9 @@ remote metadata restores the host controls and raises a runtime warning.
 `GitControlsBridge` publishes toolbar visibility and push-control compatibility observations during normal
 synchronization; it does not gate the UI update or run a second Git scan.
 The renderer requires the commit dialog target props, local host identity, and
-three cmdk command values, independent of translated text. Mouse, keyboard, and
-cmdk selection are guarded; owned attributes are restored on context changes or
+three distinct command buttons belonging to one React menu. Dashboard reads
+their action values independently of translated labels and guards mouse and keyboard
+activation. Dashboard restores owned attributes on context changes or
 teardown. Runtime warnings reach Diagnostics without rerunning unrelated probes.
 
 `Core/project-git-actions.js` handles blank project chats and dashboard project

@@ -740,9 +740,27 @@ const codexUIContracts = (() => {
     }
   }
 
-  // The commit dialog exposes stable command values, independent of UI language.
-  // Read its target rather than the chat checkout: the repository picker can
-  // select another repository, and remote hosts must never use local Git state.
+  // Codex keeps command values on the React menu items, independent of
+  // translated labels. Only accept commands from the same native menu.
+  function commitCommands(dialog) {
+    const groups = dialog.querySelectorAll('[data-cmdk-root] > [role="group"][data-codex-shortcut-capture]');
+    const root = groups.length === 1 ? groups[0] : null;
+    const commands = new Map();
+    let menu;
+    for (const item of root?.querySelectorAll('button[cmdk-item]') ?? []) {
+      const props = [...parentFibers(item)].map(fiber => fiber.memoizedProps)
+        .find(props => props?.menu && typeof props.onSelect === 'function');
+      if (!props || (menu && props.menu !== menu) || commands.has(props.value)) {
+        return { root, commands, compatible: false };
+      }
+      menu = props.menu;
+      commands.set(props.value, item);
+    }
+    const compatible = commands.size === 3 && ['commit', 'commit-and-push', 'push'].every(value => commands.has(value));
+    return { root, commands, compatible };
+  }
+
+  // The repository picker can select a different checkout from the chat.
   function pushControls() {
     for (const dialog of document.querySelectorAll('[role="dialog"]')) {
       if (!isVisible(dialog)) continue;
@@ -751,26 +769,15 @@ const codexUIContracts = (() => {
           && typeof props.enablePushActions === 'boolean'
           && typeof props.onOpenChange === 'function'
           && props.target && typeof props.target.root === 'string');
+      const { root, commands, compatible } = commitCommands(dialog);
       if (!props) {
-        // Recognize the command group even if its React target contract changed.
-        // This is a warning, never permission to alter an unidentified dialog.
-        if (dialog.querySelector('[cmdk-item][data-value="commit-and-push"]')) {
-          return { compatible: false, unsupported: true };
-        }
+        if (commands.has('commit-and-push')) return { compatible: false, unsupported: true };
         continue;
       }
       if (!props.open || !props.enablePushActions) continue;
-      const roots = dialog.querySelectorAll('[cmdk-root]');
-      const root = roots.length === 1 ? roots[0] : null;
-      const items = root ? ['commit', 'commit-and-push', 'push'].map(value => {
-        const matches = root.querySelectorAll(`[cmdk-item][role="option"][data-value="${value}"]`);
-        return matches.length === 1 ? matches[0] : null;
-      }) : [];
       return {
-        dialog, root, items,
-        compatible: Boolean(root && root.hasAttribute('data-codex-shortcut-capture')
-          && items.length === 3 && items.every(Boolean)
-          && props.target.root.startsWith('/') && typeof props.conversationId === 'string'),
+        dialog, root, commands,
+        compatible: compatible && props.target.root.startsWith('/') && typeof props.conversationId === 'string',
         threadID: props.conversationId,
         path: props.target.root,
         local: props.target.hostConfig?.id === 'local',

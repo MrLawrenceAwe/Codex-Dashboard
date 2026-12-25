@@ -212,7 +212,7 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       if (!dialog?.compatible || !dialog.local || dialog.threadID !== context.threadID
         || dialog.path !== context.path) return null;
       if (disabledReason(context, action)) return null;
-      const option = dialog.items.find(item => item.getAttribute('data-value') === action);
+      const option = dialog.commands.get(action);
       if (!option || option.getAttribute('aria-disabled') === 'true'
         || option.getAttribute('data-disabled') === 'true' || option.disabled) return null;
       if (action !== 'push') {
@@ -224,12 +224,11 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
         combinedPushChecks.set(context.path, { running: false });
       }
       option.click();
-      return { selected: dialog.dialog };
+      return { selected: option };
     }, { timeout: 5000, interval: 50 });
     if (handoff?.selected) {
-      await domUtils.waitFor(() => destroyed || !handoff.selected.isConnected
-        || !handoff.selected.querySelector(`[cmdk-item][data-value="${action}"]`),
-      { timeout: 1000, interval: 16 });
+      await domUtils.waitFor(() => destroyed || !handoff.selected.isConnected,
+        { timeout: 1000, interval: 16 });
     }
   }
 

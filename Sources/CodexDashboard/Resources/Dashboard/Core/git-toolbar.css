@@ -37,7 +37,7 @@
 /* Keep native selection mounted for the handoff without painting its menus. */
 body[data-dashboard-git-handoff] :is(
   [data-radix-popper-content-wrapper]:has([role="menu"]),
-  [role="dialog"]:has([cmdk-item][data-value="commit-and-push"])
+  [role="dialog"]:has([data-cmdk-root] [cmdk-item])
 ) {
   opacity: 0 !important;
   pointer-events: none !important;
