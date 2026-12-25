@@ -477,9 +477,11 @@ Share and Summary buttons. If Codex unloads the Git controls when you close
 Summary, clicking a shortcut briefly opens Summary to access them. Dashboard
 checks that the chat and checkout match before selecting the action, then closes
 Summary after the handoff.
-Commit starts Codex’s native commit workflow directly, leaving the message blank
-so Codex generates it automatically. Commit & push starts Codex’s combined
-commit-and-push workflow directly. The intermediate menus stay hidden for both actions.
+Commit and Commit & push start Codex’s native workflows with the intermediate
+menus hidden. Codex normally generates the message from tracked changes. When
+every change is an untracked file, Dashboard fills a blank message with
+“Add new files to ProjectName” because Codex has no tracked diff to summarize.
+Dashboard preserves an existing draft.
 Push hands off to
 Codex’s native push workflow. Native availability checks still apply; unavailable shortcuts leave the
 menu visible with the disabled action and its explanation.

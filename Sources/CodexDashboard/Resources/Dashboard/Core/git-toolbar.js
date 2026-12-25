@@ -204,6 +204,10 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
   }
 
   async function selectDialogAction(context, operation, action) {
+    // Native message generation uses tracked changes only. Keep the native
+    // selection and its availability checks even when supplying the message.
+    const needsMessage = action !== 'push' && await repositoryStatusReader.onlyUntracked(context.path);
+    let suppliedMessage;
     const handoff = await domUtils.waitFor(() => {
       if (destroyed || pending !== operation
         || (!context.newChat && !isProjectChat(context.threadID))
@@ -215,6 +219,18 @@ function createGitToolbar({ findThread, prefetchRemote, remoteState, subscribeRe
       const option = dialog.commands.get(action);
       if (!option || option.getAttribute('aria-disabled') === 'true'
         || option.getAttribute('data-disabled') === 'true' || option.disabled) return null;
+      if (needsMessage) {
+        const field = codexUIContracts.commitMessageField(dialog.dialog);
+        if (!field?.checked) return null;
+        if (suppliedMessage) {
+          if (field.value !== suppliedMessage) return null;
+        } else if (!field.value.trim()) {
+          const name = context.path.split('/').pop();
+          suppliedMessage = /^[\w .-]{1,50}$/.test(name) ? 'Add new files to ' + name : 'Add new project files';
+          field.onValueChange(suppliedMessage);
+          return null;
+        }
+      }
       if (action !== 'push') {
         clearTimeout(commitChecks.get(context.path)?.timer);
         commitChecks.set(context.path, { running: false });

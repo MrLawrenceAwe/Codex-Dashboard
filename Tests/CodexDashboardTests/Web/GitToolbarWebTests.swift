@@ -167,6 +167,29 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(reasons, [wait, wait, "No unpushed commits."])
     }
 
+    func testUntrackedOnlyCommitSuppliesMessageAndPreservesDraft() async throws {
+        for (action, tracked, draft, expected) in [
+            ("commit", 0, "", "Add new files to current"),
+            ("commit", 1, "", ""),
+            ("commit-and-push", 0, "Add project source", "Add project source"),
+            ("commit-and-push", 0, "", "Add new files to current"),
+        ] {
+            let webView = try await fixture()
+            try await DashboardWebTestHarness.waitForJavaScript(
+                "!document.querySelector('[data-git-action=\(action)]').disabled", in: webView)
+            _ = try await webView.evaluateJavaScript("""
+            window.showCommitDialog = true;
+            window.uncommittedCount = \(tracked);
+            window.untrackedCount = 11;
+            window.draft = '\(draft)';
+            document.querySelector('[data-git-action=\(action)]').click()
+            """)
+            try await DashboardWebTestHarness.waitForJavaScript("window.confirmedAction === '\(action)'", in: webView)
+            let message = try await webView.evaluateJavaScript("window.commitMessage") as? String
+            XCTAssertEqual(message, expected)
+        }
+    }
+
     private func fixture(noRemote: Bool = false, registeredGitCommand: Bool? = nil,
                          restoredProject: Bool = false, pinnedSummary: Bool = false) async throws -> WKWebView {
         let webView = try await DashboardWebTestHarness.mountedWebView(html: """
@@ -194,7 +217,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
               async request({ method }) {
                 await new Promise(resolve => setTimeout(resolve, 10));
                 if (method === 'status-summary') {
-                  return { type: 'success', stagedCount: 0, unstagedCount: window.uncommittedCount ?? 1, untrackedCount: 0 };
+                  return { type: 'success', stagedCount: 0, unstagedCount: window.uncommittedCount ?? 1, untrackedCount: window.untrackedCount ?? 0 };
                 }
                 if (method === 'branch-ahead-count') {
                   window.aheadChecks = (window.aheadChecks || 0) + 1;
@@ -244,6 +267,13 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                           const dialog = document.createElement('div'); dialog.setAttribute('role', 'dialog');
                           const wrapper = document.createElement('div'); wrapper.setAttribute('data-cmdk-root', '');
                           const root = document.createElement('div'); root.setAttribute('role', 'group');
+                          const field = document.createElement('textarea');
+                          field.value = window.draft ?? '';
+                          field.__reactFiber$test = { memoizedProps: {
+                            checked: true, onCheckedChange() {}, get value() { return field.value; },
+                            onValueChange(value) { setTimeout(() => { field.value = value; }, 20); }
+                          } };
+                          dialog.append(field);
                           const menu = {};
                           root.setAttribute('data-codex-shortcut-capture', ''); root.tabIndex = -1;
                           for (const value of ['commit', 'commit-and-push', 'push']) {
@@ -254,6 +284,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
                             option.setAttribute('aria-disabled', String(value === 'commit' && window.disableCommitConfirmation === true));
                             option.setAttribute('data-disabled', 'false');
                             option.addEventListener('click', () => {
+                              window.commitMessage = field.value;
                               window.dialogOpacityAtSelection = getComputedStyle(dialog).opacity;
                               window.confirmed = true; window.confirmedAction = value; dialog.remove();
                             });

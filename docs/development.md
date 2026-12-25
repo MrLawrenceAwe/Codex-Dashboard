@@ -179,8 +179,10 @@ A native Cancel action signals an active workflow
 and disables all three buttons. The Commit and Commit & push
 shortcuts open the native commit dialog and activate its enabled matching command
 after verifying the dialog’s conversation, repository and host. The intermediate
-menu and dialog stay hidden during this handoff; Commit leaves the message blank
-for native automatic generation.
+menu and dialog stay hidden during this handoff. When status-summary reports
+only untracked changes, the toolbar fills an empty native message field and
+waits for the controlled textarea to reflect the value before selecting the
+command. Other changes use native message generation.
 Native menu wrappers receive temporary placement attributes while opened from the
 header. Teardown restores placement, closes owned menus and removes the toolbar.
 Dashboard project actions stay on the overview, show operation progress, and

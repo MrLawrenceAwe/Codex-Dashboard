@@ -26,11 +26,20 @@ const gitStatus = (() => {
 })();
 
 function createRepositoryStatus(gitWorker, requestOptions) {
-  async function readUncommittedCount(path) {
+  async function readChanges(path) {
     const summary = await gitWorker.request(path, 'status-summary', { includeUntrackedFiles: true }, requestOptions);
     const error = gitWorkerResultError(summary);
     if (error) throw error;
-    return gitStatus.uncommittedCount(summary);
+    return summary;
+  }
+
+  async function readUncommittedCount(path) {
+    return gitStatus.uncommittedCount(await readChanges(path));
+  }
+
+  async function onlyUntracked(path) {
+    const summary = await readChanges(path);
+    return gitStatus.uncommittedCount(summary) > 0 && summary.stagedCount === 0 && summary.unstagedCount === 0;
   }
 
   async function readUnpushedCount(path) {
@@ -47,5 +56,5 @@ function createRepositoryStatus(gitWorker, requestOptions) {
     return status;
   }
 
-  return { readUncommittedCount, readUnpushedCount, readStatus };
+  return { onlyUntracked, readUncommittedCount, readUnpushedCount, readStatus };
 }

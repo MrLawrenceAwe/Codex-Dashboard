@@ -760,6 +760,16 @@ const codexUIContracts = (() => {
     return { root, commands, compatible };
   }
 
+  function commitMessageField(dialog) {
+    for (const field of dialog.querySelectorAll('textarea')) {
+      const props = [...parentFibers(field)].map(fiber => fiber.memoizedProps)
+        .find(props => typeof props?.onValueChange === 'function' && typeof props.onCheckedChange === 'function'
+          && typeof props.checked === 'boolean' && typeof props.value === 'string');
+      if (props && !field.disabled && props.value === field.value) return props;
+    }
+    return null;
+  }
+
   // The repository picker can select a different checkout from the chat.
   function pushControls() {
     for (const dialog of document.querySelectorAll('[role="dialog"]')) {
@@ -942,6 +952,7 @@ const codexUIContracts = (() => {
     modelPicker,
     localAppServerClient,
     probeModelPickerControls,
+    commitMessageField,
     pushControls,
     pushControlHostAttribute,
     chatHeaderSelector,
