@@ -2,6 +2,31 @@ import XCTest
 @testable import CodexDashboard
 
 final class ReviewWorkspaceCheckpointTests: XCTestCase {
+    func testBisectWithoutCheckoutBlocksReviewUntilReset() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func git(_ arguments: [String]) async throws {
+            _ = try await ReviewGitCommand.output(arguments, at: directory.path)
+        }
+        try await git(["init", "-b", "main"])
+        for name in ["first", "second", "third"] {
+            try await git(["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", name])
+        }
+        let checkpoint = ReviewWorkspaceCheckpoint()
+        let before = try await checkpoint.workspace(at: directory.path)
+        try await git(["bisect", "start", "--no-checkout", "HEAD", "HEAD~2"])
+        do {
+            _ = try await checkpoint.workspace(at: directory.path)
+            XCTFail("Accepted a checkout during an active bisect")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("existing Git operation"))
+        }
+        try await git(["bisect", "reset"])
+        let after = try await checkpoint.workspace(at: directory.path)
+        XCTAssertEqual(before, after)
+    }
+
     func testRealGitCheckpointIncludesUntrackedFilesAndCommitAncestry() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("review-git-\(UUID().uuidString) ")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

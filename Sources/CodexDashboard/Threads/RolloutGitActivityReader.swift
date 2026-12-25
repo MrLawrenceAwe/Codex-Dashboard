@@ -1,6 +1,6 @@
 import Foundation
 
-/// Finds worktree activity in chats whose working directory is outside a repository.
+/// Finds tool activity in checkouts outside the chat’s working directory.
 struct RolloutGitActivityReader {
     private struct Entry {
         var signature: FileSignature?

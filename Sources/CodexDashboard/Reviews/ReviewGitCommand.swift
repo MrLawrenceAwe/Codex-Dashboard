@@ -4,7 +4,7 @@ import Foundation
 enum ReviewGitCommand {
     static func requireNoOperation(at path: String) async throws {
         let directory = URL(fileURLWithPath: try await output(["rev-parse", "--absolute-git-dir"], at: path))
-        let markers = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]
+        let markers = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "BISECT_START"]
         guard !markers.contains(where: { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }) else {
             throw ReviewLoopError("Finish the existing Git operation before continuing the review loop, then Resume.")
         }

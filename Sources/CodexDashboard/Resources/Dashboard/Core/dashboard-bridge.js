@@ -138,6 +138,8 @@ window.__codexDashboard = {
   applyThreads,
   applyProjects(projects) {
     savedProjects = projects;
+    threadCatalog.applyProjects(projects);
+    gitToolbar.sync();
     sidebarProjectGitIndicators.applyProjects(projects, threadCatalog.currentThreads());
     chatOverview.applyProjects(projects);
     return true;

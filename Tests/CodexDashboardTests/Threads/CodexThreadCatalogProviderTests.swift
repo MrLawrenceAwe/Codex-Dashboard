@@ -50,7 +50,41 @@ final class CodexThreadCatalogProviderTests: XCTestCase {
         XCTAssertFalse(current.gitActionsBlockedUntilCompletion)
     }
 
+    func testBlockedNestedProjectAlsoBlocksSavedParentButNotIndependentRepository() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let subfolder = root.appendingPathComponent("src")
+        let independent = root.appendingPathComponent("independent")
+        for directory in [subfolder, independent] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        for repo in [root, independent] {
+            _ = try await ReviewGitCommand.output(["init"], at: repo.path)
+        }
+        let db = try CodexTestFixtures.makeStateDatabase(now: 2_000_000_000, runningWorkspacePath: subfolder.path,
+                                                         runningLifecycleEvents: ["task_started"], testCase: self)
+        let setup = """
+        INSERT INTO projects (id, name) VALUES ('parent', 'Parent'), ('independent', 'Independent');
+        INSERT INTO project_roots (project_id, path) VALUES ('parent', \(sqlStringLiteral(root.path))),
+            ('independent', \(sqlStringLiteral(independent.path)));
+        """
+        let result = try await Subprocess.run(executableURL: URL(fileURLWithPath: "/usr/bin/sqlite3"),
+            arguments: [db.path, setup], timeout: 3)
+        XCTAssertEqual(result.terminationStatus, 0)
+        let catalog = try await CodexThreadCatalogProvider(stateDatabaseURL: db)
+            .loadCatalog(codexLaunchDate: .distantPast, requiredThreadIDs: [])
+        XCTAssertEqual(catalog.blockedProjectPaths, Set([root.path, subfolder.path].map(FileSystemPath.canonicalPath)))
+    }
+
     func testProjectlessToolWorkUnlocksOnlyItsCheckoutAfterSuccessfulCompletion() async throws {
+        try await checkToolWork(fromRepository: false)
+    }
+
+    func testCrossRepositoryToolWorkUnlocksTargetAfterSuccessfulCompletion() async throws {
+        try await checkToolWork(fromRepository: true)
+    }
+
+    private func checkToolWork(fromRepository: Bool) async throws {
         let now: Int64 = 2_000_000_000
         let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: workspace) }
@@ -58,6 +92,10 @@ final class CodexThreadCatalogProviderTests: XCTestCase {
         let other = workspace.appendingPathComponent("Other Project")
         let outside = workspace.appendingPathComponent("Projectless")
         try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        if fromRepository {
+            _ = try await ReviewGitCommand.output(["init"], at: outside.path)
+            XCTAssertNotNil(FileSystemPath.gitRepositoryRoot(outside.path))
+        }
         for root in [project, other] {
             let git = try await Subprocess.run(executableURL: GitExecutable.url,
                 arguments: ["init", root.path], timeout: 3)
@@ -67,6 +105,7 @@ final class CodexThreadCatalogProviderTests: XCTestCase {
         let db = try CodexTestFixtures.makeStateDatabase(now: now, runningWorkspacePath: project.path,
             runningLifecycleEvents: ["task_complete"], testCase: self)
         let setup = """
+        UPDATE threads SET rollout_path = rollout_path || '-unique' WHERE id = 'updated';
         UPDATE threads SET cwd = \(sqlStringLiteral(outside.path)), project_id = NULL WHERE id = 'updated';
         UPDATE threads SET cwd = \(sqlStringLiteral(other.path)), project_id = 'other' WHERE id = 'idle';
         INSERT INTO projects (id, name) VALUES ('other', 'Other Project');
@@ -77,6 +116,8 @@ final class CodexThreadCatalogProviderTests: XCTestCase {
             arguments: [db.path, setup], timeout: 3)
         XCTAssertEqual(query.terminationStatus, 0, String(decoding: query.standardError, as: UTF8.self))
         let rollout = URL(fileURLWithPath: String(decoding: query.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+        // The standard fixture reuses this rollout for an unrelated empty chat.
+        try Data().write(to: rollout)
         let provider = CodexThreadCatalogProvider(stateDatabaseURL: db)
         func append(_ payload: [String: String], type: String = "event_msg", at time: Int64) throws {
             let timestamp = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: TimeInterval(time)))
@@ -122,7 +163,7 @@ final class CodexThreadCatalogProviderTests: XCTestCase {
                    type: "response_item", at: now + 7)
         try append(["type": "task_complete"], at: now + 8)
         state = try await blocked()
-        XCTAssertEqual(state, [false, true], "A projectless completion unlocks only the checkout used by its tools")
+        XCTAssertEqual(state, [false, true], "A tool completion unlocks only the checkout used by its tools")
     }
 
     private func sqlStringLiteral(_ value: String) -> String {

@@ -120,6 +120,7 @@ extension AppCoordinator {
         guard !Task.isCancelled else { return nil }
         let newPaths = Set(snapshot.catalog.savedProjectNames.keys).subtracting(savedProjectNames.keys)
         savedProjectNames = snapshot.catalog.savedProjectNames
+        blockedProjectPaths = snapshot.catalog.blockedProjectPaths
         savedProjectGitStatuses = savedProjectGitStatuses.filter { savedProjectNames[$0.key] != nil }
         savedProjectGitStatuses.merge(snapshot.savedProjectGitStatuses) { current, _ in current }
         let activity = observeThreadActivity(in: snapshot.catalog.threads)

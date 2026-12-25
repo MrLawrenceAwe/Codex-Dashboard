@@ -223,6 +223,30 @@ extension ChatOverviewWebTests {
     }
 
 
+    func testSavedParentProjectRespectsNestedCheckoutBlock() async throws {
+        let webView = try await DashboardWebTestHarness.chatOverviewWebView()
+        let thread = ThreadSummary.fixture(id: "nested", checkoutPath: "/tmp/root/sub",
+                                           gitActionsBlockedUntilCompletion: true)
+        let blocked = try DashboardWebTestHarness.snapshotPayload(for: [thread])
+        let disabled = try await webView.evaluateJavaScript("""
+        (() => {
+          window.__codexDashboard.applyProjects([{path: '/tmp/root', name: 'Root',
+            gitStatus: 'uncommittedChanges', gitActionsBlockedUntilCompletion: true}]);
+          window.__codexDashboard.applyThreads((\(blocked)).threads);
+          window.__codexDashboard.openChatOverview();
+          document.querySelector('[data-filter="changedProjects"]').click();
+          return document.querySelector('[data-project-git-action]').disabled;
+        })()
+        """) as? Bool
+        XCTAssertEqual(disabled, true)
+        _ = try await webView.evaluateJavaScript("""
+        window.__codexDashboard.applyProjects([{path: '/tmp/root', name: 'Root',
+          gitStatus: 'uncommittedChanges', gitActionsBlockedUntilCompletion: false}])
+        """)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "document.querySelector('[data-project-git-action]')?.disabled === false", in: webView)
+    }
+
     func testOverviewCommitUnlocksWhenCheckoutBlockClears() async throws {
         let webView = try await DashboardWebTestHarness.chatOverviewWebView()
         var thread = ThreadSummary.fixture(id: "local", checkoutPath: "/tmp/local", projectGitStatus: .uncommittedChanges)

@@ -6,6 +6,18 @@ import XCTest
 final class AppCoordinatorTests: XCTestCase {
     enum AccountTestError: Error { case mountFailed }
 
+    func testSavedCheckoutBlockReachesRendererBeforeGitStatus() async throws {
+        let path = "/tmp/parent"
+        let catalog = ThreadCatalog(threads: [], totalThreadCount: 0, savedProjectNames: [path: "Parent"],
+                                    blockedProjectPaths: [path])
+        let coordinator = makeAppCoordinator(catalogProvider: StubCatalogProvider(catalog: catalog), observeFileChanges: false)
+        _ = try await coordinator.refreshThreadState()
+        let project = try XCTUnwrap(coordinator.dashboardSnapshotPayload().projects.first)
+        XCTAssertEqual(project.path, path)
+        XCTAssertTrue(project.gitActionsBlockedUntilCompletion)
+        XCTAssertEqual(project.gitStatus, .unavailable)
+    }
+
     func testUnavailableAccountPopoverRetriesPromptly() {
         XCTAssertEqual(
             AccountPopoverActionPoller.Schedule.unavailableRetry(active: true),

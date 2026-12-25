@@ -64,7 +64,8 @@ actor ThreadSnapshotService {
             catalog: ThreadCatalog(
                 threads: applyingUnreadState(to: threads),
                 totalThreadCount: catalog.totalThreadCount,
-                savedProjectNames: catalog.savedProjectNames
+                savedProjectNames: catalog.savedProjectNames,
+                blockedProjectPaths: catalog.blockedProjectPaths
             ),
             unreadStateWarning: unreadStateWarning,
             savedProjectGitStatuses: projectGitStatuses.filter { savedProjectPaths.contains($0.key) }

@@ -64,6 +64,7 @@ struct ThreadCatalog: Sendable {
     let threads: [ThreadSummary]
     let totalThreadCount: Int
     var savedProjectNames: [String: String] = [:]
+    var blockedProjectPaths: Set<String> = []
 }
 
 struct RendererThread: Codable, Equatable, Sendable {
@@ -108,6 +109,7 @@ struct RendererProject: Codable, Equatable, Sendable {
     let path: String
     let name: String
     let gitStatus: ProjectGitStatus
+    let gitActionsBlockedUntilCompletion: Bool
 }
 
 struct DashboardSnapshot: Codable, Equatable, Sendable {

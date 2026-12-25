@@ -158,7 +158,7 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
         // write. The reader checks file signatures and only parses changed rollouts.
         var worktreeActivity: [String: [ThreadLifecycleEvent]] = [:]
         var worktreeByThreadID: [String: String] = [:]
-        var externalRollouts: Set<String> = []
+        var toolRollouts: [String: String?] = [:]
         var candidates: [ThreadSummary] = []
         for thread in threads {
             let cwd = FileSystemPath.canonicalPath(thread.checkoutPath)
@@ -216,7 +216,9 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
             // explicit membership separate from the folder used for Git status.
             summary.projectID = assignedRoot?.id
             summary.projectGroupPath = groupPath
-            if let worktree = repositoryRoot(cwd) {
+            let origin = repositoryRoot(cwd)
+            if recordedEvent != nil { toolRollouts.updateValue(origin, forKey: thread.rolloutPath) }
+            if let worktree = origin {
                 if let groupPath, repositoryRoot(groupPath) == worktree {
                     summary.sharesGroupRepository = true
                     worktreeByThreadID[thread.id] = worktree
@@ -224,8 +226,6 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
                 if let recordedEvent, recordedEvent.kind != .started || isCurrentEvent {
                     worktreeActivity[worktree, default: []].append(recordedEvent)
                 }
-            } else if recordedEvent != nil {
-                externalRollouts.insert(thread.rolloutPath)
             }
             candidates.append(summary)
         }
@@ -233,15 +233,22 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
         worktreeActivity = worktreeActivity.filter { worktrees.contains($0.key) }
         for worktree in worktrees where worktreeActivity[worktree] == nil { worktreeActivity[worktree] = [] }
         if !worktrees.isEmpty {
-            for rollout in externalRollouts {
+            // A tool can target another checkout even when the chat starts in Git.
+            for (rollout, origin) in toolRollouts {
+                if worktrees.count == 1, origin == worktrees.first { continue }
                 for (directory, event) in rolloutGitActivityReader.activity(at: rollout, startedSince: codexLaunchDate) {
-                    if let worktree = repositoryRoot(directory), worktrees.contains(worktree) {
+                    if let worktree = repositoryRoot(directory), worktree != origin,
+                       worktrees.contains(worktree) {
                         worktreeActivity[worktree, default: []].append(event)
                     }
                 }
             }
         }
         let blockedWorktrees = await gitActionAvailability.blockedWorktrees(activity: worktreeActivity)
+        let blockedProjectPaths = Set(cachedProjectRoots.compactMap { project -> String? in
+            guard let root = repositoryRoot(project.path), blockedWorktrees.contains(root) else { return nil }
+            return project.path
+        })
         rolloutQuestionReader.retainCache(for: activityPaths)
         let observesQuestions = hasEstablishedQuestionBaseline
         if !observesQuestions {
@@ -271,7 +278,8 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
             savedProjectNames: Dictionary(grouping: cachedProjectRoots, by: \.path).mapValues { roots in
                 let names = Set(roots.map(\.name))
                 return names.count == 1 ? names.first! : URL(fileURLWithPath: roots[0].path).lastPathComponent
-            }
+            },
+            blockedProjectPaths: blockedProjectPaths
         )
     }
 

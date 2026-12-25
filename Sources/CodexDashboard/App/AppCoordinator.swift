@@ -14,6 +14,7 @@ final class AppCoordinator: ObservableObject {
     @Published var isPerformingAction = false
     @Published var threadDataWarning: String?
     @Published var threads: [ThreadSummary] = []
+    var blockedProjectPaths: Set<String> = []
     var savedProjectNames: [String: String] = [:]
     var savedProjectGitStatuses: [String: ProjectGitStatus] = [:]
     @Published var totalThreadCount = 0

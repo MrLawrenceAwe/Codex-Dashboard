@@ -281,7 +281,8 @@ are verified before fixes; invalid findings are withdrawn. All-withdrawn and no-
 reviews finish without a commit. A clean review is an assessment, not proof that
 all defects are absent. Multiple projects can run loops, with one executing loop per
 project and workspace across account windows. Avoid other edits in that workspace while
-a loop runs. Finish any in-progress Git operation in the checkout before continuing a loop.
+a loop runs. Finish any in-progress Git operation, including a bisect with `--no-checkout`,
+before continuing a loop.
 
 For ordinary folders, the dashboard fingerprints file contents, names, permissions,
 and symlink destinations to detect changes during read-only reviews and between
@@ -513,10 +514,12 @@ A failed push preserves the local commit for retry with Push. Project or branch
 changes cancel any remaining steps before the next Git write.
 The shortcuts disappear on Dashboard pages. A running response keeps Git shortcuts
 available until the checkout's files differ from the last normally completed response.
-The same block applies to blank project chats for that checkout.
+The same block applies to blank chats and Chat overview actions for all saved
+folders sharing that checkout. Nested repositories have separate blocks.
 Once edits block the shortcuts, a response working in the same checkout can unlock
 them for every chat using that checkout. This includes chats started outside a
-project when their tools record a working directory or patch path in the checkout.
+project or in another repository when their tools record a working directory
+or patch path in the checkout.
 Dashboard waits for active responses working there to finish. Stopping,
 interrupting, or reaching a usage limit keeps the block in place. Staging or
 committing existing files alone does not count as a new file edit.

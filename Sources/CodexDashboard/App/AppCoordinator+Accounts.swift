@@ -117,8 +117,11 @@ extension AppCoordinator {
         DashboardSnapshot(
             threads: threads,
             projects: savedProjectNames.keys.sorted().compactMap { path in
-                guard let name = savedProjectNames[path], let status = savedProjectGitStatuses[path] else { return nil }
-                return RendererProject(path: path, name: name, gitStatus: status)
+                // Blank chats can read Git status independently before the native scan finishes.
+                let blocked = blockedProjectPaths.contains(path)
+                guard let name = savedProjectNames[path], blocked || savedProjectGitStatuses[path] != nil else { return nil }
+                return RendererProject(path: path, name: name, gitStatus: savedProjectGitStatuses[path] ?? .unavailable,
+                                       gitActionsBlockedUntilCompletion: blocked)
             },
             accountPopover: accounts.popoverSnapshot(isBusy: isPerformingAction)
         )
