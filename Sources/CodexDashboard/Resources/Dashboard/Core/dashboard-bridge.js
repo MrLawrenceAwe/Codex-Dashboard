@@ -112,6 +112,7 @@ window.__codexDashboard = {
   probeEditDictation: sentMessageDictation.probe,
   readPushControls: pushControls.read,
   readGitToolbar: () => dashboardNavigation.isOpen() ? 'pending' : gitToolbar.readCompatibility(),
+  selectedGitThreadID: () => dashboardNavigation.isOpen() ? null : codexUIContracts.headerGitContext()?.threadID,
   requestAppServer: codexRPCClient.request,
   pendingReviewAction: reviewLoopPage.pendingAction,
   applyReviewPageSnapshot(snapshot) {

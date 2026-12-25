@@ -162,15 +162,17 @@ reads and decoding through `Core/git-status.js`.
 
 `Core/git-toolbar.js` mounts repository actions in the header group containing
 the Summary button. `codex-ui-contracts.js` finds the menu on the Summary checkout row
-and verifies its Git action message IDs, conversation, host, and repository scope,
+and verifies its branch-action component or Cancel action, conversation, host, and repository scope,
 including in hidden summary panels. When Codex hides the Git menu with
 Git-based diffs disabled, the shortcuts call the selected checkout's deferred
 commit command and select the corresponding enabled action in its native dialog.
 When the menu is present, shortcuts open it and select
 only enabled native items; chat changes cancel pending handoffs. Button availability
 uses the Dashboard repository snapshot rather than native menu tooltip hints, which
-can remain stale after a commit. Native workflows still disable all three buttons
-while running. The Commit and Commit & push
+can remain stale after a commit. The catalog includes the selected Git chat in
+each window even when it falls outside the recent chat limit.
+A native Cancel action signals an active workflow
+and disables all three buttons. The Commit and Commit & push
 shortcuts open the native commit dialog and activate its enabled matching command
 after verifying the dialog’s conversation, repository and host. The intermediate
 menu and dialog stay hidden during this handoff; Commit leaves the message blank

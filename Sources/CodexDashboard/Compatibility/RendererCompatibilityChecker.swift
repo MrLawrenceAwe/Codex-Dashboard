@@ -91,7 +91,7 @@ struct RendererCompatibilityChecker {
             in: target
         ))
         checks += await checkComposer(in: target)
-        checks += await GitControlsBridge(devTools: devTools).synchronize(in: targets)
+        checks += await GitControlsBridge(devTools: devTools).synchronize(in: targets).checks
         return checks
     }
 

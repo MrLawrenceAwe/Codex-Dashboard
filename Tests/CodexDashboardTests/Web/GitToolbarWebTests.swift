@@ -158,6 +158,9 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             window.actions = [];
             window.allowCommit = true;
             window.delayMenu = 0;
+            const branchActions = { props: { children: [
+              { props: { branchState: undefined, commitBlockedReason: null, pushBlockedReason: null, onSwitchBranch() {} } }
+            ] } };
             document.getElementById('composer').__reactFiber$test = {
               get memoizedProps() { return { conversationId: window.selected,
                 ...(\(restoredProject) ? { selectedProject: null } : {}) }; }
@@ -167,7 +170,7 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
               const trigger = row.parentElement;
               const menu = {
                 triggerButton: { props: { children: {} } },
-                children: { props: { children: [{ props: { children: { props: { id: 'localConversation.gitActions.commit' } } } }] } },
+                children: branchActions,
                 open: false,
                 onOpenChange(open) {
                   menu.open = open;
@@ -254,10 +257,9 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
             }
             window.setWorkflowRunning = (id, running) => {
               const trigger = document.getElementById(id);
-              trigger.__reactFiber$test.return.memoizedProps.children = { props: { children: [
-                { props: { children: { props: { id: running
-                  ? 'localConversation.gitActions.cancelWorkflow' : 'localConversation.gitActions.commit' } } } }
-              ] } };
+              trigger.__reactFiber$test.return.memoizedProps.children = running ? { props: { children: [
+                { props: { children: { props: { id: 'localConversation.gitActions.cancelWorkflow' } } } }
+              ] } } : branchActions;
               trigger.replaceChildren(document.createElement(running ? 'span' : 'svg'));
             };
           </script>
@@ -422,10 +424,8 @@ final class GitToolbarWebTests: SerializedDashboardWebTestCase {
         (() => {
           const trigger = document.getElementById('current-git');
           trigger.__reactFiber$test.return.memoizedProps.children = { props: { children: [
-            { props: { children: { props: { id: 'localConversation.gitActions.commit' } } } },
-            { props: { onSelect() {}, disabled: true,
-              tooltipText: { props: { reason: 'nothing-to-push' } },
-              children: { props: { id: 'localConversation.gitActions.push' } } } }
+            { props: { branchState: { branch: 'main' }, commitBlockedReason: null,
+              pushBlockedReason: 'nothing-to-push', onSwitchBranch() {} } }
           ] } };
           trigger.replaceChildren(document.createElement('svg'));
         })()

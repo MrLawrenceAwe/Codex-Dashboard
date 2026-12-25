@@ -813,11 +813,18 @@ const codexUIContracts = (() => {
   // Summary panels for other chats remain mounted, including while hidden.
   // Match the native Git scope to the selected chat before reading callbacks.
   function headerGitContext() {
-    const containsMessage = (element, ids, depth = 0) => {
+    const containsElement = (element, matches, depth = 0) => {
       if (!element || depth > 8) return false;
-      if (Array.isArray(element)) return element.some(child => containsMessage(child, ids, depth + 1));
-      return ids.includes(element.props?.id) || containsMessage(element.props?.children, ids, depth + 1);
+      if (Array.isArray(element)) return element.some(child => containsElement(child, matches, depth + 1));
+      return Boolean(element.props && (matches(element.props)
+        || containsElement(element.props.children, matches, depth + 1)));
     };
+    const isCancelWorkflow = props => props.id === 'localConversation.gitActions.cancelWorkflow';
+    // Codex renders the normal Commit and Push items inside a component. Its
+    // menu children hold that component's props, not the rendered labels.
+    const isBranchActions = props => typeof props.onSwitchBranch === 'function'
+      && Object.hasOwn(props, 'branchState')
+      && Object.hasOwn(props, 'commitBlockedReason') && Object.hasOwn(props, 'pushBlockedReason');
     const threadID = selectedThreadID();
     if (!threadID) return null;
     const isSelectedScope = props => props?.surface === 'summary-panel'
@@ -836,10 +843,10 @@ const codexUIContracts = (() => {
       const menu = trigger && ancestors.find(({ memoizedProps: props }) =>
         props?.triggerButton && typeof props.open === 'boolean'
         && typeof props.onOpenChange === 'function'
-        && containsMessage(props.children, ['localConversation.gitActions.commit', 'localConversation.gitActions.cancelWorkflow']),
+        && containsElement(props.children, item => isBranchActions(item) || isCancelWorkflow(item)),
       )?.memoizedProps;
       if (menu) {
-        const workflowRunning = containsMessage(menu.children, ['localConversation.gitActions.cancelWorkflow']);
+        const workflowRunning = containsElement(menu.children, isCancelWorkflow);
         return { threadID: scope.conversationId, path: scope.target.root, hostID: scope.target.hostId, trigger, menu, workflowRunning };
       }
       // A checkout can register the Commit command without listing it in the
@@ -864,7 +871,6 @@ const codexUIContracts = (() => {
         if (deps?.[3] === 'git.commit' && typeof deps[2] === 'function') {
           return {
             threadID: scope.conversationId, path: scope.target.root, hostID: scope.target.hostId,
-            workflowRunning: deps[1] === false,
             openCommitDialog: deps[1] === true && typeof effect.inst?.destroy === 'function'
               ? () => deps[2](undefined, 'toolbar') : null,
           };

@@ -31,6 +31,7 @@ final class DashboardRenderer {
     private let now: () -> Date
 
     private(set) var gitControlsCompatibilityChecks: [CompatibilityCheck] = []
+    private(set) var selectedGitThreadIDs: Set<String> = []
     private(set) var maintainsDashboard = true
     var reviewLoopThreadIDs: Set<String> { reviewLoopBridge?.threadIDs ?? [] }
 
@@ -246,7 +247,9 @@ final class DashboardRenderer {
         }
         if !targets.isEmpty { requiresFullThreadSnapshot = false }
         try await reviewLoopBridge?.synchronize(targets: targets, threads: snapshot.threads)
-        gitControlsCompatibilityChecks = await GitControlsBridge(devTools: devTools).synchronize(in: targets)
+        let gitControls = await GitControlsBridge(devTools: devTools).synchronize(in: targets)
+        gitControlsCompatibilityChecks = gitControls.checks
+        selectedGitThreadIDs = gitControls.selectedThreadIDs
         mountedTargetIDs = targetIDs
         lastHealthCheckByTargetID = lastHealthCheckByTargetID.filter { targetIDs.contains($0.key) }
     }
@@ -372,6 +375,7 @@ final class DashboardRenderer {
 
     private func clearMountState() {
         gitControlsCompatibilityChecks = []
+        selectedGitThreadIDs = []
         mountedTargetIDs = []
         lastSnapshot = nil
         requiresFullThreadSnapshot = false

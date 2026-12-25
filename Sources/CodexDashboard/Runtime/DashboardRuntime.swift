@@ -13,6 +13,7 @@ protocol DashboardRuntime: AnyObject {
     var maintainsDashboard: Bool { get }
     var reviewLoopThreadIDs: Set<String> { get }
     var gitControlsCompatibilityChecks: [CompatibilityCheck] { get }
+    var selectedGitThreadIDs: Set<String> { get }
 
     func rendererTargets(forceRefresh: Bool) async -> [DevToolsTarget]
     func waitForReviewOperations() async
@@ -69,6 +70,7 @@ final class CodexDashboardRuntime: DashboardRuntime {
     var maintainsDashboard: Bool { renderer.maintainsDashboard }
     var reviewLoopThreadIDs: Set<String> { renderer.reviewLoopThreadIDs }
     var gitControlsCompatibilityChecks: [CompatibilityCheck] { renderer.gitControlsCompatibilityChecks }
+    var selectedGitThreadIDs: Set<String> { renderer.selectedGitThreadIDs }
 
     func rendererTargets(forceRefresh: Bool) async -> [DevToolsTarget] {
         let launchDate = codex.launchDate

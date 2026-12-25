@@ -19,10 +19,11 @@ extension GitControlsBridgeTests {
     func testChangedMenuProducesNonBlockingCompatibilityWarning() async throws {
         let target = DevToolsTarget(id: "main", type: "page", url: nil, webSocketURL: nil)
         let bridge = GitControlsBridge(devTools: PushInspectionDevTools(
-            #"{"pushControls":{"state":"incompatible"}}"#
+            #"{"pushControls":{"state":"incompatible"},"selectedThreadID":"older-git-chat"}"#
         ))
         let result = await bridge.synchronize(in: [target])
-        let check = try XCTUnwrap(result.first { $0.id == GitControlsBridge.pushControlsID })
+        XCTAssertEqual(result.selectedThreadIDs, ["older-git-chat"])
+        let check = try XCTUnwrap(result.checks.first { $0.id == GitControlsBridge.pushControlsID })
         XCTAssertEqual(check.id, "disable-push-without-remote")
         XCTAssertEqual(check.title, "Disable push without a remote")
         XCTAssertEqual(check.status, .warning)
@@ -37,7 +38,7 @@ extension GitControlsBridgeTests {
         let target = DevToolsTarget(id: "main", type: "page", url: nil, webSocketURL: nil)
         let bridge = GitControlsBridge(devTools: PushInspectionDevTools(#"{"pushControls":{"state":"remote-unavailable"}}"#))
         let result = await bridge.synchronize(in: [target])
-        let check = try XCTUnwrap(result.first { $0.id == GitControlsBridge.pushControlsID })
+        let check = try XCTUnwrap(result.checks.first { $0.id == GitControlsBridge.pushControlsID })
         XCTAssertEqual(check.status, .warning)
         XCTAssertTrue(check.detail.contains("Git remotes could not be checked through Codex"))
         XCTAssertEqual(CompatibilityReport(checks: [check]).blockingCount, 0)
@@ -50,7 +51,7 @@ extension GitControlsBridgeTests {
         let target = DevToolsTarget(id: "main", type: "page", url: nil, webSocketURL: nil)
         let bridge = GitControlsBridge(devTools: PushInspectionDevTools(#"{"pushControls":{"state":"waiting"}}"#))
         let result = await bridge.synchronize(in: [target])
-        let check = try XCTUnwrap(result.first { $0.id == GitControlsBridge.pushControlsID })
+        let check = try XCTUnwrap(result.checks.first { $0.id == GitControlsBridge.pushControlsID })
         XCTAssertEqual(check.status, .pending)
         XCTAssertTrue(CompatibilityReport(checks: [check]).attentionChecks.isEmpty)
     }

@@ -33,7 +33,7 @@ actor ThreadSnapshotService {
         self.unreadThreadIDProvider = unreadThreadIDProvider
     }
 
-    func loadSnapshot(codexLaunchDate: Date?) async throws -> ThreadSnapshotResult {
+    func loadSnapshot(codexLaunchDate: Date?, selectedGitThreadIDs: Set<String> = []) async throws -> ThreadSnapshotResult {
         if !hasLoadedSnapshot {
             unreadRefreshGeneration &+= 1
             let generation = unreadRefreshGeneration
@@ -51,7 +51,7 @@ actor ThreadSnapshotService {
         }
         let catalog = try await catalogProvider.loadCatalog(
             codexLaunchDate: codexLaunchDate,
-            requiredThreadIDs: unreadThreadIDs
+            requiredThreadIDs: unreadThreadIDs.union(selectedGitThreadIDs)
         )
         hasLoadedSnapshot = true
         savedProjectPaths = Set(catalog.savedProjectNames.keys)

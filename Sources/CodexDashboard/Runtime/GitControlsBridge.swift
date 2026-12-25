@@ -7,6 +7,11 @@ struct GitControlsBridge {
     static let pushControlsID = "disable-push-without-remote"
     static let checkIDs: Set<String> = [toolbarID, pushControlsID]
 
+    struct Observation {
+        let checks: [CompatibilityCheck]
+        let selectedThreadIDs: Set<String>
+    }
+
     private struct Inspection: Decodable {
         struct PushControls: Decodable {
             let state: String
@@ -14,19 +19,22 @@ struct GitControlsBridge {
 
         let toolbar: String?
         let pushControls: PushControls?
+        let selectedThreadID: String?
     }
 
     let devTools: any DevToolsServing
 
-    func synchronize(in targets: [DevToolsTarget]) async -> [CompatibilityCheck] {
+    func synchronize(in targets: [DevToolsTarget]) async -> Observation {
         var toolbarChecks: [CompatibilityCheck] = []
         var pushChecks: [CompatibilityCheck] = []
+        var selectedThreadIDs = Set<String>()
         for target in targets {
             do {
                 let value = try await devTools.evaluateString(
                     """
                     JSON.stringify({
                       toolbar: window.__codexDashboard?.readGitToolbar?.(),
+                      selectedThreadID: window.__codexDashboard?.selectedGitThreadID?.(),
                       pushControls: window.__codexDashboard?.readPushControls?.()
                     })
                     """,
@@ -37,6 +45,9 @@ struct GitControlsBridge {
                 else { continue }
                 toolbarChecks.append(Self.toolbarCheck(for: inspection.toolbar))
                 pushChecks.append(Self.pushCheck(for: inspection.pushControls?.state))
+                if let threadID = inspection.selectedThreadID {
+                    selectedThreadIDs.insert(threadID)
+                }
             } catch {
                 let detail = "The renderer checks could not complete: \(error.localizedDescription)"
                 toolbarChecks.append(Self.toolbarCheck(status: .unavailable, detail: detail))
@@ -45,10 +56,10 @@ struct GitControlsBridge {
         }
 
         // A warning in one window takes precedence over a healthy second window.
-        return [
+        return Observation(checks: [
             Self.preferred(toolbarChecks) ?? Self.toolbarCheck(for: nil),
             Self.preferred(pushChecks) ?? Self.pushCheck(for: nil),
-        ]
+        ], selectedThreadIDs: selectedThreadIDs)
     }
 
     private static func preferred(_ checks: [CompatibilityCheck]) -> CompatibilityCheck? {

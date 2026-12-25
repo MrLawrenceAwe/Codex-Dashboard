@@ -113,7 +113,10 @@ extension AppCoordinator {
     }
 
     func refreshThreadState() async throws -> ThreadActivityObservation? {
-        let snapshot = try await threadSnapshotService.loadSnapshot(codexLaunchDate: dashboardRuntime?.codexLaunchDate)
+        let snapshot = try await threadSnapshotService.loadSnapshot(
+            codexLaunchDate: dashboardRuntime?.codexLaunchDate,
+            selectedGitThreadIDs: dashboardRuntime?.selectedGitThreadIDs ?? []
+        )
         guard !Task.isCancelled else { return nil }
         let newPaths = Set(snapshot.catalog.savedProjectNames.keys).subtracting(savedProjectNames.keys)
         savedProjectNames = snapshot.catalog.savedProjectNames

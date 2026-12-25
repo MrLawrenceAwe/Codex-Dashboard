@@ -323,6 +323,7 @@ final class CoordinatorMemoryCredentialVault: AccountCredentialVault, @unchecked
 @MainActor
 final class StubDashboardRuntime: DashboardRuntime {
     var gitControlsCompatibilityChecks: [CompatibilityCheck] = []
+    var selectedGitThreadIDs: Set<String> = []
     var modelSettingsStatus: CompatibilityStatus = .warning
     var composerCheckResults: [CompatibilityCheck] = []
     private(set) var composerCheckRequests: [Set<String>] = []
