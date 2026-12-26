@@ -58,6 +58,10 @@ retain pipe write ends; account app-server reads use it as well.
 filesystem monitoring, and rollout-reader cache invalidation.
 `JWTClaimsDecoder.decodeUnverifiedClaims` shares token payload decoding for account and unread identity lookup; it does not verify signatures.
 
+The existing 250 ms account action poll also signals queued review actions.
+A signal publishes the current snapshot through the serialized renderer path,
+so review controls can receive acknowledgement between catalog refreshes.
+
 ## Thread snapshots
 
 `CodexThreadCatalogProvider` reads `state_5.sqlite` and orders chats by indexed

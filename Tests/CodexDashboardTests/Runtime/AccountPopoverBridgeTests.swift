@@ -4,6 +4,15 @@ import XCTest
 
 @MainActor
 final class AccountPopoverBridgeTests: XCTestCase {
+    func testReviewSignalIsForwardedWithoutAccountAcknowledgement() async {
+        let target = DevToolsTarget(id: "main", type: "page", url: "app://-/index.html",
+                                    webSocketURL: "ws://127.0.0.1/main")
+        let devTools = AccountPopoverRendererDevTools(target: target, action: RendererScript.reviewActionPending)
+        let bridge = AccountPopoverBridge(devTools: devTools)
+        let result = await bridge.poll(in: [target], isEnabled: { true })
+        XCTAssertEqual(result, .reviewPending)
+    }
+
     func testCompletionIsReplayableWhileDiscoveringTargets() async throws {
         let target = DevToolsTarget(id: "main", type: "page", url: "app://-/index.html",
                                     webSocketURL: "ws://127.0.0.1/main")

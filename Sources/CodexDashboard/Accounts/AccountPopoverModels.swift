@@ -62,6 +62,7 @@ struct AccountPopoverAction: Codable, Equatable, Sendable {
 
 enum AccountPopoverActionPollResult: Equatable, Sendable {
     case action(AccountPopoverAction)
+    case reviewPending
     case empty
     case unavailable
 }

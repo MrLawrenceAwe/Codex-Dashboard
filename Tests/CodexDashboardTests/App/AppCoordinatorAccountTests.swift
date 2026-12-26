@@ -5,6 +5,19 @@ import XCTest
 
 @MainActor
 extension AppCoordinatorTests {
+    func testReviewSignalPublishesWithoutReloadingCatalog() async {
+        let catalog = SequencedCatalogProvider(catalogs: [])
+        let runtime = StubDashboardRuntime(codexIsRunning: true, maintainsDashboard: true,
+                                           accountPopoverActionWaitResult: .reviewPending)
+        let coordinator = makeAppCoordinator(catalogProvider: catalog, runtimeFactory: { _ in runtime })
+        let outcome = await coordinator.handleAccountPopoverAction()
+        XCTAssertEqual(outcome, .empty)
+        XCTAssertEqual(runtime.synchronizeCallCount, 1)
+        XCTAssertTrue(runtime.completedAccountRequestIDs.isEmpty)
+        let reads = await catalog.requestCount
+        XCTAssertEqual(reads, 0)
+    }
+
     func testAddAccountReportsBlockedRestartAndCompletesRequest() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

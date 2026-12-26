@@ -12,16 +12,21 @@ final class AccountPopoverBridge {
     }
 
     func poll(in targets: [DevToolsTarget], isEnabled: () -> Bool) async -> AccountPopoverActionPollResult {
-        var foundAvailableRenderer = false
+        var result: AccountPopoverActionPollResult = .unavailable
         for target in targets {
             do {
                 guard let serialized = try await devTools.evaluateString(
-                    RendererScript.readQueuedAccountPopoverAction,
+                    RendererScript.pollRendererActions,
                     in: target,
                     timeout: .seconds(1)
                 ), serialized != RendererScript.accountPopoverUnavailable else { continue }
                 guard isEnabled(), !Task.isCancelled else { return .unavailable }
-                foundAvailableRenderer = true
+                if result == .unavailable { result = .empty }
+                if serialized == RendererScript.reviewActionPending {
+                    // Keep checking other windows for account requests with deadlines.
+                    result = .reviewPending
+                    continue
+                }
                 if serialized == "null" { continue }
                 guard let data = serialized.data(using: .utf8),
                       let action = try? JSONDecoder().decode(AccountPopoverAction.self, from: data)
@@ -47,7 +52,7 @@ final class AccountPopoverBridge {
                 continue
             }
         }
-        return foundAvailableRenderer ? .empty : .unavailable
+        return result
     }
 
     func complete(_ action: AccountPopoverAction, snapshot: AccountPopoverSnapshot,

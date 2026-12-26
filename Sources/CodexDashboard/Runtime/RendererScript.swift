@@ -69,8 +69,15 @@ enum RendererScript {
     }
 
     static let accountPopoverUnavailable = "__codexDashboardUnavailable__"
-    static let readQueuedAccountPopoverAction =
-        "window.__codexDashboard?.readQueuedAccountPopoverAction?.() ?? '\(accountPopoverUnavailable)'"
+    static let reviewActionPending = "__codexDashboardReviewPending__"
+    static let pollRendererActions = """
+    (() => {
+      const api = window.__codexDashboard;
+      const account = api?.readQueuedAccountPopoverAction?.();
+      if (account === 'null' && api.pendingReviewAction?.()) return '\(reviewActionPending)';
+      return account ?? '\(accountPopoverUnavailable)';
+    })()
+    """
 
     static func acknowledgeAccountPopoverAction(_ action: AccountPopoverAction) throws -> String {
         "window.__codexDashboard?.acknowledgeAccountPopoverAction?.(\(try encodeJSON(action.requestID))) === true"

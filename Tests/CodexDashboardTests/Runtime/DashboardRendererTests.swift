@@ -450,7 +450,7 @@ final class DashboardRendererTests: XCTestCase {
             DevToolsTarget(id: $0, type: "page", url: "app://-/index.html",
                            webSocketURL: "ws://127.0.0.1/\($0)")
         }
-        for firstResult in ["null", RendererScript.accountPopoverUnavailable, "invalid"] {
+        for firstResult in ["null", RendererScript.accountPopoverUnavailable, RendererScript.reviewActionPending, "invalid"] {
             let renderer = try DashboardRenderer(
                 devTools: AccountPopoverRendererDevTools(targets: targets, actions: [
                     "first": firstResult,

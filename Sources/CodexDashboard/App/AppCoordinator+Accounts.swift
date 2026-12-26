@@ -8,6 +8,11 @@ extension AppCoordinator {
         let action: AccountPopoverAction
         switch result {
         case .action(let value): action = value
+        case .reviewPending:
+            // Reuse serialized review delivery and its acknowledgement without
+            // waiting for a catalog read. Keep the normal poll delay on failure.
+            await publishSnapshotIfMaintained()
+            return .empty
         case .empty: return .empty
         case .unavailable: return .unavailable
         }

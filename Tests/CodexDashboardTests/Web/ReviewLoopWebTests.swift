@@ -832,11 +832,12 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
           const first = JSON.parse(window.__codexDashboard.pendingReviewAction());
           document.querySelector('[data-review-start]').click();
           const same = first.id === JSON.parse(window.__codexDashboard.pendingReviewAction()).id;
+          const signal = \(RendererScript.pollRendererActions);
           window.__codexDashboard.applyReviewPageSnapshot({reviewTypes: \(Self.reviewTypesJSON),projects:[{id:'p',name:'Example',path:'/tmp/example'}],models:\(Self.modelsJSON),loops:[],error:'Dirty checkout',acknowledgedActionID:first.id});
-          return [first.kind,first.projectID,first.maxRounds,first.projectContext.kind,first.priorityLimit,same,window.__codexDashboard.pendingReviewAction() === null,document.querySelector('[data-review-error]').textContent];
+          return [first.kind,first.projectID,first.maxRounds,first.projectContext.kind,first.priorityLimit,same,signal,\(RendererScript.pollRendererActions),window.__codexDashboard.pendingReviewAction() === null,document.querySelector('[data-review-error]').textContent];
         })()
         """) as? [AnyHashable]
-        XCTAssertEqual(result, ["start", "p", 5, "personal", "P1", true, true, "Dirty checkout"])
+        XCTAssertEqual(result, ["start", "p", 5, "personal", "P1", true, RendererScript.reviewActionPending, "null", true, "Dirty checkout"])
     }
 
     func testStartRequiresExplicitReviewAndFixModels() async throws {
