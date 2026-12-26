@@ -117,6 +117,35 @@ final class CodexThreadCatalogProviderTests: XCTestCase {
         XCTAssertFalse(locked)
     }
 
+    func testPreloadedToolHistoriesKeepIndependentPendingTurnsAcrossAppends() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = (0..<9).map { directory.appendingPathComponent(String($0)) }
+        let start = #"{"timestamp":"2026-01-01T00:00:00Z","type":"event_msg","payload":{"type":"task_started"}}"#
+        let end = #"{"timestamp":"2026-01-01T00:01:00Z","type":"event_msg","payload":{"type":"task_complete"}}"#
+        for (index, file) in files.enumerated() {
+            let tool = #"{"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"workdir\":\"/tmp/repo\#(index)\"}"}}"#
+            try Data("\(start)\n\(tool)\n".utf8).write(to: file)
+        }
+        var reader = RolloutGitActivityReader()
+        reader.preload(files.map(\.path))
+        for (index, file) in files.enumerated() {
+            if index.isMultiple(of: 2) {
+                let handle = try FileHandle(forWritingTo: file)
+                defer { try? handle.close() }
+                try handle.seekToEnd()
+                // Push the start beyond the history limit. Only a preloaded reader
+                // can still associate this completion with the original checkout.
+                try handle.write(contentsOf: Data(repeating: 32, count: 1_100_000))
+                try handle.write(contentsOf: Data(("\n" + end + "\n").utf8))
+            }
+            let events = reader.activity(at: file.path, startedSince: .distantPast)
+            XCTAssertEqual(events.count, 1)
+            XCTAssertEqual(events["/tmp/repo\(index)"]?.kind, index.isMultiple(of: 2) ? .completed : .started)
+        }
+    }
+
     func testLargeToolOutputPreservesCheckoutUntilCompletion() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

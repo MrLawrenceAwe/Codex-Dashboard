@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import os
 
 /// Finds tool activity in checkouts outside the chat’s working directory.
 struct RolloutGitActivityReader {
@@ -93,6 +95,23 @@ struct RolloutGitActivityReader {
         entries = entries.filter { paths.contains($0.key) }
     }
 
+    // Keep the first Git checkpoint consistent with the first catalog. Scan independent
+    // histories concurrently, but leave the usual incremental refresh on the calling actor.
+    mutating func preload(_ paths: [String]) {
+        let missing = paths.filter { entries[$0] == nil }
+        let workers = 4
+        guard missing.count >= workers else { return }
+        let results = OSAllocatedUnfairLock(initialState: [String: Entry]())
+        DispatchQueue.concurrentPerform(iterations: workers) { worker in
+            var reader = RolloutGitActivityReader()
+            for index in stride(from: worker, to: missing.count, by: workers) {
+                _ = reader.activity(at: missing[index], startedSince: nil)
+            }
+            results.withLock { [batch = reader.entries] in $0.merge(batch) { _, updated in updated } }
+        }
+        entries.merge(results.withLock { $0 }) { _, updated in updated }
+    }
+
     mutating func activity(at path: String, startedSince: Date?) -> [String: ThreadLifecycleEvent] {
         let url = URL(fileURLWithPath: path)
         guard let signature = try? FileSignature.read(at: url) else { return [:] }
@@ -116,7 +135,12 @@ struct RolloutGitActivityReader {
                 guard let bytes = try? handle.read(upToCount: count), !bytes.isEmpty else { return [:] }
                 var start = bytes.startIndex
                 while start < bytes.endIndex {
-                    let end = bytes[start...].firstIndex(of: 10) ?? bytes.endIndex
+                    let end = bytes.withUnsafeBytes { buffer -> Int in
+                        let offset = start - bytes.startIndex
+                        guard let base = buffer.baseAddress,
+                              let newline = memchr(base + offset, 10, buffer.count - offset) else { return bytes.endIndex }
+                        return bytes.startIndex + base.distance(to: newline)
+                    }
                     if !entry.skippingLine {
                         if line.count + (end - start) <= limit {
                             line.append(bytes[start..<end])

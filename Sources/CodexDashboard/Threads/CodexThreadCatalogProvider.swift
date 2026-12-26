@@ -240,8 +240,11 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
         }
         if !destinations.isEmpty {
             // A tool can target another checkout even when the chat starts in Git.
-            for (rollout, origin) in toolRollouts {
-                if destinations.count == 1, origin == destinations.first { continue }
+            let relevant = toolRollouts.filter { _, origin in
+                destinations.count > 1 || origin != destinations.first
+            }
+            rolloutGitActivityReader.preload(Array(relevant.keys))
+            for (rollout, origin) in relevant {
                 for (directory, event) in rolloutGitActivityReader.activity(at: rollout, startedSince: codexLaunchDate) {
                     if let worktree = repositoryRoot(directory), worktree != origin,
                        destinations.contains(worktree) {

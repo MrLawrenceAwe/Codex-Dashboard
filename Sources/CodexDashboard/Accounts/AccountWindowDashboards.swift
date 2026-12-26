@@ -47,11 +47,11 @@ final class AccountWindowDashboards {
         managedSidebarMirror = nil
     }
 
-    private func reconcile() async {
-        let workspace = ManagedChatWorkspace()
-        let applications = NSRunningApplication.runningApplications(withBundleIdentifier: CodexConfiguration.bundleIdentifier)
-        let arguments = applications.compactMap { CodexConfiguration.processArguments(for: $0.processIdentifier) }
-        var running: [WindowID: (profile: AccountWindowProfile, arguments: String)] = [:]
+    private typealias RunningWindows = [WindowID: (profile: AccountWindowProfile, arguments: String)]
+
+    private nonisolated static func discoverWindows(processIDs: [pid_t], workspace: ManagedChatWorkspace) async -> RunningWindows {
+        let arguments = processIDs.compactMap(CodexConfiguration.processArguments)
+        var running: RunningWindows = [:]
         for (directory, managed) in [
             (CodexConfiguration.dashboardSupportDirectory().appendingPathComponent("account-windows"), false),
             (workspace.windows, true),
@@ -65,6 +65,14 @@ final class AccountWindowDashboards {
                 }
             }
         }
+        return running
+    }
+
+    private func reconcile() async {
+        let workspace = ManagedChatWorkspace()
+        let applications = NSRunningApplication.runningApplications(withBundleIdentifier: CodexConfiguration.bundleIdentifier)
+        let running = await Self.discoverWindows(processIDs: applications.map(\.processIdentifier), workspace: workspace)
+        guard !Task.isCancelled else { return }
         for id in Array(entries.keys) where running[id] == nil {
             // A scoped restart briefly has no process; keep its coordinator and
             // operation alive until the replacement process has been launched.

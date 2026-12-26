@@ -96,17 +96,7 @@ enum CodexConfiguration {
     }
 
     static func processArguments(for identifier: pid_t) -> String? {
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-ww", "-p", String(identifier), "-o", "args="]
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return nil }
-        return String(data: data, encoding: .utf8)
+        processArgumentVector(for: identifier)?.joined(separator: " ")
     }
 
     static func isMainApplication(_ application: NSRunningApplication) -> Bool {
