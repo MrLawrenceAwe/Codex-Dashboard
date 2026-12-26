@@ -76,6 +76,68 @@ final class CodexThreadCatalogProviderTests: XCTestCase {
         XCTAssertEqual(catalog.blockedProjectPaths, Set([root.path, subfolder.path].map(FileSystemPath.canonicalPath)))
     }
 
+    func testToolWorkBlocksSavedRepositoryWithoutLoadedChatsUntilCompletion() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let origin = root.appendingPathComponent("origin")
+        let target = root.appendingPathComponent("target")
+        for repo in [origin, target] {
+            _ = try await ReviewGitCommand.output(["init", repo.path], at: root.deletingLastPathComponent().path)
+        }
+        let db = try CodexTestFixtures.makeStateDatabase(now: 2_000_000_000, runningWorkspacePath: origin.path,
+            runningLifecycleEvents: ["task_started"], testCase: self)
+        let setup = """
+        INSERT INTO projects (id, name) VALUES ('target', 'Target');
+        INSERT INTO project_roots (project_id, path) VALUES ('target', \(sqlStringLiteral(target.path)));
+        SELECT rollout_path FROM threads WHERE id = 'running';
+        """
+        let result = try await Subprocess.run(executableURL: URL(fileURLWithPath: "/usr/bin/sqlite3"),
+            arguments: [db.path, setup], timeout: 3)
+        XCTAssertEqual(result.terminationStatus, 0)
+        let path = String(decoding: result.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        let provider = CodexThreadCatalogProvider(stateDatabaseURL: db)
+        let key = FileSystemPath.canonicalPath(target.path)
+        func blocked() async throws -> Bool {
+            let catalog = try await provider.loadCatalog(codexLaunchDate: .distantPast, requiredThreadIDs: [])
+            return catalog.blockedProjectPaths.contains(key)
+        }
+        var locked = try await blocked()
+        XCTAssertFalse(locked)
+        try Data("edited".utf8).write(to: target.appendingPathComponent("notes.txt"))
+        let patch = #"{"type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** Update File: \#(target.path)/notes.txt\n*** End Patch"}}"#
+        try handle.write(contentsOf: Data((patch + "\n").utf8))
+        locked = try await blocked()
+        XCTAssertTrue(locked)
+        let completion = #"{"timestamp":"2034-01-01T00:00:00Z","type":"event_msg","payload":{"type":"task_complete"}}"#
+        try handle.write(contentsOf: Data((completion + "\n").utf8))
+        locked = try await blocked()
+        XCTAssertFalse(locked)
+    }
+
+    func testLargeToolOutputPreservesCheckoutUntilCompletion() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let start = """
+        {"timestamp":"2026-01-01T00:00:00Z","type":"event_msg","payload":{"type":"task_started"}}
+        {"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\\"workdir\\":\\"/tmp/other\\"}"}}
+        """
+        try Data((start + "\n").utf8).write(to: url)
+        var reader = RolloutGitActivityReader()
+        XCTAssertEqual(reader.activity(at: url.path, startedSince: .distantPast)["/tmp/other"]?.kind, .started)
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        let output = """
+        {"type":"response_item","payload":{"type":"function_call_output","output":"\(String(repeating: "x", count: 1_100_000))"}}
+        {"timestamp":"2026-01-01T00:01:00Z","type":"event_msg","payload":{"type":"task_complete"}}
+        """
+        try handle.write(contentsOf: Data((output + "\n").utf8))
+        XCTAssertEqual(reader.activity(at: url.path, startedSince: .distantPast)["/tmp/other"]?.kind, .completed)
+    }
+
     func testProjectlessToolWorkUnlocksOnlyItsCheckoutAfterSuccessfulCompletion() async throws {
         try await checkToolWork(fromRepository: false)
     }

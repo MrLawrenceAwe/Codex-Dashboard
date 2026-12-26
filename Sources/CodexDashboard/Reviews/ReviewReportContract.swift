@@ -198,6 +198,7 @@ enum ReviewReportContract {
     private static func sections(_ text: String?) throws -> [String] {
         guard let text else { throw invalid("The completed turn has no final response.") }
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacing(#/\n {0,3}(#{1,2})[ \t]+/#) { "\n" + $0.output.1 + " " }
         guard !normalized.contains("```"), !normalized.contains("~~~"),
               !normalized.contains("\n# ") else {
             throw invalid("Use one level-one status heading and no code fences.")

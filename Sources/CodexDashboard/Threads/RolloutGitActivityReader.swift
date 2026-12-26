@@ -5,6 +5,7 @@ struct RolloutGitActivityReader {
     private struct Entry {
         var signature: FileSignature?
         var offset: UInt64 = 0
+        var skippingLine = false
         var start: ThreadLifecycleEvent?
         var turnDirectories: Set<String> = []
         var terminalEvents: [String: ThreadLifecycleEvent] = [:]
@@ -100,21 +101,40 @@ struct RolloutGitActivityReader {
             if let previous = entry.signature, previous.size >= signature.size { entry = Entry() }
             guard let handle = try? FileHandle(forReadingFrom: url) else { return [:] }
             defer { try? handle.close() }
-            // Bound the initial read of old chats. Later polls scan appended lines.
+            // Limit historical discovery, but consume every append in order so a
+            // large tool response cannot detach a completion from its checkout.
             let limit: UInt64 = 1024 * 1024
-            let lowerBound = signature.size > limit ? signature.size - limit : 0
-            let offset = max(lowerBound, entry.offset)
-            guard (try? handle.seek(toOffset: offset)) != nil else { return [:] }
-            let bytes = (try? handle.read(upToCount: Int(signature.size - offset))) ?? Data()
-            if offset > entry.offset {
-                entry.start = nil
-                entry.turnDirectories.removeAll()
+            if entry.signature == nil, signature.size > limit {
+                entry.offset = signature.size - limit
+                entry.skippingLine = true
             }
-            if let end = bytes.lastIndex(of: 10) {
-                let lines = bytes[..<end].split(separator: 10, omittingEmptySubsequences: false)
-                for line in lines.dropFirst(offset > entry.offset ? 1 : 0) { entry.consume(line) }
-                entry.offset = offset + UInt64(end) + 1
+            guard (try? handle.seek(toOffset: entry.offset)) != nil else { return [:] }
+            var cursor = entry.offset
+            var line = Data()
+            while cursor < signature.size {
+                let count = Int(min(limit, signature.size - cursor))
+                guard let bytes = try? handle.read(upToCount: count), !bytes.isEmpty else { return [:] }
+                var start = bytes.startIndex
+                while start < bytes.endIndex {
+                    let end = bytes[start...].firstIndex(of: 10) ?? bytes.endIndex
+                    if !entry.skippingLine {
+                        if line.count + (end - start) <= limit {
+                            line.append(bytes[start..<end])
+                        } else {
+                            entry.skippingLine = true
+                        }
+                    }
+                    guard end < bytes.endIndex else { break }
+                    if !entry.skippingLine { entry.consume(line) }
+                    entry.skippingLine = false
+                    line.removeAll(keepingCapacity: true)
+                    start = end + 1
+                    entry.offset = cursor + UInt64(start)
+                }
+                cursor += UInt64(bytes.count)
             }
+            // Reread a short unfinished line when the next append arrives.
+            if entry.skippingLine { entry.offset = cursor }
             entry.signature = signature
             entries[path] = entry
         }

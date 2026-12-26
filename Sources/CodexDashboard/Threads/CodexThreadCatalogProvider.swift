@@ -232,13 +232,19 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
         let worktrees = Set(worktreeByThreadID.values)
         worktreeActivity = worktreeActivity.filter { worktrees.contains($0.key) }
         for worktree in worktrees where worktreeActivity[worktree] == nil { worktreeActivity[worktree] = [] }
-        if !worktrees.isEmpty {
+        // Saved projects without loaded chats need a checkpoint only when a tool
+        // actually targets them. Leave unrelated blank projects available.
+        var destinations = worktrees
+        for project in cachedProjectRoots {
+            if let root = repositoryRoot(project.path) { destinations.insert(root) }
+        }
+        if !destinations.isEmpty {
             // A tool can target another checkout even when the chat starts in Git.
             for (rollout, origin) in toolRollouts {
-                if worktrees.count == 1, origin == worktrees.first { continue }
+                if destinations.count == 1, origin == destinations.first { continue }
                 for (directory, event) in rolloutGitActivityReader.activity(at: rollout, startedSince: codexLaunchDate) {
                     if let worktree = repositoryRoot(directory), worktree != origin,
-                       worktrees.contains(worktree) {
+                       destinations.contains(worktree) {
                         worktreeActivity[worktree, default: []].append(event)
                     }
                 }
@@ -246,7 +252,7 @@ actor CodexThreadCatalogProvider: ThreadCatalogProviding {
         }
         let blockedWorktrees = await gitActionAvailability.blockedWorktrees(activity: worktreeActivity)
         let blockedProjectPaths = Set(cachedProjectRoots.compactMap { project -> String? in
-            guard let root = repositoryRoot(project.path), blockedWorktrees.contains(root) else { return nil }
+            guard let root = repositoryRoots[project.path], blockedWorktrees.contains(root) else { return nil }
             return project.path
         })
         rolloutQuestionReader.retainCache(for: activityPaths)

@@ -198,7 +198,11 @@ The catalog supplies `gitActionsBlockedUntilCompletion` from `GitActionAvailabil
 It compares worktree file contents with a shared checkpoint captured at normal
 response completion. The catalog groups activity by the canonical worktree root,
 including tool working directories and absolute patch paths recorded in chats
-outside a Git checkout. Linked worktrees retain separate checkpoints. A changed
+outside the target checkout. A saved repository with no loaded chats participates
+when a tool targets it. The first scan reads the last 1 MiB of each rollout.
+Subsequent scans process all appended records in order, skipping individual lines
+over 1 MiB without clearing the active turn. Linked worktrees retain separate
+checkpoints. A changed
 fingerprint latches the block across aborts and usage limits until a new normal
 completion and no active response in the worktree. Git staging and commits preserve
 the content fingerprint. Catalog refreshes reuse idle checkpoints until a recursive

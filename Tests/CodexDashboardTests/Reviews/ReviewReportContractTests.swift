@@ -26,6 +26,14 @@ final class ReviewReportContractTests: XCTestCase {
         XCTAssertEqual(report.summary, "Found two issues. Validation passed.")
     }
 
+    func testIndentedMarkdownHeadingsStillCountAsFindings() throws {
+        let text = review.replacingOccurrences(of: "## [P1]", with: "  ## [P1]")
+            .replacingOccurrences(of: "## [P2]", with: "   ##\t[P2]")
+        let report = try ReviewReportContract.review(text, priorityLimit: .p2)
+        XCTAssertEqual(report.findings.map(\.priority), [.p1, .p2])
+        XCTAssertEqual(report.summary, "Found two issues. Validation passed.")
+    }
+
     func testCleanAndBlockedReviewsAreDistinct() throws {
         let clean = "# Review complete\n\n## Summary\nNo issues found."
         XCTAssertEqual(try ReviewReportContract.review(clean, priorityLimit: .p3).findings, [])
