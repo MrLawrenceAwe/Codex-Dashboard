@@ -110,7 +110,7 @@ control choices, and metrics. `review-loop-card-view.js` applies those values th
 separate settings, controls, playback, and round-history renderers, retaining cached
 markup so unchanged controls keep their DOM elements.
 
-Shared page title sizes, corner radii, control height, focus color, and default top spacing live in
+Shared colors, page title sizes, corner radii, control height, focus color, and default top spacing live in
 `Core/dashboard-theme.css`, loaded before feature styles. Injected surfaces inherit
 the host font. Derive fallback surface and secondary text colors from the host
 foreground and background so both light and dark themes remain legible. Prefer unboxed list rows and muted section headings; reserve borders

@@ -90,6 +90,27 @@ final class UsageNotificationPlannerTests: XCTestCase {
         XCTAssertTrue(plan.immediate.first?.identifier.contains(account.id.uuidString.lowercased()) == true)
     }
 
+    func testImmediateAlertsDeliverBankedResetsThenWindowResetsThenThresholds() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let account = account(named: "Personal")
+        let weeklyReset = now.addingTimeInterval(48 * 60 * 60)
+        let previous = CodexAccountUsage(
+            fiveHour: CodexUsageWindow(usedPercent: 80, resetsAt: now),
+            weekly: CodexUsageWindow(usedPercent: 10, resetsAt: weeklyReset),
+            bankedResets: CodexBankedResetSummary(availableCount: 0, nextExpiration: nil)
+        )
+        let current = snapshot(fiveHourReset: now.addingTimeInterval(5 * 60 * 60),
+                               weeklyReset: weeklyReset, bankedResetExpiration: weeklyReset, now: now)
+        let plan = UsageNotificationPlanner.plan(
+            for: [account], usageByAccountID: [account.id: current],
+            previousObservations: [account.id: previous],
+            previousDeadlines: [:], sentUpdates: [:], now: now
+        )
+        XCTAssertEqual(plan.immediate.map(\.title), [
+            "2 banked Codex resets added", "Codex 5-hour usage reset", "Codex Weekly: less than 80% remaining",
+        ])
+    }
+
     func testBankedResetAlertRequiresAKnownIncrease() {
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         let account = account(named: "Personal")
@@ -330,7 +351,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
             fiveHour: CodexUsageWindow(usedPercent: 20, resetsAt: fiveHourReset),
             weekly: current.usage.weekly
         )
-        let thresholds = UsageNotificationPlanner.usageThresholdNotifications(
+        let thresholds = UsageNotificationPlanner.windowNotifications(
             for: [account], usageByAccountID: [account.id: current],
             previousObservations: [account.id: previous], now: now
         )
@@ -510,15 +531,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
         let observations = [savedAccount.id: previous]
 
         XCTAssertTrue(
-            UsageNotificationPlanner.resetNotifications(
-                for: [savedAccount],
-                usageByAccountID: [savedAccount.id: current],
-                previousObservations: observations,
-                now: now
-            ).isEmpty
-        )
-        XCTAssertTrue(
-            UsageNotificationPlanner.usageThresholdNotifications(
+            UsageNotificationPlanner.windowNotifications(
                 for: [savedAccount],
                 usageByAccountID: [savedAccount.id: current],
                 previousObservations: observations,
@@ -549,7 +562,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
             fetchedAt: now
         )
 
-        let alerts = UsageNotificationPlanner.resetNotifications(
+        let alerts = UsageNotificationPlanner.windowNotifications(
             for: [savedAccount],
             usageByAccountID: [savedAccount.id: current],
             previousObservations: [savedAccount.id: previous.usage],
@@ -577,7 +590,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
             fetchedAt: now
         )
 
-        let alerts = UsageNotificationPlanner.resetNotifications(
+        let alerts = UsageNotificationPlanner.windowNotifications(
             for: [savedAccount],
             usageByAccountID: [savedAccount.id: current],
             previousObservations: [savedAccount.id: previous],
@@ -607,7 +620,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
             weekly: nil
         )
 
-        let alerts = UsageNotificationPlanner.resetNotifications(
+        let alerts = UsageNotificationPlanner.windowNotifications(
             for: [savedAccount],
             usageByAccountID: [savedAccount.id: current],
             previousObservations: [savedAccount.id: previous],
@@ -635,7 +648,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
             weekly: CodexUsageWindow(usedPercent: 20, resetsAt: now.addingTimeInterval(-30))
         )
 
-        let alerts = UsageNotificationPlanner.resetNotifications(
+        let alerts = UsageNotificationPlanner.windowNotifications(
             for: [savedAccount],
             usageByAccountID: [savedAccount.id: current],
             previousObservations: [savedAccount.id: previous],
@@ -662,7 +675,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
             fetchedAt: now
         )
 
-        XCTAssertTrue(UsageNotificationPlanner.resetNotifications(
+        XCTAssertTrue(UsageNotificationPlanner.windowNotifications(
             for: [savedAccount], usageByAccountID: [savedAccount.id: current],
             previousObservations: [savedAccount.id: previous], now: now
         ).isEmpty)
@@ -684,7 +697,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
             fetchedAt: now
         )
 
-        let alerts = UsageNotificationPlanner.usageThresholdNotifications(
+        let alerts = UsageNotificationPlanner.windowNotifications(
             for: [savedAccount],
             usageByAccountID: [savedAccount.id: current],
             previousObservations: [savedAccount.id: previous],
@@ -703,7 +716,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
         )
         XCTAssertTrue(alerts.allSatisfy { $0.body.contains(": 19% left") })
 
-        let repeatAlerts = UsageNotificationPlanner.usageThresholdNotifications(
+        let repeatAlerts = UsageNotificationPlanner.windowNotifications(
             for: [savedAccount],
             usageByAccountID: [savedAccount.id: current],
             previousObservations: [savedAccount.id: current.usage],
@@ -727,14 +740,11 @@ final class UsageNotificationPlannerTests: XCTestCase {
             weekly: nil
         )
 
-        XCTAssertTrue(
-            UsageNotificationPlanner.usageThresholdNotifications(
-                for: [savedAccount],
-                usageByAccountID: [savedAccount.id: current],
-                previousObservations: [savedAccount.id: previous],
-                now: now
-            ).isEmpty
+        let alerts = UsageNotificationPlanner.windowNotifications(
+            for: [savedAccount], usageByAccountID: [savedAccount.id: current],
+            previousObservations: [savedAccount.id: previous], now: now
         )
+        XCTAssertEqual(alerts.map(\.title), ["Codex 5-hour usage reset"])
     }
 
     func testSkipsTheFiveHourEightyPercentThresholdWhenTheResetTimeHasASmallCorrection() {
@@ -752,7 +762,7 @@ final class UsageNotificationPlannerTests: XCTestCase {
             fetchedAt: now
         )
 
-        let alerts = UsageNotificationPlanner.usageThresholdNotifications(
+        let alerts = UsageNotificationPlanner.windowNotifications(
             for: [savedAccount],
             usageByAccountID: [savedAccount.id: current],
             previousObservations: [savedAccount.id: previous],

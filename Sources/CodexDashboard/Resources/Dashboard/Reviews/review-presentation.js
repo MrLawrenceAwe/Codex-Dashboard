@@ -83,9 +83,10 @@ const reviewPresentation = (() => {
   }
 
   function settingsLabels(loop, models, reviewTypes) {
+    const supportsProjectContext = reviewTypes.find(type => type.id === loop.reviewType)?.supportsProjectContext;
     return [
       reviewTypeLabel(loop.reviewType, reviewTypes),
-      projectContextLabel(loop.projectContext),
+      ...(supportsProjectContext ? [projectContextLabel(loop.projectContext)] : []),
       ...(loop.priorityLimit ? [priorityLabel(loop.priorityLimit)] : []),
       ...(loop.preserveUICopy ? ['UI copy unchanged'] : []),
       ...(loop.liveTesting ? ['Live testing enabled', `Mute test playback: ${loop.muteTestPlayback ? 'On' : 'Off'}`] : []),

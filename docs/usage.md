@@ -261,10 +261,10 @@ Dashboard restarts; resume the preceding loop if the restart paused it. Select
 
 Expand **Configured prompt preview** or **Up next** to inspect instructions without
 leaving the loop. Previews show the task and required report format for the
-current settings. Setting changes apply to subsequent prompts. **Loop settings** shows the saved
-configuration, including project context and playback mute for live testing, for
-current and historical loops. Prompt sections keep their expanded state during
-refresh.
+current settings. Setting changes apply to subsequent prompts. **Loop settings** shows
+the saved configuration for current and historical loops. Bug and performance reviews
+include project context. Loops with live testing enabled also show the playback mute
+setting. Prompt sections keep their expanded state during refresh.
 
 Each round starts a read-only review in a new chat. Git projects use the current
 branch and checkout. Ordinary folders work without Git. Dashboard validates the

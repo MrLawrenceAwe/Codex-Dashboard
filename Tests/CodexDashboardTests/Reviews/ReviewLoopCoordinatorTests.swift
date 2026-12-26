@@ -647,21 +647,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
             let saved = try JSONDecoder().decode(ReviewLoop.self, from: JSONEncoder().encode(store.loops[0]))
             XCTAssertEqual(saved.liveTesting, reviewType.supportsLiveTesting)
             XCTAssertEqual(saved.reloadExtensionBeforeTesting, reviewType.supportsLiveTesting)
-            let driver = ReviewTestDriver()
-            await coordinator.advance(using: driver, threads: [])
-            let expectedReview = ReviewPrompts.reviewPrompt(for: saved)
-            XCTAssertEqual(driver.prompts, [expectedReview])
-            if reviewType.usesPriorities { driver.review(priorities: [.p1]) }
-            else { driver.reviewWithoutPriorities() }
-            await coordinator.advance(using: driver, threads: [])
-            await coordinator.advance(using: driver, threads: [])
-            let loop = try XCTUnwrap(store.loops.last)
-            let expectedFix = ReviewPrompts.fixPrompt(for: loop, round: try XCTUnwrap(loop.rounds.last))
-            XCTAssertEqual(driver.prompts, [expectedReview, expectedFix])
-            driver.finish(findings: 1, commit: "fixed")
-            await coordinator.advance(using: driver, threads: [])
-            await coordinator.advance(using: driver, threads: [])
-            XCTAssertEqual(driver.prompts, [expectedReview, expectedFix, expectedReview])
+            try await assertReviewFixAndNextRound(for: saved, coordinator: coordinator, store: store)
         }
     }
 
@@ -720,27 +706,34 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         for reviewType in ReviewType.allCases {
             let store = ReviewTestStore()
             let coordinator = ReviewLoopCoordinator(store: store)
-            var start = startAction(id: "reviewType", kind: .start, projectID: project.id,
-                                         projectContext: .general, maxRounds: 3, loopID: nil)
+            var start = startAction(id: reviewType.rawValue, kind: .start, projectID: project.id,
+                                    projectContext: .general, maxRounds: 3, loopID: nil)
             start.reviewType = reviewType
             try coordinator.apply(start, projects: [project])
             let saved = try JSONDecoder().decode(ReviewLoop.self, from: JSONEncoder().encode(store.loops[0]))
             XCTAssertEqual(saved.reviewType, reviewType)
             XCTAssertEqual(saved.priorityLimit, reviewType.usesPriorities ? .p2 : nil)
-            let expectedReview = ReviewPrompts.reviewPrompt(for: saved)
-            let driver = ReviewTestDriver()
-            await coordinator.advance(using: driver, threads: [])
-            if reviewType.usesPriorities { driver.review(priorities: [.p1]) }
-            else { driver.reviewWithoutPriorities() }
-            await coordinator.advance(using: driver, threads: [])
-            await coordinator.advance(using: driver, threads: [])
-            let loop = try XCTUnwrap(store.loops.last)
-            let expectedFix = ReviewPrompts.fixPrompt(for: loop, round: try XCTUnwrap(loop.rounds.last))
-            XCTAssertEqual(driver.prompts, [expectedReview, expectedFix])
-            driver.finish(findings: 1, commit: "fixed")
-            await coordinator.advance(using: driver, threads: [])
-            await coordinator.advance(using: driver, threads: [])
-            XCTAssertEqual(driver.prompts, [expectedReview, expectedFix, expectedReview])
+            try await assertReviewFixAndNextRound(for: saved, coordinator: coordinator, store: store)
         }
+    }
+
+    private func assertReviewFixAndNextRound(
+        for saved: ReviewLoop, coordinator: ReviewLoopCoordinator, store: ReviewTestStore
+    ) async throws {
+        let driver = ReviewTestDriver()
+        await coordinator.advance(using: driver, threads: [])
+        let expectedReview = ReviewPrompts.reviewPrompt(for: saved)
+        XCTAssertEqual(driver.prompts, [expectedReview])
+        if saved.reviewType.usesPriorities { driver.review(priorities: [.p1]) }
+        else { driver.reviewWithoutPriorities() }
+        await coordinator.advance(using: driver, threads: [])
+        await coordinator.advance(using: driver, threads: [])
+        let loop = try XCTUnwrap(store.loops.last)
+        let expectedFix = ReviewPrompts.fixPrompt(for: loop, round: try XCTUnwrap(loop.rounds.last))
+        XCTAssertEqual(driver.prompts, [expectedReview, expectedFix])
+        driver.finish(findings: 1, commit: "fixed")
+        await coordinator.advance(using: driver, threads: [])
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(driver.prompts, [expectedReview, expectedFix, expectedReview])
     }
 }

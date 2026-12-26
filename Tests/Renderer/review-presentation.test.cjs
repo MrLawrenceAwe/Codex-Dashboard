@@ -64,15 +64,27 @@ test('settings retain labels, ordering, saved model fallback, and folder publish
     speed: 'fast', workspaceKind: 'folder', pushToRemote: true,
     reviewSelection: { modelID: 'review', reasoningEffort: 'high' }, fixSelection: { modelID: 'saved' } };
   const labels = presentation.settingsLabels(loop, [{ modelID: 'review', displayName: 'Review model' }],
-    [{ id: 'organisation', label: 'Structure' }]);
-  assert.deepEqual(Array.from(labels), ['Structure', 'Personal project', 'P0', 'UI copy unchanged',
+    [{ id: 'organisation', label: 'Structure', supportsProjectContext: false }]);
+  assert.deepEqual(Array.from(labels), ['Structure', 'P0', 'UI copy unchanged',
     'Live testing enabled', 'Mute test playback: Off', 'Extension reload enabled', 'Fast',
     'Save and verify folder changes', 'Review: Review model · High', 'Fix: saved']);
   assert.equal(presentation.priorityLabel('P2'), 'P0–P2');
   assert.equal(presentation.phaseLabel({ phase: 'awaitingExtensionReload' }), 'Waiting for extension reload');
   assert.deepEqual(Array.from(presentation.settingsLabels({ reviewType: 'content' }, [], [])),
-    ['content', 'Project context not recorded', 'Standard', 'Keep commits local',
+    ['content', 'Standard', 'Keep commits local',
       'Review: Not recorded', 'Fix: Not recorded']);
+});
+
+test('settings show project context only when the prompt uses it', () => {
+  const types = [{ id: 'bugs', label: 'Bugs', supportsProjectContext: true },
+    { id: 'content', label: 'Content', supportsProjectContext: false }];
+  const context = { kind: 'personal' };
+  const labels = (reviewType, projectContext) =>
+    Array.from(presentation.settingsLabels({ reviewType, projectContext }, [], types));
+  assert.deepEqual(labels('bugs', context).slice(0, 2), ['Bugs', 'Personal project']);
+  assert.equal(labels('bugs').at(1), 'Project context not recorded');
+  assert.equal(labels('content', { kind: 'general' }).at(1), 'Standard');
+  assert.equal(labels('content', context).at(1), 'Standard');
 });
 
 test('controls distinguish queue, stopping, resume, pause, and explicit history', () => {

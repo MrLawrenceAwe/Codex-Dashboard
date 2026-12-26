@@ -53,10 +53,7 @@ enum UsageNotificationPlanner {
             immediate: bankedResetNotifications(
                 for: accounts, usageByAccountID: usageByAccountID,
                 previousObservations: previousObservations
-            ) + resetNotifications(
-                for: accounts, usageByAccountID: usageByAccountID,
-                previousObservations: previousObservations, now: now
-            ) + usageThresholdNotifications(
+            ) + windowNotifications(
                 for: accounts, usageByAccountID: usageByAccountID,
                 previousObservations: previousObservations, now: now
             ),
@@ -120,28 +117,36 @@ enum UsageNotificationPlanner {
         abs(lhs.timeIntervalSince(rhs)) > resetTimeCorrectionTolerance
     }
 
-    static func resetNotifications(
+    static func windowNotifications(
         for accounts: [SavedAccount],
         usageByAccountID: [UUID: CodexAccountUsageSnapshot],
         previousObservations: [UUID: CodexAccountUsage],
-        now: Date = .now
+        now: Date
     ) -> [ImmediateUsageNotification] {
-        accounts.flatMap { account -> [ImmediateUsageNotification] in
+        var resets: [ImmediateUsageNotification] = []
+        var thresholds: [ImmediateUsageNotification] = []
+        for account in accounts {
             guard let usage = usageByAccountID[account.id]?.usage,
                   hasWeeklyUsageRemaining(usage),
                   let previous = previousObservations[account.id]
-            else { return [] }
-            return windowKinds.compactMap { kind in
-                resetNotification(
-                    for: account,
-                    windowKind: kind,
-                    current: kind.window(in: usage),
-                    previous: kind.window(in: previous),
-                    usageSummary: usageSummary(for: usage, excluding: kind),
-                    now: now
+            else { continue }
+            for kind in windowKinds {
+                guard let currentWindow = kind.window(in: usage),
+                      let previousWindow = kind.window(in: previous) else { continue }
+                let summary = usageSummary(for: usage, excluding: kind)
+                if let reset = resetNotification(
+                    for: account, windowKind: kind, current: currentWindow, previous: previousWindow,
+                    usageSummary: summary, now: now
+                ) {
+                    resets.append(reset)
+                }
+                thresholds += thresholdNotifications(
+                    for: account, windowKind: kind, current: currentWindow, previous: previousWindow,
+                    usageSummary: summary, now: now
                 )
             }
-        }.sorted { $0.identifier < $1.identifier }
+        }
+        return resets.sorted { $0.identifier < $1.identifier } + thresholds.sorted { $0.identifier < $1.identifier }
     }
 
     static func bankedResetNotifications(
@@ -167,34 +172,6 @@ enum UsageNotificationPlanner {
                 title: added == 1 ? "Banked Codex reset added" : "\(added) banked Codex resets added",
                 body: "\(account.name): \(total) banked \(total == 1 ? "reset" : "resets") available\(expiration)."
             )
-        }.sorted { $0.identifier < $1.identifier }
-    }
-
-    /// Produces one immediate alert as each usage window passes a remaining-usage threshold.
-    /// Comparing observations from the same reset window makes the alert naturally fire only
-    /// once, including after the dashboard is relaunched.
-    static func usageThresholdNotifications(
-        for accounts: [SavedAccount],
-        usageByAccountID: [UUID: CodexAccountUsageSnapshot],
-        previousObservations: [UUID: CodexAccountUsage],
-        now: Date = .now
-    ) -> [ImmediateUsageNotification] {
-        accounts.flatMap { account -> [ImmediateUsageNotification] in
-            guard let usage = usageByAccountID[account.id]?.usage,
-                  hasWeeklyUsageRemaining(usage),
-                  let previous = previousObservations[account.id]
-            else { return [] }
-            return windowKinds.flatMap { kind in
-                thresholdNotifications(
-                    for: account,
-                    windowKind: kind,
-                    current: kind.window(in: usage),
-                    previous: kind.window(in: previous),
-                    thresholds: kind.thresholds,
-                    usageSummary: usageSummary(for: usage, excluding: kind),
-                    now: now
-                )
-            }
         }.sorted { $0.identifier < $1.identifier }
     }
 
@@ -238,13 +215,12 @@ enum UsageNotificationPlanner {
     private static func resetNotification(
         for account: SavedAccount,
         windowKind: UsageWindowKind,
-        current: CodexUsageWindow?,
-        previous: CodexUsageWindow?,
+        current: CodexUsageWindow,
+        previous: CodexUsageWindow,
         usageSummary: String,
         now: Date
     ) -> ImmediateUsageNotification? {
-        guard let current, let previous,
-              let previousReset = previous.resetsAt,
+        guard let previousReset = previous.resetsAt,
               let nextReset = current.resetsAt,
               nextReset > previousReset
         else { return nil }
@@ -275,24 +251,25 @@ enum UsageNotificationPlanner {
         )
     }
 
+    /// Produces one immediate alert as each usage window passes a remaining-usage threshold.
+    /// Comparing observations from the same reset window makes the alert naturally fire only
+    /// once, including after the dashboard is relaunched.
     private static func thresholdNotifications(
         for account: SavedAccount,
         windowKind: UsageWindowKind,
-        current: CodexUsageWindow?,
-        previous: CodexUsageWindow?,
-        thresholds: [Int],
+        current: CodexUsageWindow,
+        previous: CodexUsageWindow,
         usageSummary: String,
         now: Date
     ) -> [ImmediateUsageNotification] {
-        guard let current, let previous,
-              let reset = current.resetsAt,
+        guard let reset = current.resetsAt,
               let previousReset = previous.resetsAt,
               abs(previousReset.timeIntervalSince(reset)) <= resetTimeCorrectionTolerance
         else { return [] }
 
         let currentRemaining = max(0, min(100, 100 - current.usedPercent))
         let previousRemaining = max(0, min(100, 100 - previous.usedPercent))
-        return thresholds.compactMap { threshold in
+        return windowKind.thresholds.compactMap { threshold in
             guard previousRemaining >= threshold, currentRemaining < threshold else { return nil }
             return ImmediateUsageNotification(
                 identifier: ImmediateUsageNotificationID(accountID: account.id,

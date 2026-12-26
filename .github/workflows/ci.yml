@@ -19,7 +19,8 @@ jobs:
         run: |
           plutil -lint Packaging/Info.plist
           python3 -m json.tool Sources/CodexDashboard/Resources/Dashboard/injection-manifest.json >/dev/null
-          zsh -n install.sh uninstall.sh
+          zsh -n install.sh
+          zsh -n uninstall.sh
       - name: Test renderer without UI
         run: node --test Tests/Renderer/*.test.cjs
       - name: Test

@@ -1,3 +1,24 @@
+#codex-dashboard-running-chats,
+#codex-dashboard-chat-overview-navigation,
+#codex-dashboard-chat-overview-page,
+#codex-dashboard-prompt-library-dialog,
+#codex-dashboard-todo-navigation,
+#codex-dashboard-todo-page,
+#codex-dashboard-todo-dialogs {
+  --dashboard-bg: var(--app-color-background-surface, #212121);
+  --dashboard-surface: var(--app-color-background-elevated-secondary, color-mix(in srgb, var(--dashboard-text) 3%, transparent));
+  --dashboard-surface-hover: var(--app-color-background-button-secondary-hover, color-mix(in srgb, var(--dashboard-text) 5%, transparent));
+  --dashboard-control: var(--app-color-background-control, color-mix(in srgb, var(--dashboard-text) 3%, transparent));
+  --dashboard-active: var(--app-color-background-button-secondary-active, color-mix(in srgb, var(--dashboard-text) 8%, transparent));
+  --dashboard-line: var(--app-color-border, color-mix(in srgb, var(--dashboard-text) 10%, transparent));
+  --dashboard-line-strong: var(--app-color-border-heavy, color-mix(in srgb, var(--dashboard-text) 16%, transparent));
+  --dashboard-text: var(--app-color-text-foreground, #ececec);
+  --dashboard-muted: var(--app-color-text-foreground-secondary, color-mix(in srgb, var(--dashboard-text) 70%, var(--dashboard-bg)));
+  --dashboard-dim: var(--app-color-text-foreground-tertiary, color-mix(in srgb, var(--dashboard-text) 58%, var(--dashboard-bg)));
+  --dashboard-green: var(--app-color-decoration-added, #79c98c);
+  font-family: inherit;
+}
+
 /* Shared proportions for injected surfaces. Inherit the host's font family. */
 :is(#codex-dashboard-chat-overview-page, #codex-dashboard-todo-page,
     #codex-dashboard-review-page, #codex-dashboard-prompt-library-dialog,
