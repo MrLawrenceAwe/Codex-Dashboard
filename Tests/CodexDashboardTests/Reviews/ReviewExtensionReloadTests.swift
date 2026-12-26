@@ -7,7 +7,7 @@ final class ReviewExtensionReloadTests: ReviewLoopTestCase {
         for (type, live, reload) in [(ReviewType.bugs, false, true), (.bugs, true, false), (.organisation, true, true)] {
             let coordinator = ReviewLoopCoordinator(store: ReviewTestStore())
             var action = startAction(id: "start", kind: .start, projectID: project.id,
-                                     promptContext: .general, maxRounds: 2, loopID: nil)
+                                     projectContext: .general, maxRounds: 2, loopID: nil)
             action.reviewType = type
             action.liveTesting = live
             action.reloadExtensionBeforeTesting = reload

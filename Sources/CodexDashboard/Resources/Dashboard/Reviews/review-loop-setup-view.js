@@ -15,7 +15,7 @@ const reviewLoopSetupView = (() => {
         <div class="review-setup-heading"><h2 id="review-setup-title">New loop</h2></div>
         <fieldset class="review-scope"><legend>Project &amp; scope</legend>
         <label class="review-project">Project<select data-review-project required aria-label="Review project"></select></label>
-        <label class="review-project-context">Project context<select data-review-prompt-context aria-label="Project context">
+        <label class="review-project-context">Project context<select data-review-project-context aria-label="Project context">
           <option value="">General project</option><option value="personal">Personal project</option>
         </select></label>
         <p class="review-field-help" data-review-workspace-help></p>
@@ -84,7 +84,7 @@ const reviewLoopSetupView = (() => {
       muteTestPlayback: liveTesting && root.querySelector('[data-review-mute-test-playback]').checked,
       pushToRemote: project?.canPush === true && value('[data-review-push]') === 'true',
       speed: value('[data-review-speed]'),
-      promptContext: { kind: reviewType?.supportsProjectContext ? value('[data-review-prompt-context]') || 'general' : 'general' },
+      projectContext: { kind: reviewType?.supportsProjectContext ? value('[data-review-project-context]') || 'general' : 'general' },
       priorityLimit: reviewType?.usesPriorities ? value('[data-review-priority]') : null,
       maxRounds: Number(value('[data-review-limit]')),
     };

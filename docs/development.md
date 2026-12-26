@@ -322,10 +322,10 @@ stored document intact. Preference loading converts `collapsedProjects` to
 `hiddenChangeIndicatorPaths`. Chat filters are `overview` (the default),
 `unread`, and `changedProjects`; unrecognised saved filters use **Overview**.
 
-Review-loop version 19 is the current saved document format. Blocked loops keep
-an unfinished round and a loop-level message. Migration moves any older blocked
-round summary into that message. Queued loops survive restarts while running and
-waiting loops pause for reconciliation. See the [usage guide](usage.md#review-loops)
+Review-loop version 20 stores the project context in `projectContext`.
+Migration preserves general, personal, and custom contexts. Queued loops survive
+restarts while running and waiting loops pause for reconciliation.
+See the [usage guide](usage.md#review-loops)
 for queue controls and scheduling.
 
 See [review-loop migration history](review-loop-migrations.md) for earlier formats

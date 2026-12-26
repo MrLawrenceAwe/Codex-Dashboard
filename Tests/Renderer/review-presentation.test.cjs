@@ -9,6 +9,21 @@ const presentation = vm.runInNewContext(`${source}\nreviewPresentation`, {
   composerPresets: { reasoningLabel: value => ({ high: 'High' })[value] || value },
 });
 
+test('round status reflects finding counts and read-only fix steps', () => {
+  const round = { review: { findings: [{}] } };
+  assert.equal(presentation.roundStatus(round), '1 finding');
+  round.review.findings.push({});
+  assert.equal(presentation.roundStatus(round), '2 findings');
+  round.fixRequested = true;
+  round.fixReportCorrectionRevision = 'base';
+  const loop = { phase: 'running', rounds: [round] };
+  assert.equal(presentation.roundStatus(round), 'Checking fix report');
+  assert.equal(presentation.roundStages(loop)[1].description, 'Checking fix report');
+  round.fixVerification = { targetRevision: 'advanced' };
+  assert.equal(presentation.roundStatus(round), 'Reverifying fixes');
+  assert.equal(presentation.roundStages(loop)[1].description, 'Reverifying fixes');
+});
+
 test('withdrawn findings finish evaluation without claiming a commit', () => {
   const loop = { phase: 'completed', rounds: [{ fixRequested: true,
     result: { outcome: 'withdrawn', fixCommit: null } }] };
@@ -44,7 +59,7 @@ test('only fixed rounds display a fix commit; checked revisions are separate', (
 });
 
 test('settings retain labels, ordering, saved model fallback, and folder publishing wording', () => {
-  const loop = { reviewType: 'organisation', promptContext: { kind: 'personal' }, priorityLimit: 'P0',
+  const loop = { reviewType: 'organisation', projectContext: { kind: 'personal' }, priorityLimit: 'P0',
     preserveUICopy: true, liveTesting: true, muteTestPlayback: false, reloadExtensionBeforeTesting: true,
     speed: 'fast', workspaceKind: 'folder', pushToRemote: true,
     reviewSelection: { modelID: 'review', reasoningEffort: 'high' }, fixSelection: { modelID: 'saved' } };
@@ -91,15 +106,19 @@ test('metrics count addressed findings only in fixed rounds and deduplicate fix 
     { roundLabel: 'Round 4', roundFindingCount: 2, loopAddressedFindingCount: 3, loopFixCommitCount: 1 });
 });
 
-test('a clean final round labels cumulative findings and commits as loop totals', () => {
+function loadCardView() {
   const cardSource = fs.readFileSync(path.join(__dirname,
     '../../Sources/CodexDashboard/Resources/Dashboard/Reviews/review-loop-card-view.js'), 'utf8');
   const anchor = 'return { renderCards };';
   assert.equal(cardSource.split(anchor).length, 2);
-  const view = vm.runInNewContext(`${cardSource.replace(anchor, 'return { renderFeedback };')}\nreviewLoopCardView`, {
+  return vm.runInNewContext(`${cardSource.replace(anchor, 'return { renderFeedback, renderControls };')}\nreviewLoopCardView`, {
     reviewPresentation: presentation,
     domUtils: { escapeHTML: value => value },
   });
+}
+
+test('a clean final round labels cumulative findings and commits as loop totals', () => {
+  const view = loadCardView();
   const feedback = {};
   const loop = { phase: 'completed', workspaceKind: 'git', rounds: [
     { number: 1, result: { outcome: 'fixed', addressedFindingCount: 2, fixCommit: 'fixed' } },
@@ -119,14 +138,7 @@ test('a clean final round labels cumulative findings and commits as loop totals'
 });
 
 test('pending control requests update availability without replacing cached buttons', () => {
-  const cardSource = fs.readFileSync(path.join(__dirname,
-    '../../Sources/CodexDashboard/Resources/Dashboard/Reviews/review-loop-card-view.js'), 'utf8');
-  const anchor = 'return { renderCards };';
-  assert.equal(cardSource.split(anchor).length, 2);
-  const view = vm.runInNewContext(`${cardSource.replace(anchor, 'return { renderControls };')}\nreviewLoopCardView`, {
-    reviewPresentation: presentation,
-    domUtils: { escapeHTML: value => value },
-  });
+  const view = loadCardView();
   let writes = 0;
   let buttons;
   const controls = {
@@ -138,16 +150,16 @@ test('pending control requests update availability without replacing cached butt
   };
   const root = { querySelector: () => controls };
   const loop = { id: 'loop', phase: 'running' };
-  view.renderControls(root, loop, null, false);
+  view.renderControls(root, loop, null);
   const initialButtons = buttons;
-  view.renderControls(root, loop, { kind: 'pause' }, false);
+  view.renderControls(root, loop, { kind: 'pause' });
   assert.equal(buttons, initialButtons);
   assert.ok(buttons.every(button => button.disabled));
-  view.renderControls(root, loop, null, false);
+  view.renderControls(root, loop, null);
   assert.equal(writes, 1);
   assert.ok(buttons.every(button => !button.disabled));
   loop.pauseRequested = true;
-  view.renderControls(root, loop, null, false);
+  view.renderControls(root, loop, null);
   assert.equal(buttons[0].disabled, true);
   assert.equal(buttons[1].disabled, false);
 });

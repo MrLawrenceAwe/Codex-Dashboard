@@ -3,10 +3,25 @@ import XCTest
 
 @MainActor
 final class ReviewLoopPromptsTests: ReviewLoopTestCase {
+    func testSetupCapabilitiesForEveryReviewType() {
+        let cases: [(ReviewType, bugsOrPerformance: Bool, preserveUICopy: Bool)] = [
+            (.bugs, true, false), (.bugsAndPerformance, true, false), (.performance, true, false),
+            (.organisation, false, true), (.organisationAndNaming, false, true), (.content, false, false),
+        ]
+        XCTAssertEqual(Set(cases.map { $0.0 }), Set(ReviewType.allCases))
+        for (type, bugsOrPerformance, preserveUICopy) in cases {
+            let option = ReviewTypeOption(type)
+            XCTAssertEqual(option.usesPriorities, bugsOrPerformance, type.rawValue)
+            XCTAssertEqual(option.supportsLiveTesting, bugsOrPerformance, type.rawValue)
+            XCTAssertEqual(option.supportsProjectContext, bugsOrPerformance, type.rawValue)
+            XCTAssertEqual(option.supportsPreservingUICopy, preserveUICopy, type.rawValue)
+        }
+    }
+
     func testTaskWordingForEveryReviewType() {
         for reviewType in ReviewType.allCases {
             let loop = ReviewLoop(id: UUID(), startActionID: "wording", project: project,
-                                  promptContext: .general, maxRounds: 3, reviewType: reviewType)
+                                  projectContext: .general, maxRounds: 3, reviewType: reviewType)
             let expectedReview: String
             let expectedFix: String
             switch reviewType {
@@ -41,7 +56,7 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
 
     func testBugFixTaskWordingForEachFindingCount() {
         let loop = ReviewLoop(id: UUID(), startActionID: "wording", project: project,
-                              promptContext: .general, maxRounds: 3)
+                              projectContext: .general, maxRounds: 3)
         for (count, expected) in [(1, "Fix the finding and commit"), (2, "Fix both findings and commit"), (3, "Fix all findings and commit")] {
             var round = ReviewRound(number: 1, baseRevision: "base")
             round.review = ReviewReport(outcome: .reviewed, findings: (0..<count).map { index in
@@ -50,7 +65,20 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
             let prompt = ReviewPrompts.fixPrompt(for: loop, round: round)
             XCTAssertEqual(prompt.components(separatedBy: "\n\n").first,
                            expected + ". Verify each finding first. Mark invalid findings as withdrawn; if all are invalid, make no commit.")
-            XCTAssertTrue(prompt.contains("Dashboard expects \(count) findings to be accounted for."))
+            let expectedTotal = count == 1 ? "1 finding" : "\(count) findings"
+            XCTAssertTrue(prompt.contains("add up to \(expectedTotal)."))
+        }
+    }
+
+    func testVerificationMatchesTheEvidenceForEachFinding() {
+        for type in ReviewType.allCases {
+            let loop = ReviewLoop(id: UUID(), startActionID: "verify", project: project,
+                                  projectContext: .general, maxRounds: 2, reviewType: type)
+            let prompt = ReviewPrompts.verifyFix(for: loop, round: ReviewRound(number: 1, baseRevision: "base"),
+                                                 targetRevision: "head")
+            XCTAssertTrue(prompt.contains("For observable failures, run focused checks"))
+            XCTAssertTrue(prompt.contains("For wording, naming, or organisation changes, inspect"))
+            XCTAssertTrue(prompt.contains("evidence for each fix or withdrawal"))
         }
     }
 
@@ -59,7 +87,7 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
             for enabled in [false, true] {
                 for workspaceKind in [ReviewWorkspaceKind.git, .folder] {
                     let loop = ReviewLoop(id: UUID(), startActionID: "copy", project: project,
-                                          promptContext: .general, maxRounds: 3, reviewType: reviewType,
+                                          projectContext: .general, maxRounds: 3, reviewType: reviewType,
                                           preserveUICopy: enabled, workspaceKind: workspaceKind)
                     var round = ReviewRound(number: 1, baseRevision: "base")
                     var prompts = [ReviewPrompts.reviewPrompt(for: loop),
@@ -80,7 +108,7 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
     }
 
     func testFixPromptDoesNotAskForTesting() throws {
-        let loop = ReviewLoop(id: UUID(), startActionID: "test", project: ReviewProject(id: "p", name: "Project", path: "/tmp/project"), promptContext: .general, maxRounds: 5)
+        let loop = ReviewLoop(id: UUID(), startActionID: "test", project: ReviewProject(id: "p", name: "Project", path: "/tmp/project"), projectContext: .general, maxRounds: 5)
         let prompt = ReviewPrompts.fixPrompt(for: loop, round: ReviewRound(number: 1, baseRevision: "abc"))
         XCTAssertFalse(prompt.lowercased().contains("test"))
         XCTAssertFalse(prompt.lowercased().contains("checks"))
@@ -90,7 +118,7 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
 
     func testOrganisationFixPromptNamesFindingsAndCommitForEachCount() {
         for reviewType in [ReviewType.organisation, .organisationAndNaming] {
-            var loop = ReviewLoop(id: UUID(), startActionID: "test", project: ReviewProject(id: "p", name: "Project", path: "/tmp/project"), promptContext: .general, maxRounds: 5)
+            var loop = ReviewLoop(id: UUID(), startActionID: "test", project: ReviewProject(id: "p", name: "Project", path: "/tmp/project"), projectContext: .general, maxRounds: 5)
             loop.reviewType = reviewType
             for (count, expected) in [(1, "Address the finding and commit"), (2, "Address both findings and commit"), (3, "Address all findings and commit")] {
                 var round = ReviewRound(number: 1, baseRevision: "abc")
@@ -107,7 +135,7 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
         for reviewType in ReviewType.allCases {
             for liveTesting in [false, true] {
                 let loop = ReviewLoop(id: UUID(), startActionID: "verification", project: project,
-                                      promptContext: .general, maxRounds: 3, reviewType: reviewType,
+                                      projectContext: .general, maxRounds: 3, reviewType: reviewType,
                                       liveTesting: liveTesting, reloadExtensionBeforeTesting: true)
                 var round = ReviewRound(number: 1, baseRevision: "base")
                 let review = ReviewPrompts.reviewPrompt(for: loop)
@@ -145,7 +173,7 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
         for reviewType in [ReviewType.organisation, .organisationAndNaming] {
             for liveTesting in [false, true] {
                 let loop = ReviewLoop(id: UUID(), startActionID: "structure", project: project,
-                                      promptContext: .general, maxRounds: 3, reviewType: reviewType,
+                                      projectContext: .general, maxRounds: 3, reviewType: reviewType,
                                       liveTesting: liveTesting, reloadExtensionBeforeTesting: true)
                 var round = ReviewRound(number: 1, baseRevision: "base")
                 let review = ReviewPrompts.reviewPrompt(for: loop)
@@ -173,7 +201,7 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
 
     func testExtensionReloadRequiresEnabledPreferenceAndLiveTesting() {
         var loop = ReviewLoop(id: UUID(), startActionID: "extension", project: project,
-                              promptContext: .general, maxRounds: 3, liveTesting: true)
+                              projectContext: .general, maxRounds: 3, liveTesting: true)
         let round = ReviewRound(number: 1, baseRevision: "base")
         for reviewType in ReviewType.allCases {
             loop.reviewType = reviewType
@@ -204,7 +232,7 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
 
     func testMuteTestPlaybackAppliesToReviewAndFixOnlyWithLiveTesting() {
         var loop = ReviewLoop(id: UUID(), startActionID: "muted", project: project,
-                              promptContext: .general, maxRounds: 3, liveTesting: true, muteTestPlayback: true)
+                              projectContext: .general, maxRounds: 3, liveTesting: true, muteTestPlayback: true)
         let round = ReviewRound(number: 1, baseRevision: "base")
         for reviewType in ReviewType.allCases {
             loop.reviewType = reviewType
@@ -225,22 +253,22 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
         XCTAssertFalse(ReviewPrompts.reviewPrompt(for: loop).contains("Mute only media playback"))
     }
 
-    func testRendererPromptContextDecodesAndBuildsPersonalPrompt() throws {
+    func testRendererProjectContextDecodesAndBuildsPersonalPrompt() throws {
         let payload = Data("""
-        {"id":"start","kind":"start","projectID":"project","promptContext":{"kind":"personal"},"maxRounds":3,"reviewSelection":{"modelID":"review-model"},"fixSelection":{"modelID":"fix-model"}}
+        {"id":"start","kind":"start","projectID":"project","projectContext":{"kind":"personal"},"maxRounds":3,"reviewSelection":{"modelID":"review-model"},"fixSelection":{"modelID":"fix-model"}}
         """.utf8)
         let action = try JSONDecoder().decode(ReviewLoopAction.self, from: payload)
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
         try coordinator.apply(action, projects: [project])
-        XCTAssertEqual(coordinator.loops.first?.promptContext, .personal)
+        XCTAssertEqual(coordinator.loops.first?.projectContext, .personal)
         XCTAssertEqual(ReviewPrompts.reviewPrompt(for: try XCTUnwrap(coordinator.loops.first)),
                        "Review project for bugs and issues (this is a project for personal use)." + reviewBoundary)
     }
 
     func testPerformanceReviewIncludesOptionalProjectContext() {
         var loop = ReviewLoop(id: UUID(), startActionID: "performance", project: project,
-                              promptContext: .personal, maxRounds: 3)
+                              projectContext: .personal, maxRounds: 3)
         loop.reviewType = .performance
         XCTAssertEqual(ReviewPrompts.reviewPrompt(for: loop),
                        "Review project for performance and responsiveness (this is a project for personal use)." + reviewBoundary)
@@ -248,7 +276,7 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
 
     func testCombinedReviewIncludesOptionalProjectContext() {
         let loop = ReviewLoop(id: UUID(), startActionID: "combined", project: project,
-                              promptContext: .personal, maxRounds: 3, reviewType: .bugsAndPerformance)
+                              projectContext: .personal, maxRounds: 3, reviewType: .bugsAndPerformance)
         XCTAssertEqual(ReviewPrompts.reviewPrompt(for: loop),
                        "Review project for bugs, issues, performance and responsiveness (this is a project for personal use)." + reviewBoundary)
     }
@@ -258,14 +286,14 @@ final class ReviewLoopPromptsTests: ReviewLoopTestCase {
             let store = ReviewTestStore()
             let coordinator = ReviewLoopCoordinator(store: store)
             var action = startAction(id: reviewType.rawValue, kind: .start, projectID: project.id,
-                                     promptContext: .personal, maxRounds: 3, loopID: nil)
+                                     projectContext: .personal, maxRounds: 3, loopID: nil)
             action.reviewType = reviewType
             try coordinator.apply(action, projects: [project])
-            XCTAssertEqual(store.loops.first?.promptContext, .general)
+            XCTAssertEqual(store.loops.first?.projectContext, .general)
             XCTAssertFalse(ReviewPrompts.reviewPrompt(for: store.loops[0]).contains("personal use"))
 
             let savedLoop = ReviewLoop(id: store.loops[0].id, startActionID: action.id,
-                                       project: project, promptContext: .personal,
+                                       project: project, projectContext: .personal,
                                        maxRounds: 3, reviewType: reviewType)
             XCTAssertFalse(ReviewPrompts.reviewPrompt(for: savedLoop).contains("personal use"))
         }

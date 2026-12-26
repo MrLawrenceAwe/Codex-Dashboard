@@ -14,11 +14,18 @@ struct ReviewModelSelection: Codable, Equatable, Sendable {
 enum ReviewType: String, Codable, CaseIterable, Sendable {
     case bugs, bugsAndPerformance, organisation, organisationAndNaming, performance, content
 
-    var usesPriorities: Bool { self == .bugs || self == .bugsAndPerformance || self == .performance }
+    private var reviewsBugsOrPerformance: Bool {
+        switch self {
+        case .bugs, .bugsAndPerformance, .performance: true
+        case .organisation, .organisationAndNaming, .content: false
+        }
+    }
+
+    var usesPriorities: Bool { reviewsBugsOrPerformance }
     var isStructureReview: Bool { self == .organisation || self == .organisationAndNaming }
     var supportsPreservingUICopy: Bool { isStructureReview }
-    var supportsLiveTesting: Bool { self == .bugs || self == .bugsAndPerformance || self == .performance }
-    var supportsProjectContext: Bool { self == .bugs || self == .bugsAndPerformance || self == .performance }
+    var supportsLiveTesting: Bool { reviewsBugsOrPerformance }
+    var supportsProjectContext: Bool { reviewsBugsOrPerformance }
 
     var scopeDescription: String {
         switch self {
@@ -48,7 +55,7 @@ enum ReviewSpeed: String, Codable, Sendable {
     var serviceTier: String { self == .fast ? "priority" : "default" }
 }
 
-enum ReviewPromptContext: Equatable, Sendable {
+enum ReviewProjectContext: Equatable, Sendable {
     case general
     case personal
     case savedContext(String)
@@ -62,7 +69,7 @@ enum ReviewPromptContext: Equatable, Sendable {
     }
 }
 
-extension ReviewPromptContext: Codable {
+extension ReviewProjectContext: Codable {
     private enum CodingKeys: String, CodingKey { case kind, context }
 
     init(from decoder: Decoder) throws {
@@ -71,7 +78,7 @@ extension ReviewPromptContext: Codable {
         case "general": self = .general
         case "personal": self = .personal
         case "savedContext": self = .savedContext(try values.decode(String.self, forKey: .context))
-        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: values, debugDescription: "Unknown review prompt context")
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: values, debugDescription: "Unknown review project context")
         }
     }
 
@@ -182,7 +189,7 @@ struct ReviewLoop: Codable, Equatable, Sendable {
     let id: UUID
     let startActionID: String
     let project: ReviewProject
-    let promptContext: ReviewPromptContext
+    let projectContext: ReviewProjectContext
     let maxRounds: Int
     var reviewSelection: ReviewModelSelection? = nil
     var fixSelection: ReviewModelSelection? = nil
@@ -217,7 +224,7 @@ struct ReviewLoop: Codable, Equatable, Sendable {
 }
 
 struct ReviewLoopsDocument: Codable {
-    static let currentVersion = 19
+    static let currentVersion = 20
     let version: Int
     let loops: [ReviewLoop]
 }

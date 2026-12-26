@@ -12,9 +12,9 @@ enum ReviewPrompts {
         return """
         Reverify the original findings at current HEAD `\(targetRevision)`. The branch advanced after the fix report; Git ancestry alone does not establish that the fixes still work.
 
-        This is a read-only verification. Inspect the actual current code and changes since the reported fix, and run focused checks that exercise each original failure. Check that later commits have not reverted or broken the fixes. Recheck the reasoning for withdrawn findings. Do not edit files, create commits, or push. If HEAD changes during verification, report the verification as blocked.
+        This is a read-only verification. Inspect the current files and changes since the reported fix. Check each finding against its original evidence and scope. For observable failures, run focused checks that exercise the affected behaviour within the permitted testing scope. For wording, naming, or organisation changes, inspect the revised material and its references. Check for regressions in later commits and recheck the reasoning for withdrawn findings. Do not edit files, create commits, or push. If HEAD changes during verification, report the verification as blocked.
 
-        Return a review report. Report any original finding still present or any fix regression as a finding. A report with no findings must explain the evidence and checks confirming the fixes at this HEAD. If verification cannot be completed, return a blocked review report.
+        Return a review report. Report any original finding still present or any fix regression as a finding. A clean report must explain the evidence for each fix or withdrawal at this HEAD. If verification cannot be completed, return a blocked review report.
 
         Original findings:
         \(findings)
@@ -94,7 +94,7 @@ enum ReviewPrompts {
     }
 
     static func reviewPrompt(for loop: ReviewLoop) -> String {
-        let context = loop.reviewType.supportsProjectContext ? loop.promptContext.promptSuffix : ""
+        let context = loop.reviewType.supportsProjectContext ? loop.projectContext.promptSuffix : ""
         let task: String
         switch loop.reviewType {
         case .bugs:
@@ -150,17 +150,17 @@ enum ReviewPrompts {
         prompt += fixVerificationInstruction(for: loop)
         prompt += extensionReloadInstruction(for: loop, verifyingFixes: true) + testPlaybackInstruction(for: loop)
         guard let review = round.review else { return prompt }
-        prompt += "\n\nDashboard expects \(accepted.count) findings to be accounted for. Before submitting, check that the number addressed plus the number of withdrawn findings equals this total."
+        prompt += "\n\nBefore submitting, check that the addressed and withdrawn counts add up to \(accepted.count) \(accepted.count == 1 ? "finding" : "findings")."
         guard accepted.count != review.findings.count else { return prompt }
         return prompt
             + "\n\nAddress only these findings from the review. Use their original numbers for withdrawn findings:\n\n"
             + numberedTitles(accepted)
     }
 
-    static func correctFixReport(for loop: ReviewLoop, review: ReviewReport, mismatch: ReviewFixCheckpoint.CountMismatch) -> String {
+    static func correctFixReport(for loop: ReviewLoop, review: ReviewReport) -> String {
         let accepted = review.numberedFindings(upTo: loop.priorityLimit)
         return """
-        The completed fix report accounted for \(mismatch.accounted) of \(mismatch.expected) findings. Reconcile the report against every finding below and the work already completed. Count only verified fixes as addressed and use original numbers for invalid findings that were withdrawn. The addressed count plus the number withdrawn must equal \(mismatch.expected). If any finding still needs work or you cannot verify the result from the existing files and checks, return a blocked fix report and name the unresolved findings.
+        Reconcile the report against every finding below and the work already completed. Count only verified fixes as addressed and use original numbers for invalid findings that were withdrawn. The addressed count plus the number withdrawn must equal \(accepted.count). If any finding still needs work or you cannot verify the result from the existing files and checks, return a blocked fix report and name the unresolved findings.
 
         This is a read-only report correction. Preserve the current workspace and any fix commit already made. Do not edit files, create commits, push, run live tests, or reload extensions. Return the full corrected fix report in the required format.
 

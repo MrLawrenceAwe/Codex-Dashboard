@@ -32,14 +32,16 @@ The model was selected from the live catalog (`gpt-6-luna`).
   server's write log contains only the admitted A → B → A turns.
 
 An early desktop test caught a private writer restart emitting `account/updated`:
-Codex retired an accepted request while its turn still completed. The broker now
-keeps client identity stable, reads account information with each client's own
-credentials, and consumes the writer's internal account-change notifications.
+Codex retired an accepted request while its turn still completed. The updated broker
+kept client identity stable, read account information with each client's own
+credentials, and consumed the writer's internal account-change notifications.
 The successful desktop test was run after that fix.
 
-The production enable/disable controls check idle windows before restarting
-native instances. Activation is a separate menu action because the current chat
-cannot be restarted while its implementation turn is running. No production
-history was moved, copied, or merged by these tests. Usage percentages are rounded;
-account selection was verified through distinct credentials and authenticated
-successful requests, rather than inferring exact billing from a percentage change.
+The retired controls checked that windows were idle before restarting native
+instances. A separate menu action let the user activate the feature after the
+implementation turn finished. See [Shared chat windows](usage.md#shared-chat-windows)
+for the current controls.
+
+The tests left production history untouched. Distinct credentials and successful
+authenticated requests confirmed which accounts handled the turns. Rounded usage
+percentages could not establish exact billing.

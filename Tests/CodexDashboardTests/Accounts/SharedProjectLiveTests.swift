@@ -9,7 +9,7 @@ final class SharedProjectLiveTests: XCTestCase {
               let port = Int(rawPort),
               let rawID = ProcessInfo.processInfo.environment["CODEX_DASHBOARD_PROJECT_PROFILE"],
               let profileID = UUID(uuidString: rawID) else {
-            throw XCTSkip("Opt in with CODEX_DASHBOARD_LIVE_PROJECT_SYNC=1 and CODEX_DASHBOARD_ACCOUNT_PORT.")
+            throw XCTSkip("Set CODEX_DASHBOARD_LIVE_PROJECT_SYNC=1, CODEX_DASHBOARD_ACCOUNT_PORT to the account window’s port, and CODEX_DASHBOARD_PROJECT_PROFILE to its profile UUID.")
         }
         let main = ProjectSyncConnection(endpoint: .init(id: "main-test", home: CodexConfiguration.codexDirectory,
                                                          port: CodexConfiguration.devToolsPort))

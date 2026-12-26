@@ -26,6 +26,7 @@ enum ReviewLoopPresentation {
         case .waiting: "Waiting to review"
         case .running:
             if round?.fixVerification != nil { "Reverifying fixes at current HEAD" }
+            else if round?.fixReportCorrectionRevision != nil { "Checking fix report" }
             else if round?.fixRequested == true { loop.workspaceKind == .folder ? "Fixing & verifying" : "Fixing & committing" }
             else if round?.review != nil { "Preparing fixes" }
             else { "Reviewing" }
@@ -40,6 +41,13 @@ enum ReviewLoopPresentation {
                 text: promptText(ReviewPrompts.verifyFix(for: loop, round: round, targetRevision: verification.targetRevision),
                                  kind: .review(loop.priorityLimit), loop: loop),
                 note: verification.turnID == nil ? "Submission not yet confirmed." : ""
+            )
+        }
+        if round.fixReportCorrectionRevision != nil, round.result == nil, let review = round.review {
+            return ReviewPromptPreview(
+                title: "Check fix report · round \(round.number)",
+                text: promptText(ReviewPrompts.correctFixReport(for: loop, review: review), kind: .fix, loop: loop),
+                note: "Read-only check of the report against the existing changes and verification."
             )
         }
         return ReviewPromptPreview(

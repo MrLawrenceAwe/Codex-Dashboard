@@ -38,7 +38,7 @@ function setup() {
     ['.review-extension', '[data-review-extension]'],
     ['.review-preserve-ui-copy', '[data-review-preserve-ui-copy]'],
     ['.review-mute-test-playback', '[data-review-mute-test-playback]'],
-    ['.review-project-context', '[data-review-prompt-context]'],
+    ['.review-project-context', '[data-review-project-context]'],
   ]) get(label).input = get(field);
   get('[data-review-limit]').value = '5';
   const root = {
@@ -58,6 +58,16 @@ function setup() {
   };
   return { view, get, snapshot };
 }
+
+test('setup submits the selected project context only for supported review types', () => {
+  const { view, get, snapshot } = setup();
+  view.render(snapshot, null);
+  get('[data-review-type]').value = 'bugs';
+  get('[data-review-project-context]').value = 'personal';
+  assert.equal(view.readSettings().projectContext.kind, 'personal');
+  get('[data-review-type]').value = 'content';
+  assert.equal(view.readSettings().projectContext.kind, 'general');
+});
 
 test('native queue eligibility drives annotations, button labels, and submissions together', () => {
   const { view, get, snapshot } = setup();

@@ -3,9 +3,24 @@ import XCTest
 
 @MainActor
 final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
+    func testVersion19PreservesProjectContextsAndWritesOnlyTheCurrentKey() throws {
+        for context in [ReviewProjectContext.general, .personal, .savedContext("Custom instructions")] {
+            let loop = ReviewLoop(id: UUID(), startActionID: "context", project: project,
+                                  projectContext: context, maxRounds: 3)
+            var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
+            saved["promptContext"] = saved.removeValue(forKey: "projectContext")
+            let data = try JSONSerialization.data(withJSONObject: ["version": 19, "loops": [saved]])
+            let migrated = try XCTUnwrap(ReviewLoopDocumentMigration.decode(data).first)
+            XCTAssertEqual(migrated, loop)
+            let rewritten = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(migrated)) as? [String: Any])
+            XCTAssertNotNil(rewritten["projectContext"])
+            XCTAssertNil(rewritten["promptContext"])
+        }
+    }
+
     func testLegacyBlockedRoundBecomesUnfinishedAndPreservesItsSummary() throws {
         let loop = ReviewLoop(id: UUID(), startActionID: "blocked", project: project,
-                              promptContext: .general, maxRounds: 2, phase: .blocked, message: "Fix needs attention.")
+                              projectContext: .general, maxRounds: 2, phase: .blocked, message: "Fix needs attention.")
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
         saved["rounds"] = [
             ["number": 1, "baseRevision": "base", "fixRequested": true, "result": [
@@ -31,35 +46,35 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
         let loop = try XCTUnwrap(ReviewLoopDocumentMigration.decode(JSONSerialization.data(withJSONObject: saved)).first)
         XCTAssertEqual(loop.speed, .standard)
         XCTAssertEqual(loop.reviewType, .bugs)
-        XCTAssertEqual(loop.promptContext, .personal)
+        XCTAssertEqual(loop.projectContext, .personal)
     }
 
     func testUnversionedSingleLoopPreservesCustomContext() throws {
         let saved = try legacyLoop(instructions: "(saved custom context)")
         let loop = try XCTUnwrap(ReviewLoopDocumentMigration.decode(JSONSerialization.data(withJSONObject: saved)).first)
-        XCTAssertEqual(loop.promptContext, .savedContext("(saved custom context)"))
+        XCTAssertEqual(loop.projectContext, .savedContext("(saved custom context)"))
     }
 
     func testUnversionedArrayPreservesCustomContext() throws {
         let saved = try legacyLoop(instructions: "(saved custom context)")
         let loop = try XCTUnwrap(ReviewLoopDocumentMigration.decode(JSONSerialization.data(withJSONObject: [saved])).first)
-        XCTAssertEqual(loop.promptContext, .savedContext("(saved custom context)"))
+        XCTAssertEqual(loop.projectContext, .savedContext("(saved custom context)"))
     }
 
     private func legacyLoop(instructions: String) throws -> [String: Any] {
         let loop = ReviewLoop(id: UUID(), startActionID: "legacy", project: project,
-                              promptContext: .general, maxRounds: 5)
+                              projectContext: .general, maxRounds: 5)
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
         saved.removeValue(forKey: "speed")
         saved.removeValue(forKey: "reviewType")
-        saved.removeValue(forKey: "promptContext")
+        saved.removeValue(forKey: "projectContext")
         saved["instructions"] = instructions
         return saved
     }
 
     func testVersion16LoopsDefaultToAllowingUICopyChanges() throws {
         let loop = ReviewLoop(id: UUID(), startActionID: "copy", project: project,
-                              promptContext: .general, maxRounds: 3, reviewType: .organisation)
+                              projectContext: .general, maxRounds: 3, reviewType: .organisation)
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
         saved.removeValue(forKey: "preserveUICopy")
         let data = try JSONSerialization.data(withJSONObject: ["version": 16, "loops": [saved]])
@@ -70,7 +85,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
     func testWorkspaceRootMigrationPreservesGitAndFolderReservationsAndHistory() throws {
         for kind in [ReviewWorkspaceKind.git, .folder] {
             var loop = ReviewLoop(id: UUID(), startActionID: "root-migration", project: project,
-                                  promptContext: .personal, maxRounds: 3, priorityLimit: .p2)
+                                  projectContext: .personal, maxRounds: 3, priorityLimit: .p2)
             loop.workspaceKind = kind
             loop.workspaceRoot = project.path
             loop.phase = .paused
@@ -95,7 +110,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
     }
 
     func testSavedModelSelectionMigratesToCurrentNames() throws {
-        let loop = ReviewLoop(id: UUID(), startActionID: "saved", project: ReviewProject(id: "p", name: "Project", path: "/tmp/project"), promptContext: .general, maxRounds: 2)
+        let loop = ReviewLoop(id: UUID(), startActionID: "saved", project: ReviewProject(id: "p", name: "Project", path: "/tmp/project"), projectContext: .general, maxRounds: 2)
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
         saved["reviewSelection"] = ["model": "chosen", "effort": "high"]
         let selection = try XCTUnwrap(ReviewLoopDocumentMigration.decode(JSONSerialization.data(withJSONObject: saved)).first?.reviewSelection)
@@ -106,7 +121,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
     }
 
     func testSavedLoopCarriesPreviousSelectionIntoBothTurns() throws {
-        let loop = ReviewLoop(id: UUID(), startActionID: "saved", project: ReviewProject(id: "p", name: "Project", path: "/tmp/project"), promptContext: .general, maxRounds: 2)
+        let loop = ReviewLoop(id: UUID(), startActionID: "saved", project: ReviewProject(id: "p", name: "Project", path: "/tmp/project"), projectContext: .general, maxRounds: 2)
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
         saved["selection"] = ["modelID": "previous-model", "reasoningEffort": "high"]
         let restored = try XCTUnwrap(ReviewLoopDocumentMigration.decode(JSONSerialization.data(withJSONObject: saved)).first)
@@ -128,7 +143,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
         ]
         for (outcome, commit, verified, expectedFix, expectedRevision) in cases {
             let loop = ReviewLoop(id: UUID(), startActionID: "result-migration", project: project,
-                                  promptContext: .general, maxRounds: 2)
+                                  projectContext: .general, maxRounds: 2)
             var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
             var result: [String: Any] = ["outcome": outcome, "commit": commit,
                                        "addressedFindingCount": outcome == "fixed" ? 1 : 0, "summary": "Saved"]
@@ -149,7 +164,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
     }
 
     func testVersionThirteenPreservesGitHistoryAndLeavesUnstartedFolderModeUndecided() throws {
-        var loop = ReviewLoop(id: UUID(), startActionID: "old", project: project, promptContext: .general, maxRounds: 2)
+        var loop = ReviewLoop(id: UUID(), startActionID: "old", project: project, projectContext: .general, maxRounds: 2)
         loop.workspaceKind = .git
         loop.workspaceRoot = project.path
         loop.branch = "main"
@@ -184,7 +199,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
         for permission in [nil, false, true] as [Bool?] {
             for pendingReload in [nil, false, true] as [Bool?] {
                 var loop = ReviewLoop(id: UUID(), startActionID: "continuation", project: project,
-                                      promptContext: .general, maxRounds: 3, priorityLimit: .p2)
+                                      projectContext: .general, maxRounds: 3, priorityLimit: .p2)
                 loop.phase = .awaitingExtensionReload
                 loop.rounds = [ReviewRound(number: 1, baseRevision: "base", threadID: "thread",
                                           allowsFollowUpTurns: permission ?? false,
@@ -216,7 +231,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
 
     func testEarlierVerificationTargetsMigrateWithoutLosingRoundHistory() throws {
         var loop = ReviewLoop(id: UUID(), startActionID: "verification", project: project,
-                              promptContext: .general, maxRounds: 3, priorityLimit: .p2)
+                              projectContext: .general, maxRounds: 3, priorityLimit: .p2)
         loop.phase = .paused
         loop.rounds = [ReviewRound(number: 1, baseRevision: "base", threadID: "thread",
                                   fixVerification: ReviewFixVerification(sourceFixTurnID: "fix-turn",
@@ -242,7 +257,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
 
     func testVersionNineRenamesFocusWithoutLosingSettingsOrHistory() throws {
         var loop = ReviewLoop(id: UUID(), startActionID: "rename", project: project,
-                              promptContext: .personal, maxRounds: 3,
+                              projectContext: .personal, maxRounds: 3,
                               reviewType: .organisationAndNaming, muteTestPlayback: true)
         loop.phase = .paused
         loop.workspaceRoot = project.path
@@ -264,7 +279,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
     func testVersionTenRenamesPlaybackPreferenceWithoutLosingSettingsOrHistory() throws {
         for enabled in [false, true] {
             var loop = ReviewLoop(id: UUID(), startActionID: "playback", project: project,
-                                  promptContext: .personal, maxRounds: 3,
+                                  projectContext: .personal, maxRounds: 3,
                                   liveTesting: true, muteTestPlayback: enabled)
             loop.phase = .paused
             loop.workspaceRoot = project.path
@@ -283,7 +298,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
 
     func testVersionEightAddsMuteTestPlaybackWithoutLosingSavedRound() throws {
         var loop = ReviewLoop(id: UUID(), startActionID: "mute", project: project,
-                              promptContext: .personal, maxRounds: 3, liveTesting: true)
+                              projectContext: .personal, maxRounds: 3, liveTesting: true)
         loop.phase = .blocked
         loop.rounds = [ReviewRound(number: 1, baseRevision: "base", threadID: "thread")]
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
@@ -303,7 +318,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
             ("Stopped loop and its running chat.", .stopped),
         ] {
             var loop = ReviewLoop(id: UUID(), startActionID: "stop", project: project,
-                                  promptContext: .general, maxRounds: 2)
+                                  projectContext: .general, maxRounds: 2)
             loop.phase = .stopped
             loop.workspaceRoot = project.path
             loop.workspaceKind = .git
@@ -320,7 +335,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
 
     func testVersionSixPreservesExtensionReloadPreference() throws {
         let loop = ReviewLoop(id: UUID(), startActionID: "migration", project: project,
-                              promptContext: .general, maxRounds: 5,
+                              projectContext: .general, maxRounds: 5,
                               liveTesting: true, reloadExtensionBeforeTesting: true)
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
         saved["isExtension"] = saved.removeValue(forKey: "reloadExtensionBeforeTesting")
@@ -334,7 +349,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
 
     func testVersionOneSavedLoopsMigrateWithPushingDisabled() throws {
         let loop = ReviewLoop(id: UUID(), startActionID: "saved", project: project,
-                              promptContext: .general, maxRounds: 1)
+                              projectContext: .general, maxRounds: 1)
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
         saved.removeValue(forKey: "pushToRemote")
         let data = try JSONSerialization.data(withJSONObject: ["version": 1, "loops": [saved]])
@@ -345,7 +360,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
 
     func testVersionFourLoopsMigrateWithoutExtensionReload() throws {
         let loop = ReviewLoop(id: UUID(), startActionID: "old", project: project,
-                              promptContext: .personal, maxRounds: 3, reviewType: .bugsAndPerformance,
+                              projectContext: .personal, maxRounds: 3, reviewType: .bugsAndPerformance,
                               liveTesting: true)
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
         saved.removeValue(forKey: "reloadExtensionBeforeTesting")
@@ -355,7 +370,7 @@ final class ReviewLoopDocumentMigrationTests: ReviewLoopTestCase {
 
     func testVersionThreeLoopsMigrateWithLiveTestingOff() throws {
         let loop = ReviewLoop(id: UUID(), startActionID: "old", project: project,
-                              promptContext: .personal, maxRounds: 3, reviewType: .bugsAndPerformance)
+                              projectContext: .personal, maxRounds: 3, reviewType: .bugsAndPerformance)
         var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(loop)) as? [String: Any])
         saved.removeValue(forKey: "liveTesting")
         let data = try JSONSerialization.data(withJSONObject: ["version": 3, "loops": [saved]])

@@ -12,7 +12,7 @@ extension ReviewLoopCoordinator {
         }
         let requiresQueue = loops.contains { !$0.phase.isFinished && $0.project.matches(project) }
         return ReviewLoopAction(id: action.id, kind: requiresQueue ? .queue : .start, projectID: project.id,
-                                promptContext: loop.promptContext, maxRounds: loop.maxRounds, loopID: nil,
+                                projectContext: loop.projectContext, maxRounds: loop.maxRounds, loopID: nil,
                                 liveTesting: loop.liveTesting, reloadExtensionBeforeTesting: loop.reloadExtensionBeforeTesting,
                                 preserveUICopy: loop.preserveUICopy, muteTestPlayback: loop.muteTestPlayback,
                                 pushToRemote: loop.pushToRemote, reviewSelection: loop.reviewSelection,
@@ -34,13 +34,13 @@ extension ReviewLoopCoordinator {
             throw ReviewLoopError("This project already has an active loop. Queue another loop or stop it before starting another.")
         }
         let reviewType = action.reviewType ?? .bugs
-        let promptContext = reviewType.supportsProjectContext ? action.promptContext ?? .general : .general
+        let projectContext = reviewType.supportsProjectContext ? action.projectContext ?? .general : .general
         let liveTesting = reviewType.supportsLiveTesting && (action.liveTesting ?? false)
         var loop = ReviewLoop(
             id: UUID(),
             startActionID: action.id,
             project: project,
-            promptContext: promptContext,
+            projectContext: projectContext,
             maxRounds: limit,
             reviewSelection: reviewSelection,
             fixSelection: fixSelection,

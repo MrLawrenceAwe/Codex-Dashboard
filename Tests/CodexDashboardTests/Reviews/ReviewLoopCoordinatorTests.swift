@@ -8,7 +8,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
             let store = ReviewTestStore()
             let coordinator = ReviewLoopCoordinator(store: store)
             var start = startAction(id: reviewType.rawValue, kind: .start, projectID: project.id,
-                                    promptContext: .general, maxRounds: 3, loopID: nil)
+                                    projectContext: .general, maxRounds: 3, loopID: nil)
             start.reviewType = reviewType
             start.preserveUICopy = true
             try coordinator.apply(start, projects: [project])
@@ -20,7 +20,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
     func testStartRequiresBothModels() throws {
         let coordinator = ReviewLoopCoordinator(store: ReviewTestStore())
         var action = startAction(id: "start", kind: .start, projectID: project.id,
-                                 promptContext: nil, maxRounds: 3, loopID: nil)
+                                 projectContext: nil, maxRounds: 3, loopID: nil)
         action.reviewSelection = nil
         XCTAssertThrowsError(try coordinator.apply(action, projects: [project]))
         action.reviewSelection = ReviewModelSelection(modelID: "review-model", reasoningEffort: nil)
@@ -35,7 +35,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         let (coordinator, store, driver) = try make()
         let second = ReviewProject(id: "second", name: "Second", path: "/tmp/second")
         let start = startAction(id: "second-start", kind: .start, projectID: second.id,
-                                     promptContext: .general, maxRounds: 3, loopID: nil)
+                                     projectContext: .general, maxRounds: 3, loopID: nil)
         try coordinator.apply(start, projects: [project, second])
         try coordinator.apply(start, projects: [project, second])
         XCTAssertEqual(coordinator.loops.count, 2)
@@ -54,7 +54,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         let (coordinator, _, driver) = try make()
         let second = ReviewProject(id: "second", name: "Second", path: "/tmp/second")
         try coordinator.apply(startAction(id: "second-start", kind: .start, projectID: second.id,
-                                              promptContext: .general, maxRounds: 3, loopID: nil), projects: [second])
+                                              projectContext: .general, maxRounds: 3, loopID: nil), projects: [second])
         driver.failingPath = project.path
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(coordinator.loops.map(\.phase), [.paused, .running])
@@ -67,7 +67,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         let recovered = ReviewLoopCoordinator(store: store)
         let second = ReviewProject(id: "nested", name: "Nested", path: "/tmp/example/subdir")
         try recovered.apply(startAction(id: "nested-start", kind: .start, projectID: second.id,
-                                            promptContext: .general, maxRounds: 3, loopID: nil), projects: [second])
+                                            projectContext: .general, maxRounds: 3, loopID: nil), projects: [second])
         driver.workspaceRoot = project.path
         await recovered.advance(using: driver, threads: [])
         XCTAssertEqual(driver.createCalls, 1)
@@ -79,7 +79,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
     func testOneActiveLoopPerProjectIncludingPausedAndChangedPath() throws {
         let (coordinator, _, _) = try make()
         let start = startAction(id: "duplicate", kind: .start, projectID: project.id,
-                                     promptContext: .general, maxRounds: 3, loopID: nil)
+                                     projectContext: .general, maxRounds: 3, loopID: nil)
         XCTAssertThrowsError(try coordinator.apply(start, projects: [project]))
         try coordinator.apply(action(.pause, for: coordinator), projects: [project])
         let moved = ReviewProject(id: project.id, name: project.name, path: "/tmp/moved")
@@ -94,7 +94,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
         var start = startAction(id: "push", kind: .start, projectID: project.id,
-                                promptContext: .general, maxRounds: 1, loopID: nil)
+                                projectContext: .general, maxRounds: 1, loopID: nil)
         start.pushToRemote = true
         try coordinator.apply(start, projects: [project])
         let driver = ReviewTestDriver()
@@ -153,7 +153,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
         var start = startAction(id: "count-sections", kind: .start, projectID: project.id,
-                                promptContext: .general, maxRounds: 1, loopID: nil)
+                                projectContext: .general, maxRounds: 1, loopID: nil)
         start.reviewType = .organisationAndNaming
         try coordinator.apply(start, projects: [project])
         let driver = ReviewTestDriver()
@@ -233,7 +233,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(driver.prompts.count, 2)
         XCTAssertThrowsError(try coordinator.apply(startAction(id: "other", kind: .start,
-            projectID: project.id, promptContext: .general, maxRounds: 1, loopID: nil), projects: [project]))
+            projectID: project.id, projectContext: .general, maxRounds: 1, loopID: nil), projects: [project]))
 
         driver.userFollowup()
         try coordinator.apply(action(.resume, for: coordinator), projects: [project])
@@ -495,7 +495,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         XCTAssertEqual(driver.createdThreads.count, 1)
         let previousID = coordinator.loops.last?.id
         try coordinator.apply(startAction(id: "new-start", kind: .start, projectID: project.id,
-                                               promptContext: .general, maxRounds: 2, loopID: nil), projects: [project])
+                                               projectContext: .general, maxRounds: 2, loopID: nil), projects: [project])
         XCTAssertNotEqual(coordinator.loops.last?.id, previousID)
         XCTAssertEqual(coordinator.loops.last?.phase, .waiting)
     }
@@ -520,7 +520,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         driver.review(priorities: [])
         await coordinator.advance(using: driver, threads: [])
         let id = coordinator.loops.last?.id
-        try coordinator.apply(startAction(id: "start", kind: .start, projectID: project.id, promptContext: nil, maxRounds: 5, loopID: nil), projects: [project])
+        try coordinator.apply(startAction(id: "start", kind: .start, projectID: project.id, projectContext: nil, maxRounds: 5, loopID: nil), projects: [project])
         XCTAssertEqual(coordinator.loops.last?.id, id)
         XCTAssertEqual(coordinator.loops.last?.phase, .completed)
     }
@@ -531,7 +531,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
                 let store = ReviewTestStore()
                 let coordinator = ReviewLoopCoordinator(store: store)
                 var start = startAction(id: UUID().uuidString, kind: .start, projectID: project.id,
-                                             promptContext: nil, maxRounds: 5, loopID: nil)
+                                             projectContext: nil, maxRounds: 5, loopID: nil)
                 start.priorityLimit = limit
                 try coordinator.apply(start, projects: [project])
                 let driver = ReviewTestDriver()
@@ -556,7 +556,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         for priorities: [ReviewFinding.Priority] in [[.p2], [.p2, .p1, .p3]] {
             let store = ReviewTestStore()
             let coordinator = ReviewLoopCoordinator(store: store)
-            var start = startAction(id: "start", kind: .start, projectID: project.id, promptContext: nil, maxRounds: 5, loopID: nil)
+            var start = startAction(id: "start", kind: .start, projectID: project.id, projectContext: nil, maxRounds: 5, loopID: nil)
             start.priorityLimit = .p1
             try coordinator.apply(start, projects: [project])
             let driver = ReviewTestDriver()
@@ -612,7 +612,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
     func testSeparateModelSelectionsPersistAndApplyToTheirTurns() async throws {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
-        var start = startAction(id: "selected", kind: .start, projectID: project.id, promptContext: nil, maxRounds: 3, loopID: nil)
+        var start = startAction(id: "selected", kind: .start, projectID: project.id, projectContext: nil, maxRounds: 3, loopID: nil)
         start.reviewSelection = ReviewModelSelection(modelID: "review-model", reasoningEffort: "high")
         start.fixSelection = ReviewModelSelection(modelID: "fix-model", reasoningEffort: "low")
         start.speed = .fast
@@ -639,7 +639,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
             let store = ReviewTestStore()
             let coordinator = ReviewLoopCoordinator(store: store)
             var start = startAction(id: reviewType.rawValue, kind: .start, projectID: project.id,
-                                    promptContext: .general, maxRounds: 3, loopID: nil)
+                                    projectContext: .general, maxRounds: 3, loopID: nil)
             start.reviewType = reviewType
             start.liveTesting = true
             start.reloadExtensionBeforeTesting = true
@@ -669,7 +669,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
         var start = startAction(id: "mute", kind: .start, projectID: project.id,
-                                promptContext: .general, maxRounds: 3, loopID: nil)
+                                projectContext: .general, maxRounds: 3, loopID: nil)
         start.liveTesting = true
         start.muteTestPlayback = true
         try coordinator.apply(start, projects: [project])
@@ -681,7 +681,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         store.loops = [loop]
         let restored = ReviewLoopCoordinator(store: store)
         var action = startAction(id: "mute-update", kind: .setMuteTestPlayback, projectID: nil,
-                                 promptContext: nil, maxRounds: nil, loopID: loop.id)
+                                 projectContext: nil, maxRounds: nil, loopID: loop.id)
         action.muteTestPlayback = true
         try restored.apply(action, projects: [project])
         XCTAssertTrue(store.loops[0].muteTestPlayback)
@@ -696,12 +696,12 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
         var start = startAction(id: "mute-no-live", kind: .start, projectID: project.id,
-                                promptContext: .general, maxRounds: 3, loopID: nil)
+                                projectContext: .general, maxRounds: 3, loopID: nil)
         start.muteTestPlayback = true
         try coordinator.apply(start, projects: [project])
         XCTAssertFalse(store.loops[0].muteTestPlayback)
         var action = startAction(id: "mute-update", kind: .setMuteTestPlayback, projectID: nil,
-                                 promptContext: nil, maxRounds: nil, loopID: store.loops[0].id)
+                                 projectContext: nil, maxRounds: nil, loopID: store.loops[0].id)
         action.muteTestPlayback = true
         XCTAssertThrowsError(try coordinator.apply(action, projects: [project]))
     }
@@ -710,7 +710,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
         var start = startAction(id: "extension", kind: .start, projectID: project.id,
-                                promptContext: .general, maxRounds: 3, loopID: nil)
+                                projectContext: .general, maxRounds: 3, loopID: nil)
         start.reloadExtensionBeforeTesting = true
         try coordinator.apply(start, projects: [project])
         XCTAssertFalse(try XCTUnwrap(store.loops.first).reloadExtensionBeforeTesting)
@@ -721,7 +721,7 @@ final class ReviewLoopCoordinatorTests: ReviewLoopTestCase {
             let store = ReviewTestStore()
             let coordinator = ReviewLoopCoordinator(store: store)
             var start = startAction(id: "reviewType", kind: .start, projectID: project.id,
-                                         promptContext: .general, maxRounds: 3, loopID: nil)
+                                         projectContext: .general, maxRounds: 3, loopID: nil)
             start.reviewType = reviewType
             try coordinator.apply(start, projects: [project])
             let saved = try JSONDecoder().decode(ReviewLoop.self, from: JSONEncoder().encode(store.loops[0]))

@@ -7,13 +7,13 @@ final class ReviewLoopHistoryTests: ReviewLoopTestCase {
         for phase in [ReviewLoopPhase.completed, .limitReached, .stopped] {
             let store = ReviewTestStore()
             var loop = ReviewLoop(id: UUID(), startActionID: "finished", project: project,
-                                  promptContext: .general, maxRounds: 1)
+                                  projectContext: .general, maxRounds: 1)
             loop.phase = phase
             store.loops = [loop]
             let coordinator = ReviewLoopCoordinator(store: store)
             XCTAssertNil(coordinator.loops[0].movedToHistoryAt)
             let action = ReviewLoopAction(id: "move", kind: .moveToHistory, projectID: nil,
-                                          promptContext: nil, maxRounds: nil, loopID: loop.id)
+                                          projectContext: nil, maxRounds: nil, loopID: loop.id)
             try coordinator.apply(action, projects: [])
             let timestamp = try XCTUnwrap(coordinator.loops[0].movedToHistoryAt)
             let saved = try JSONDecoder().decode(ReviewLoop.self, from: JSONEncoder().encode(store.loops[0]))
@@ -28,7 +28,7 @@ final class ReviewLoopHistoryTests: ReviewLoopTestCase {
         let (coordinator, store, _) = try make()
         let id = try XCTUnwrap(coordinator.loops.first?.id)
         let action = ReviewLoopAction(id: "move", kind: .moveToHistory, projectID: nil,
-                                      promptContext: nil, maxRounds: nil, loopID: id)
+                                      projectContext: nil, maxRounds: nil, loopID: id)
         XCTAssertThrowsError(try coordinator.apply(action, projects: []))
         stop(coordinator)
         store.failSave = true
@@ -55,10 +55,10 @@ final class ReviewLoopHistoryTests: ReviewLoopTestCase {
         XCTAssertEqual(display["updatedAt"] as? Double, stopped.updatedAt)
 
         try restored.apply(startAction(id: "second", kind: .start, projectID: project.id,
-                                       promptContext: .general, maxRounds: 2, loopID: nil), projects: [project])
+                                       projectContext: .general, maxRounds: 2, loopID: nil), projects: [project])
         let active = try XCTUnwrap(store.loops.last)
         try restored.apply(ReviewLoopAction(id: "delete", kind: .delete, projectID: nil,
-                                           promptContext: nil, maxRounds: nil, loopID: stopped.id), projects: [project])
+                                           projectContext: nil, maxRounds: nil, loopID: stopped.id), projects: [project])
         XCTAssertEqual(store.loops, [active])
     }
 
@@ -66,7 +66,7 @@ final class ReviewLoopHistoryTests: ReviewLoopTestCase {
         let store = ReviewTestStore()
         func loop(_ name: String, phase: ReviewLoopPhase) -> ReviewLoop {
             var loop = ReviewLoop(id: UUID(), startActionID: name, project: project,
-                                  promptContext: .general, maxRounds: 2)
+                                  projectContext: .general, maxRounds: 2)
             loop.phase = phase
             return loop
         }
@@ -78,7 +78,7 @@ final class ReviewLoopHistoryTests: ReviewLoopTestCase {
         let coordinator = ReviewLoopCoordinator(store: store)
         func deletion(_ kind: ReviewLoopAction.Kind, id: UUID? = nil) -> ReviewLoopAction {
             ReviewLoopAction(id: UUID().uuidString, kind: kind, projectID: nil,
-                             promptContext: nil, maxRounds: nil, loopID: id)
+                             projectContext: nil, maxRounds: nil, loopID: id)
         }
 
         try coordinator.apply(deletion(.deleteOlder, id: middle.id), projects: [])
@@ -94,13 +94,13 @@ final class ReviewLoopHistoryTests: ReviewLoopTestCase {
     func testFailedReviewDeletionKeepsSavedAndDisplayedHistory() throws {
         let store = ReviewTestStore()
         var finished = ReviewLoop(id: UUID(), startActionID: "old", project: project,
-                                  promptContext: .general, maxRounds: 1)
+                                  projectContext: .general, maxRounds: 1)
         finished.phase = .completed
         store.loops = [finished]
         let coordinator = ReviewLoopCoordinator(store: store)
         store.failSave = true
         let action = ReviewLoopAction(id: "delete", kind: .deleteAll, projectID: nil,
-                                      promptContext: nil, maxRounds: nil, loopID: nil)
+                                      projectContext: nil, maxRounds: nil, loopID: nil)
         XCTAssertThrowsError(try coordinator.apply(action, projects: []))
         XCTAssertEqual(coordinator.loops, [finished])
         XCTAssertEqual(store.loops, [finished])

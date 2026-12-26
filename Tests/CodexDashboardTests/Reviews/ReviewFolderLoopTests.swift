@@ -89,14 +89,21 @@ final class ReviewFolderLoopTests: ReviewLoopTestCase {
     func testAutomaticFixReportCorrectionFinishesFolderRoundAndReleasesQueue() async throws {
         let (coordinator, _, driver) = try folderLoop(limit: 1)
         try coordinator.apply(startAction(id: "queued", kind: .queue, projectID: project.id,
-                            promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+                            projectContext: nil, maxRounds: 2, loopID: nil), projects: [project])
         await startFix(coordinator, driver, priorities: [.p1, .p2])
         finishFolderFix(driver)
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(driver.createdThreads, ["thread-1"])
         XCTAssertEqual(driver.prompts.count, 3)
         let correction = try XCTUnwrap(driver.prompts.last)
-        XCTAssertTrue(correction.contains("accounted for 1 of 2 findings"))
+        XCTAssertTrue(correction.contains("Reported total: 1. Expected total: 2."))
+        let progress = try XCTUnwrap(ReviewLoopPresentation.progress(for: coordinator.loops[0]))
+        XCTAssertEqual(progress.step, "Checking fix report")
+        let preview = try XCTUnwrap(progress.current)
+        XCTAssertTrue(preview.note.contains("Read-only"))
+        XCTAssertTrue(preview.text.contains("read-only report correction"))
+        XCTAssertTrue(preview.text.contains("- Finding 2: [P2] Example issue"))
+        XCTAssertFalse(preview.text.contains("Address both findings"))
         XCTAssertTrue(correction.contains("- Finding 2: [P2] Example issue"))
         XCTAssertTrue(correction.contains("read-only report correction"))
         XCTAssertEqual(coordinator.loops[1].phase, .queued)
@@ -134,7 +141,7 @@ final class ReviewFolderLoopTests: ReviewLoopTestCase {
             await restored.advance(using: driver, threads: [])
             XCTAssertEqual(restored.loops[0].phase, .blocked)
             XCTAssertEqual(driver.prompts.count, 3)
-            XCTAssertTrue(restored.loops[0].message.contains(changedFiles ? "workspace changed" : "accounted for 2 of 1 findings"))
+            XCTAssertTrue(restored.loops[0].message.contains(changedFiles ? "workspace changed" : "Reported total: 2. Expected total: 1."))
         }
     }
 
@@ -175,7 +182,7 @@ final class ReviewFolderLoopTests: ReviewLoopTestCase {
         await coordinator.advance(using: driver, threads: [])
         let nested = ReviewProject(id: "nested", name: "Nested", path: project.path + "/nested")
         try coordinator.apply(startAction(id: "nested", kind: .start, projectID: nested.id,
-            promptContext: .general, maxRounds: 2, loopID: nil), projects: [nested])
+            projectContext: .general, maxRounds: 2, loopID: nil), projects: [nested])
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(coordinator.loops.last?.phase, .blocked)
         XCTAssertEqual(driver.createdThreads.count, 1)
@@ -194,7 +201,7 @@ final class ReviewFolderLoopTests: ReviewLoopTestCase {
     func testFolderPushIsBlockedBeforeChatCreation() async throws {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
-        var start = startAction(id: "push", kind: .start, projectID: project.id, promptContext: .general, maxRounds: 1, loopID: nil)
+        var start = startAction(id: "push", kind: .start, projectID: project.id, projectContext: .general, maxRounds: 1, loopID: nil)
         start.pushToRemote = true
         try coordinator.apply(start, projects: [project])
         let driver = ReviewTestDriver()

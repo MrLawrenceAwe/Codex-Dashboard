@@ -8,7 +8,7 @@ struct ReviewLoopAction: Codable, Sendable {
     let id: String
     let kind: Kind
     let projectID: String?
-    let promptContext: ReviewPromptContext?
+    let projectContext: ReviewProjectContext?
     let maxRounds: Int?
     let loopID: UUID?
     var liveTesting: Bool? = nil

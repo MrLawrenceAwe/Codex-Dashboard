@@ -16,9 +16,9 @@ class ReviewLoopTestCase: XCTestCase {
     let project = ReviewProject(id: "project", name: "Example", path: "/tmp/example")
 
     func startAction(id: String, kind: ReviewLoopAction.Kind, projectID: String?,
-                             promptContext: ReviewPromptContext?, maxRounds: Int?, loopID: UUID?) -> ReviewLoopAction {
+                             projectContext: ReviewProjectContext?, maxRounds: Int?, loopID: UUID?) -> ReviewLoopAction {
         var action = ReviewLoopAction(id: id, kind: kind, projectID: projectID,
-                                      promptContext: promptContext, maxRounds: maxRounds, loopID: loopID)
+                                      projectContext: projectContext, maxRounds: maxRounds, loopID: loopID)
         action.reviewSelection = ReviewModelSelection(modelID: "review-model", reasoningEffort: nil)
         action.fixSelection = ReviewModelSelection(modelID: "fix-model", reasoningEffort: nil)
         return action
@@ -28,7 +28,7 @@ class ReviewLoopTestCase: XCTestCase {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
         var action = startAction(id: "start", kind: .start, projectID: project.id,
-                                 promptContext: .general, maxRounds: limit, loopID: nil)
+                                 projectContext: .general, maxRounds: limit, loopID: nil)
         action.liveTesting = reloadExtension
         action.reloadExtensionBeforeTesting = reloadExtension
         try coordinator.apply(action, projects: [project])
@@ -36,7 +36,7 @@ class ReviewLoopTestCase: XCTestCase {
     }
 
     func action(_ kind: ReviewLoopAction.Kind, for coordinator: ReviewLoopCoordinator) -> ReviewLoopAction {
-        ReviewLoopAction(id: UUID().uuidString, kind: kind, projectID: nil, promptContext: nil, maxRounds: nil, loopID: coordinator.loops.last?.id)
+        ReviewLoopAction(id: UUID().uuidString, kind: kind, projectID: nil, projectContext: nil, maxRounds: nil, loopID: coordinator.loops.last?.id)
     }
 
     func stop(_ coordinator: ReviewLoopCoordinator) {

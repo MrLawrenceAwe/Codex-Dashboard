@@ -27,6 +27,7 @@ enum ReviewLoopDocumentMigration {
 
     private static func migrateSettings(_ saved: [String: Any]) -> [String: Any] {
         var loop = saved
+        if let context = loop.removeValue(forKey: "promptContext") { loop["projectContext"] = context }
         // Preserve existing saved Git checkpoints while moving to workspace revisions.
         if let value = loop.removeValue(forKey: "expectedCommit") { loop["expectedRevision"] = value }
         if loop["workspaceKind"] == nil, loop["checkoutRoot"] != nil { loop["workspaceKind"] = "git" }
@@ -104,9 +105,9 @@ enum ReviewLoopDocumentMigration {
             ?? loop["reloadExtensionBeforeTesting"] ?? false
         if loop["liveTesting"] == nil { loop["liveTesting"] = false }
         if loop["pushToRemote"] == nil { loop["pushToRemote"] = false }
-        if loop["promptContext"] == nil {
+        if loop["projectContext"] == nil {
             if let context = loop["projectType"] {
-                loop["promptContext"] = context
+                loop["projectContext"] = context
             } else if let instructions = loop["instructions"] as? String {
                 let kind: String
                 switch instructions {
@@ -114,7 +115,7 @@ enum ReviewLoopDocumentMigration {
                 case "(this is a project for personal use)": kind = "personal"
                 default: kind = "savedContext"
                 }
-                loop["promptContext"] = kind == "savedContext"
+                loop["projectContext"] = kind == "savedContext"
                     ? ["kind": kind, "context": instructions] : ["kind": kind]
             }
         }

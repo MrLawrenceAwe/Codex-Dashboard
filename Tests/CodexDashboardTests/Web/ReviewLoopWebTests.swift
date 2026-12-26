@@ -735,7 +735,7 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
                                 true, true, "true", false, false, "false", false, false, false, false, "false"])
     }
 
-    func testReviewTypesQueueSelectedFocusAndKeepPromptContextOptional() async throws {
+    func testReviewTypesQueueSelectedFocusAndKeepProjectContextOptional() async throws {
         let webView = try await DashboardWebTestHarness.mountedWebView(html: DashboardWebTestHarness.basicHostHTML, baseURL: URL(string: "https://review-loop.test"))
         let result = try await webView.evaluateAsyncJavaScript("""
         (() => {
@@ -772,7 +772,7 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
           document.querySelector('[data-review-model]').value = 'model-a';
           document.querySelector('[data-fix-model]').value = 'model-a';
           const reviewType = document.querySelector('[data-review-type]');
-          const context = document.querySelector('[data-review-prompt-context]');
+          const context = document.querySelector('[data-review-project-context]');
           const states = [];
           for (const kind of ['bugs', 'bugsAndPerformance', 'organisation', 'organisationAndNaming', 'performance', 'content']) {
             reviewType.value = kind;
@@ -781,7 +781,7 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
             if (!context.parentElement.hidden) context.value = 'personal';
             document.querySelector('[data-review-start]').click();
             const action = JSON.parse(api.pendingReviewAction());
-            states.push(action.promptContext.kind);
+            states.push(action.projectContext.kind);
             api.applyReviewPageSnapshot({...snapshot,acknowledgedActionID:action.id});
           }
           return states;
@@ -827,13 +827,13 @@ final class ReviewLoopWebTests: SerializedDashboardWebTestCase {
           document.querySelector('[data-review-model]').value = 'model-a';
           document.querySelector('[data-fix-model]').value = 'model-a';
           document.querySelector('[data-review-priority]').value = 'P1';
-          document.querySelector('[data-review-prompt-context]').value = 'personal';
+          document.querySelector('[data-review-project-context]').value = 'personal';
           document.querySelector('[data-review-start]').click();
           const first = JSON.parse(window.__codexDashboard.pendingReviewAction());
           document.querySelector('[data-review-start]').click();
           const same = first.id === JSON.parse(window.__codexDashboard.pendingReviewAction()).id;
           window.__codexDashboard.applyReviewPageSnapshot({reviewTypes: \(Self.reviewTypesJSON),projects:[{id:'p',name:'Example',path:'/tmp/example'}],models:\(Self.modelsJSON),loops:[],error:'Dirty checkout',acknowledgedActionID:first.id});
-          return [first.kind,first.projectID,first.maxRounds,first.promptContext.kind,first.priorityLimit,same,window.__codexDashboard.pendingReviewAction() === null,document.querySelector('[data-review-error]').textContent];
+          return [first.kind,first.projectID,first.maxRounds,first.projectContext.kind,first.priorityLimit,same,window.__codexDashboard.pendingReviewAction() === null,document.querySelector('[data-review-error]').textContent];
         })()
         """) as? [AnyHashable]
         XCTAssertEqual(result, ["start", "p", 5, "personal", "P1", true, true, "Dirty checkout"])

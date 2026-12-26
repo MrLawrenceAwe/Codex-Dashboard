@@ -10,7 +10,7 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
         let project = ReviewProject(id: "folder", name: "Ordinary folder", path: folder.path)
         let choice = ReviewProjectChoice(project, requiresQueue: true, canPush: false)
         var loop = ReviewLoop(id: UUID(), startActionID: "queue", project: project,
-                              promptContext: .general, maxRounds: 5, phase: .queued)
+                              projectContext: .general, maxRounds: 5, phase: .queued)
         let display = ReviewLoopDisplaySnapshot(loop: loop)
         XCTAssertNil(loop.workspaceKind)
         XCTAssertEqual(choice.workspaceKind, .folder)
@@ -25,7 +25,7 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
 
     func testDisplayCountIncludesCompletedRoundsAndExcludesUnfinishedRounds() throws {
         var loop = ReviewLoop(id: UUID(), startActionID: "display", project: project,
-                              promptContext: .general, maxRounds: 5)
+                              projectContext: .general, maxRounds: 5)
         loop.phase = .blocked
         loop.rounds = [
             ReviewRound(number: 1, baseRevision: "base", result: ReviewRoundResult(
@@ -52,7 +52,7 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
         ]
         for (phase, expected) in cases {
             var loop = ReviewLoop(id: UUID(), startActionID: "display", project: project,
-                                  promptContext: .general, maxRounds: 5)
+                                  projectContext: .general, maxRounds: 5)
             loop.phase = phase
             let display = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
                 ReviewLoopDisplaySnapshot(loop: loop))) as? [String: Any]
@@ -80,7 +80,7 @@ final class ReviewLoopPresentationTests: ReviewLoopTestCase {
         let fixPrompt = """
         Fix both findings and commit. Verify each finding first. Mark invalid findings as withdrawn; if all are invalid, make no commit.
 
-        Dashboard expects 2 findings to be accounted for. Before submitting, check that the number addressed plus the number of withdrawn findings equals this total.
+        Before submitting, check that the addressed and withdrawn counts add up to 2 findings.
         """
         XCTAssertEqual(ReviewLoopPresentation.progress(for: coordinator.loops.last)?.upcoming.preview?.text, fixPrompt + fixFormat)
         await coordinator.advance(using: driver, threads: [])

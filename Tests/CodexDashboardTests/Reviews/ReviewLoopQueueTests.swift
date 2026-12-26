@@ -22,14 +22,14 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
     private func enqueue(_ coordinator: ReviewLoopCoordinator, id: String, project: ReviewProject? = nil) throws {
         let target = project ?? self.project
         var action = startAction(id: id, kind: .queue, projectID: target.id,
-                                 promptContext: .personal, maxRounds: 2, loopID: nil)
+                                 projectContext: .personal, maxRounds: 2, loopID: nil)
         action.reviewType = .performance
         try coordinator.apply(action, projects: [target])
     }
 
     private func cancel(_ coordinator: ReviewLoopCoordinator, at index: Int) throws {
         try coordinator.apply(ReviewLoopAction(id: UUID().uuidString, kind: .stop, projectID: nil,
-                                               promptContext: nil, maxRounds: nil,
+                                               projectContext: nil, maxRounds: nil,
                                                loopID: coordinator.loops[index].id), projects: [])
     }
 
@@ -40,7 +40,7 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         XCTAssertEqual(coordinator.loops.count, 2)
         XCTAssertEqual(coordinator.loops[1].phase, .queued)
         XCTAssertEqual(coordinator.loops[1].reviewType, .performance)
-        XCTAssertEqual(coordinator.loops[1].promptContext, .personal)
+        XCTAssertEqual(coordinator.loops[1].projectContext, .personal)
         XCTAssertEqual(coordinator.loops[1].maxRounds, 2)
         let document = try JSONEncoder().encode(ReviewLoopsDocument(
             version: ReviewLoopsDocument.currentVersion, loops: store.loops))
@@ -56,7 +56,7 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         XCTAssertEqual(driver.createCalls, 0)
         XCTAssertEqual(blocked.loops[1].phase, .queued)
         try blocked.apply(ReviewLoopAction(id: "resume", kind: .resume, projectID: nil,
-                                          promptContext: nil, maxRounds: nil,
+                                          projectContext: nil, maxRounds: nil,
                                           loopID: blocked.loops[0].id), projects: [])
         XCTAssertEqual(blocked.loops[0].phase, .waiting)
         await blocked.advance(using: driver, threads: [])
@@ -102,7 +102,7 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
                        [true, true, false])
         XCTAssertThrowsError(try coordinator.apply(
             startAction(id: "alias-start", kind: .start, projectID: alias.id,
-                        promptContext: .general, maxRounds: 2, loopID: nil), projects: [alias]))
+                        projectContext: .general, maxRounds: 2, loopID: nil), projects: [alias]))
         try enqueue(coordinator, id: "other-loop", project: other)
         await coordinator.advance(using: driver, threads: [])
         XCTAssertEqual(driver.createCalls, 2)
@@ -134,7 +134,7 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
     func testRepeatFromHistoryCopiesSettingsAndStartsFreshAfterEarlierLoops() async throws {
         let (coordinator, _, driver) = try make(limit: 3, reloadExtension: true)
         let repeatAction = ReviewLoopAction(id: "repeat", kind: .repeatLoop, projectID: nil,
-                                            promptContext: nil, maxRounds: nil, loopID: coordinator.loops[0].id)
+                                            projectContext: nil, maxRounds: nil, loopID: coordinator.loops[0].id)
         XCTAssertThrowsError(try coordinator.apply(repeatAction, projects: [project]))
 
         await coordinator.advance(using: driver, threads: [])
@@ -183,9 +183,9 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         let secondDriver = ReviewTestDriver()
         secondDriver.workspaceRoot = project.path
         try first.apply(startAction(id: "first", kind: .start, projectID: project.id,
-                                    promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+                                    projectContext: nil, maxRounds: 2, loopID: nil), projects: [project])
         try second.apply(startAction(id: "second", kind: .start, projectID: alias.id,
-                                     promptContext: nil, maxRounds: 2, loopID: nil), projects: [alias])
+                                     projectContext: nil, maxRounds: 2, loopID: nil), projects: [alias])
 
         await first.advance(using: firstDriver, threads: [])
         let restored = ReviewLoopCoordinator(store: firstStore, workspaceReservations: reservations)
@@ -208,7 +208,7 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         let account = ReviewTestDriver()
         let coordinator = ReviewLoopCoordinator(store: ReviewTestStore(), workspaceReservations: reservations)
         try coordinator.apply(startAction(id: "review", kind: .start, projectID: project.id,
-                                         promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+                                         projectContext: nil, maxRounds: 2, loopID: nil), projects: [project])
         let driver = ReviewTestDriver()
         let competingChat = ThreadSummary.fixture(id: "other-chat", checkoutPath: project.path + "/Sources", runState: .running)
         var accountThreads = [competingChat]
@@ -244,7 +244,7 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         let driver = ReviewTestDriver()
         let coordinator = ReviewLoopCoordinator(store: store, workspaceReservations: reservations)
         try coordinator.apply(startAction(id: "review", kind: .start, projectID: project.id,
-                                         promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+                                         projectContext: nil, maxRounds: 2, loopID: nil), projects: [project])
         let competingChat = ThreadSummary.fixture(id: "other-chat", checkoutPath: project.path, runState: .running)
         driver.onCreateThread = {
             reservations.monitorChats(from: store) { [competingChat] }
@@ -272,7 +272,7 @@ final class ReviewLoopQueueTests: ReviewLoopTestCase {
         let driver = ReviewTestDriver()
         let coordinator = ReviewLoopCoordinator(store: store, workspaceReservations: reservations)
         try coordinator.apply(startAction(id: "review", kind: .start, projectID: project.id,
-                                         promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+                                         projectContext: nil, maxRounds: 2, loopID: nil), projects: [project])
         await coordinator.advance(using: driver, threads: [])
         driver.review(priorities: [.p2])
         await coordinator.advance(using: driver, threads: [])

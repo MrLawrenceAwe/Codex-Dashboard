@@ -273,6 +273,8 @@ qualifying findings remain. Git fixes are committed; folder fixes are
 saved and verified within the fix task. Dashboard checks the fix report and folder
 fingerprint before completing the round. If a completed fix report accounts for the
 wrong number of findings, Dashboard asks the same chat once for a read-only correction.
+During **Checking fix report**, the chat checks the counts against existing work
+and verification evidence. It must leave the files and any fix commit untouched.
 The corrected report must pass the usual checks, and the loop blocks if the chat
 still cannot account for every finding. The priority limit restricts which findings
 the review is asked to report. Saved reports retain any excluded findings already present, but

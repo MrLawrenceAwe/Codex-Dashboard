@@ -4,6 +4,9 @@ For the current saved format and data-preservation rules, see
 [Storage migrations](development.md#storage-migrations). This reference records
 the earlier formats handled by `ReviewLoopDocumentMigration`.
 
+Review-loop version 19 keeps blocked rounds unfinished and moves their summaries
+into the loop message. Version 20 renames `promptContext` to `projectContext`.
+
 Review-loop version 18 adds the `queued` phase. Array order records queue creation
 order, and each queued loop retains its own settings. Older documents keep their
 existing phases and order.
@@ -59,6 +62,6 @@ Version 6 renames saved round-result `findings` to
 `addressedFindingCount`, preserving existing history at the migration boundary.
 Version 3 renames the `naming` review type to `organisationAndNaming`.
 Version 1 and older unversioned single-loop/array documents also migrate remote
-push, prompt context, and model selection fields at the file-store boundary.
+push, project context, and model selection fields at the file-store boundary.
 The coordinator writes the current version after a successful load.
 

@@ -164,7 +164,7 @@ final class ReviewLoopStoppingTests: ReviewLoopTestCase {
         XCTAssertEqual(ReviewLoopCoordinator(store: store).loops.last?.phase, .stopped)
         XCTAssertTrue(driver.interruptedTurns.isEmpty)
         try recovered.apply(startAction(id: "replacement", kind: .start, projectID: project.id,
-                                       promptContext: .general, maxRounds: 2, loopID: nil), projects: [project])
+                                       projectContext: .general, maxRounds: 2, loopID: nil), projects: [project])
     }
 
     func testFailedStopReservesCheckoutAcrossRestartAndRetriesAutomatically() async throws {
@@ -176,7 +176,7 @@ final class ReviewLoopStoppingTests: ReviewLoopTestCase {
         XCTAssertEqual(coordinator.loops.last?.phase, .stopping)
         let recovered = ReviewLoopCoordinator(store: store)
         let replacement = startAction(id: "replacement", kind: .start, projectID: project.id,
-                                      promptContext: .general, maxRounds: 2, loopID: nil)
+                                      projectContext: .general, maxRounds: 2, loopID: nil)
         XCTAssertThrowsError(try recovered.apply(replacement, projects: [project]))
         XCTAssertThrowsError(try recovered.apply(action(.delete, for: recovered), projects: [project]))
         try recovered.apply(action(.resume, for: recovered), projects: [project])
@@ -185,7 +185,7 @@ final class ReviewLoopStoppingTests: ReviewLoopTestCase {
 
         let nested = ReviewProject(id: "nested", name: "Nested", path: project.path + "/nested")
         try recovered.apply(startAction(id: "nested", kind: .start, projectID: nested.id,
-                                        promptContext: .general, maxRounds: 2, loopID: nil), projects: [nested])
+                                        projectContext: .general, maxRounds: 2, loopID: nil), projects: [nested])
         driver.workspaceRoot = project.path
         await recovered.advance(using: driver, threads: [])
         XCTAssertEqual(driver.prompts.count, 1)
@@ -208,7 +208,7 @@ final class ReviewLoopStoppingTests: ReviewLoopTestCase {
         XCTAssertEqual(coordinator.loops[0].phase, .stopping)
         XCTAssertTrue(driver.interruptedTurns.isEmpty)
         XCTAssertThrowsError(try coordinator.apply(startAction(id: "replacement", kind: .start,
-            projectID: project.id, promptContext: .general, maxRounds: 2, loopID: nil), projects: [project]))
+            projectID: project.id, projectContext: .general, maxRounds: 2, loopID: nil), projects: [project]))
         gate.release()
         await advance.value
         XCTAssertEqual(coordinator.loops[0].phase, .stopped)

@@ -308,15 +308,17 @@ final class ReviewLoopCoordinator {
         guard let current = activeLoop(matching: updated.id, phase: .running) else { return }
         updated = current
         let findings = report.numberedFindings(upTo: updated.priorityLimit)
+        let priority = updated.priorityLimit.map { "\($0.rangeLabel) " } ?? ""
         round.reviewTurnID = reviewTurn.id
         round.review = report
         if findings.isEmpty {
             round.result = ReviewRoundResult(outcome: .clean, addressedFindingCount: 0,
                                              fixCommit: nil, summary: report.summary, verifiedRevision: workspace.revision)
             updated.phase = .completed
-            updated.message = "Review \(round.number) found no \(updated.priorityLimit.map { "\($0.rangeLabel) " } ?? "")findings. No fix prompt was sent."
+            updated.message = "Review \(round.number) found no \(priority)findings. No fix prompt was sent."
         } else {
-            updated.message = "Review \(round.number) found \(findings.count) \(updated.priorityLimit.map { "\($0.rangeLabel) " } ?? "")findings. Preparing the fix prompt."
+            let noun = findings.count == 1 ? "finding" : "findings"
+            updated.message = "Review \(round.number) found \(findings.count) \(priority)\(noun). Preparing the fix prompt."
         }
         updated.rounds[updated.rounds.count - 1] = round
         try persist(updated)
@@ -436,7 +438,7 @@ final class ReviewLoopCoordinator {
         let workspace = try await validateWorkspace(using: driver, loop: loop, threads: threads, threadID: threadID)
         let turnID = try await driver.startTurn(
             threadID: threadID, projectPath: loop.project.path, expectedWorkspace: workspace,
-            prompt: ReviewPrompts.correctFixReport(for: loop, review: review, mismatch: mismatch),
+            prompt: mismatch.summary + "\n\n" + ReviewPrompts.correctFixReport(for: loop, review: review),
             kind: .fix, selection: loop.fixSelection, speed: loop.speed
         ) {
             var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
@@ -444,7 +446,7 @@ final class ReviewLoopCoordinator {
             current.rounds[index].fixReportCorrectionRevision = workspace.revision
             current.rounds[index].fixTurnID = nil
             current.rounds[index].allowsFollowUpTurns = true
-            current.message = "Checking the fix report in the same chat. It accounted for \(mismatch.accounted) of \(mismatch.expected) findings."
+            current.message = "Checking the fix report in the same chat. \(mismatch.summary)"
             try self.persist(current)
         }
         guard var current = matchingLoop(loop.id) else { return }

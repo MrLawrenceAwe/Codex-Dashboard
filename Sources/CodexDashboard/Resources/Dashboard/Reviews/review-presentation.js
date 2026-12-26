@@ -3,13 +3,19 @@ const reviewPresentation = (() => {
     return reviewTypes.find(type => type.id === reviewType)?.label || reviewType || '';
   }
 
-  function promptContextLabel(context) {
+  function projectContextLabel(context) {
     switch (context?.kind) {
       case 'general': return 'General project';
       case 'personal': return 'Personal project';
       case 'savedContext': return `Saved context: ${context.context}`;
       default: return 'Project context not recorded';
     }
+  }
+
+  function activeFixStep(round) {
+    if (round?.fixVerification) return 'Reverifying fixes';
+    if (round?.fixReportCorrectionRevision != null) return 'Checking fix report';
+    return '';
   }
 
   function roundStatus(round, pushToRemote, workspaceKind) {
@@ -25,8 +31,8 @@ const reviewPresentation = (() => {
         label = 'Findings withdrawn';
         break;
       default:
-        if (round.fixRequested) label = 'Addressing findings';
-        else if (round.review) label = `${round.review.findings.length} findings`;
+        if (round.fixRequested) label = activeFixStep(round) || 'Addressing findings';
+        else if (round.review) label = round.review.findings.length === 1 ? '1 finding' : `${round.review.findings.length} findings`;
         else label = 'Reviewing';
     }
     return round.result?.fixCommit ? `${label} · ${round.result.fixCommit.slice(0, 8)}` : label;
@@ -51,8 +57,8 @@ const reviewPresentation = (() => {
       stopped: 'Stopped', waiting: 'Waiting', incomplete: 'Incomplete' };
     return labels.map((label, index) => {
       let description = descriptions[states[index]];
-      if (index === 1 && states[index] === 'active' && round?.fixVerification) {
-        description = 'Reverifying fixes';
+      if (index === 1 && states[index] === 'active') {
+        description = activeFixStep(round) || description;
       } else if (index === 1 && outcome === 'withdrawn') {
         description = loop.workspaceKind === 'folder' ? 'Findings withdrawn; files unchanged' : 'Findings withdrawn; no commit needed';
       }
@@ -79,7 +85,7 @@ const reviewPresentation = (() => {
   function settingsLabels(loop, models, reviewTypes) {
     return [
       reviewTypeLabel(loop.reviewType, reviewTypes),
-      promptContextLabel(loop.promptContext),
+      projectContextLabel(loop.projectContext),
       ...(loop.priorityLimit ? [priorityLabel(loop.priorityLimit)] : []),
       ...(loop.preserveUICopy ? ['UI copy unchanged'] : []),
       ...(loop.liveTesting ? ['Live testing enabled', `Mute test playback: ${loop.muteTestPlayback ? 'On' : 'Off'}`] : []),

@@ -6,9 +6,8 @@ enum ReviewFixCheckpoint {
         let accounted: Int
         let expected: Int
 
-        var errorDescription: String? {
-            "Fix checkpoint failed: the fix report accounted for \(accounted) of \(expected) findings."
-        }
+        var summary: String { "Reported total: \(accounted). Expected total: \(expected)." }
+        var errorDescription: String? { "Fix checkpoint failed. \(summary)" }
     }
 
     static func validateCorrection(_ workspace: ReviewWorkspaceState, expectedRevision: String?) throws {

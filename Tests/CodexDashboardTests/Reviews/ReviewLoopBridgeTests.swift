@@ -10,11 +10,11 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let first = ReviewProject(id: "first", name: "First", path: root.appendingPathComponent("first").path)
         try coordinator.apply(startAction(id: "first", kind: .start, projectID: first.id,
-                                          promptContext: nil, maxRounds: 2, loopID: nil), projects: [first])
+                                          projectContext: nil, maxRounds: 2, loopID: nil), projects: [first])
         let slowID = try XCTUnwrap(store.loops.first?.id)
         let other = ReviewProject(id: "other", name: "Other", path: root.appendingPathComponent("other").path)
         try coordinator.apply(startAction(id: "other", kind: .start, projectID: other.id,
-                                          promptContext: nil, maxRounds: 2, loopID: nil), projects: [other])
+                                          projectContext: nil, maxRounds: 2, loopID: nil), projects: [other])
         let otherID = try XCTUnwrap(store.loops.last?.id)
         let devTools = ReviewBridgeDevTools()
         let bridge = ReviewLoopBridge(devTools: devTools, store: store,
@@ -28,7 +28,7 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
             }
         }
         try await devTools.queue(ReviewLoopAction(id: "resume-first", kind: .resume, projectID: nil,
-                                                 promptContext: nil, maxRounds: nil, loopID: slowID))
+                                                 projectContext: nil, maxRounds: nil, loopID: slowID))
         try await bridge.synchronize(targets: [target], threads: [])
         await fulfillment(of: [inspecting], timeout: 2)
         driver.onWorkspaceAsync = nil
@@ -37,7 +37,7 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
         let launched = expectation(description: "Other review submitted its turn")
         driver.onStartTurn = { launched.fulfill() }
         try await devTools.queue(ReviewLoopAction(id: "resume-other", kind: .resume, projectID: nil,
-                                                 promptContext: nil, maxRounds: nil, loopID: otherID))
+                                                 projectContext: nil, maxRounds: nil, loopID: otherID))
         try await bridge.synchronize(targets: [target], threads: [])
         await fulfillment(of: [launched], timeout: 2)
         XCTAssertEqual(store.loops.first { $0.id == otherID }?.phase, .running)
@@ -50,7 +50,7 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
         XCTAssertEqual(driver.createCalls, 2)
         for id in [slowID, otherID] {
             try await devTools.queue(ReviewLoopAction(id: "stop-\(id)", kind: .stop, projectID: nil,
-                                                     promptContext: nil, maxRounds: nil, loopID: id))
+                                                     projectContext: nil, maxRounds: nil, loopID: id))
             try await bridge.synchronize(targets: [target], threads: [])
             await bridge.waitForOperations()
         }
@@ -69,10 +69,10 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
                 inspecting.fulfill()
             }
         }
-        try await devTools.queue(ReviewLoopAction(id: "resume", kind: .resume, projectID: nil, promptContext: nil, maxRounds: nil, loopID: loopID))
+        try await devTools.queue(ReviewLoopAction(id: "resume", kind: .resume, projectID: nil, projectContext: nil, maxRounds: nil, loopID: loopID))
         try await bridge.synchronize(targets: [target], threads: [])
         await fulfillment(of: [inspecting], timeout: 2)
-        try await devTools.queue(ReviewLoopAction(id: "stop", kind: .stop, projectID: nil, promptContext: nil, maxRounds: nil, loopID: loopID))
+        try await devTools.queue(ReviewLoopAction(id: "stop", kind: .stop, projectID: nil, projectContext: nil, maxRounds: nil, loopID: loopID))
         try await bridge.synchronize(targets: [target], threads: [])
         XCTAssertEqual(store.loops.first?.phase, .stopped)
         let deliveries = await devTools.deliveryCount
@@ -128,7 +128,7 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
         let store = ReviewTestStore()
         let coordinator = ReviewLoopCoordinator(store: store)
         try coordinator.apply(startAction(id: "start", kind: .start, projectID: project.id,
-                                          promptContext: nil, maxRounds: 2, loopID: nil), projects: [project])
+                                          projectContext: nil, maxRounds: 2, loopID: nil), projects: [project])
         await coordinator.advance(using: ReviewTestDriver(), threads: [])
         let loop = try XCTUnwrap(store.loops.first)
         let threadID = try XCTUnwrap(loop.rounds.last?.threadID)
@@ -146,7 +146,7 @@ final class ReviewLoopBridgeTests: ReviewLoopTestCase {
                 XCTAssertEqual(deleted.terminationStatus, 0)
             }
             try await devTools.queue(ReviewLoopAction(id: "stop-\(attempt)", kind: .stop, projectID: nil,
-                                                     promptContext: nil, maxRounds: nil, loopID: loop.id))
+                                                     projectContext: nil, maxRounds: nil, loopID: loop.id))
             try await bridge.synchronize(targets: [target], threads: [])
             await bridge.waitForOperations()
             XCTAssertEqual(store.loops.first?.phase, expected)
