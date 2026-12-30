@@ -92,7 +92,7 @@ final class ComposerInsertionWebTests: SerializedDashboardWebTestCase {
         XCTAssertEqual(values[0], values[1])
     }
 
-    func testTodoPasteWaitsForDestinationEditorDespiteSelectedSidebarRow() async throws {
+    func testTodoPasteWaitsForDestinationEditorAndIgnoresPartialDraftMatches() async throws {
         let webView = try await transferWebView()
         let result = try await webView.evaluateAsyncJavaScript("""
         (async () => {
@@ -102,20 +102,18 @@ final class ComposerInsertionWebTests: SerializedDashboardWebTestCase {
             setTimeout(() => {
               window.__oldDraft = composer.value;
               props.conversationId = 'destination';
-              composer.value = 'Destination draft';
+              composer.value = 'Todo details here. Todo titles elsewhere.';
               composer.setSelectionRange(composer.value.length, composer.value.length);
             }, 1200);
           });
           actions.chooseTodoThread(window.__transferFixture.item, document.getElementById('todo-row'));
           picker.value = 'destination';
           picker.onchange();
-          for (let attempt = 0; attempt < 200 && !composer.value.includes('Todo details'); attempt += 1) {
-            await new Promise(resolve => setTimeout(resolve, 25));
-          }
+          await window.__transferFixture.transfer;
           return [window.__oldDraft, composer.value];
         })()
         """) as? [String]
-        XCTAssertEqual(result, ["Previous draft", "Destination draft\n\nTodo title\n\nTodo details"])
+        XCTAssertEqual(result, ["Previous draft", "Todo details here. Todo titles elsewhere.\n\nTodo title\n\nTodo details"])
     }
 
     func testTodoPasteStopsWhenNavigationChangesWhilePresetIsPending() async throws {
@@ -212,6 +210,7 @@ final class ComposerInsertionWebTests: SerializedDashboardWebTestCase {
             isDestroyed: () => false, pageState: { open() {}, close() {} },
             threadReferencesForProject: () => [{ id: 'destination', title: 'Destination' }],
             getItems: () => [item],
+            runTransfer: operation => (window.__transferFixture.transfer = operation()),
           });
           window.__transferFixture = { props, item, actions, composer: document.querySelector('textarea'),
             picker: document.querySelector('[data-todo-paste-thread]') };

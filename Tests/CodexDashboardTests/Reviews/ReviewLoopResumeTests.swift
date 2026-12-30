@@ -13,6 +13,43 @@ final class ReviewLoopResumeTests: ReviewLoopTestCase {
         XCTAssertEqual(coordinator.loops[0].phase, .waiting)
     }
 
+    func testChangedRootBetweenRoundsBlocksEvenOnSameBranch() async throws {
+        let (coordinator, _, driver) = try make(limit: 2)
+        await completeFirstRound(coordinator, driver)
+        let root = coordinator.loops[0].workspaceRoot
+        driver.workspaceRoot = "/tmp/different-repository"
+        driver.commit = "unrelated"
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops[0].phase, .blocked)
+        XCTAssertEqual(coordinator.loops[0].workspaceRoot, root)
+        XCTAssertEqual(driver.createdThreads.count, 1)
+    }
+
+    func testResumeBeforeFixWaitsForFollowUpAndUsesCorrectedReview() async throws {
+        for interrupted in [false, true] {
+            let (coordinator, _, driver) = try make()
+            await coordinator.advance(using: driver, threads: [])
+            driver.review(priorities: [.p1])
+            await coordinator.advance(using: driver, threads: [])
+            driver.userFollowup()
+            await coordinator.advance(using: driver, threads: [])
+            XCTAssertEqual(coordinator.loops[0].phase, .blocked)
+
+            if interrupted { failLatest(driver, status: .interrupted) }
+            try coordinator.apply(action(.resume, for: coordinator), projects: [project])
+            await coordinator.advance(using: driver, threads: [])
+            await coordinator.advance(using: driver, threads: [])
+            XCTAssertFalse(coordinator.loops[0].rounds[0].fixRequested)
+            XCTAssertEqual(driver.prompts.count, interrupted ? 2 : 1)
+
+            driver.review(priorities: [])
+            await coordinator.advance(using: driver, threads: [])
+            XCTAssertEqual(coordinator.loops[0].phase, .completed)
+            XCTAssertEqual(coordinator.loops[0].rounds[0].review?.findings.count, 0)
+            XCTAssertEqual(driver.prompts.count, interrupted ? 2 : 1)
+        }
+    }
+
     func testCommittedChangesBetweenRoundsBecomeNextBaseline() async throws {
         for phase in [ReviewLoopPhase.waiting, .paused, .blocked] {
             let (coordinator, store, driver) = try make(limit: 2)

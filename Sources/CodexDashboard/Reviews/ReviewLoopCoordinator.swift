@@ -165,6 +165,9 @@ final class ReviewLoopCoordinator {
         guard let current = activeLoop(matching: updated.id, phase: .waiting) else { return }
         updated = current
         let root = FileSystemPath.canonicalPath(workspace.root)
+        if let originalRoot = updated.workspaceRoot, root != originalRoot {
+            throw ReviewLoopError("The project now resolves to a different workspace. Restore the original workspace or start a new loop.")
+        }
         try workspaceReservations.check(root, for: id)
         if hasOtherRunningTask(threads, root: workspace.root, excluding: nil) { return }
         guard workspace.git?.isClean != false else { throw ReviewLoopError("Commit or set aside existing changes before starting a review. The loop will not commit unrelated work.") }
@@ -248,13 +251,12 @@ final class ReviewLoopCoordinator {
             try await submitReview(loop: updated, round: round, workspace: workspace, using: driver, threadID: threadID)
             return
         }
-        guard let reviewTurn = round.reviewTurnID.flatMap({ id in thread.turns.first { $0.id == id } }) ?? thread.turns.first,
-              round.reviewTurnID == nil || round.reviewTurnID == reviewTurn.id,
+        guard let latest = thread.turns.last,
+              round.reviewTurnID == nil || thread.turns.contains(where: { $0.id == round.reviewTurnID }),
               round.allowsFollowUpTurns || thread.turns.count <= (round.fixRequested ? 2 : 1) else {
             throw ReviewLoopError("The review chat has an unexpected turn. Inspect it before starting a new loop.")
         }
-        if wasResumed,
-           let latest = thread.turns.last, [.interrupted, .failed].contains(latest.status) {
+        if wasResumed, [.interrupted, .failed].contains(latest.status) {
             if let verification = round.fixVerification {
                 guard verification.turnID != nil else {
                     throw ReviewLoopError("The verification launch was not acknowledged. Inspect the chat; it will not be sent twice.")
@@ -271,7 +273,7 @@ final class ReviewLoopCoordinator {
             return
         }
         if wasResumed, let verification = round.fixVerification, verification.turnID != nil,
-           let latest = thread.turns.last, latest.status == .completed, latest.id != verification.turnID {
+           latest.status == .completed, latest.id != verification.turnID {
             // Resume explicitly reconciles a corrected verification report from the same chat.
             round.fixVerification?.turnID = latest.id
             updated.rounds[updated.rounds.count - 1] = round
@@ -281,14 +283,15 @@ final class ReviewLoopCoordinator {
             try await continueAfterExtensionReload(loop: updated, round: round, thread: thread, using: driver, threads: threads, threadID: threadID)
             return
         }
-        if round.review == nil {
-            try await acceptReviewReport(round.allowsFollowUpTurns ? thread.turns.last! : reviewTurn, loop: updated, round: round,
-                                         using: driver, threads: threads, threadID: threadID)
-        } else if !round.fixRequested {
-            try await submitFixTurn(loop: updated, round: round,
-                                    using: driver, threads: threads, threadID: threadID)
-        } else {
+        if round.fixRequested {
             try await reconcileFixResult(thread: thread, loop: updated, round: round,
+                                         using: driver, threads: threads, threadID: threadID)
+        } else if round.review == nil || latest.id != round.reviewTurnID {
+            // A follow-up can supersede the accepted report before the first fix starts.
+            try await acceptReviewReport(latest, loop: updated, round: round,
+                                         using: driver, threads: threads, threadID: threadID)
+        } else {
+            try await submitFixTurn(loop: updated, round: round,
                                     using: driver, threads: threads, threadID: threadID)
         }
     }
@@ -643,6 +646,7 @@ final class ReviewLoopCoordinator {
             var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
             let index = current.rounds.count - 1
             if reason == .extensionReload { current.rounds[index].extensionReloadContinuationPending = false }
+            if !round.fixRequested { current.rounds[index].review = nil }
             current.rounds[index].allowsFollowUpTurns = true
             current.message = message
             try self.persist(current)

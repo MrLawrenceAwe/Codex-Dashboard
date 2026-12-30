@@ -120,16 +120,16 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
     // Rendered text preserves paragraph boundaries; textContent joins them.
     // Browsers can render paragraph spacing as multiple newlines.
     const normalizeText = (text) => text.replace(/\r\n?/g, '\n').replace(/\n+/g, '\n');
-    const containsText = (editor) => {
-      const text = normalizeText(editor?.value ?? editor?.innerText ?? '');
-      return text.includes(normalizeText(item.title)) && (!item.body || text.includes(normalizeText(item.body)));
-    };
+    const normalizedContent = normalizeText(content);
+    const containsText = (editor) =>
+      normalizeText(editor?.value ?? editor?.innerText ?? '').includes(normalizedContent);
     const reportTransferFailure = () => {
       if (isNewChat && activeComposer()) showComposerWarning(
         activeComposer(),
         'Could not insert this to-do in the new chat. Return to To-dos and try again.',
       );
     };
+    let insertedText = false;
     let imageComposer = null;
     for (let attempt = 0; attempt < 3 && !isDestroyed(); attempt += 1) {
       if (!isDestination()) return false;
@@ -138,9 +138,13 @@ function createTodoComposerActions({ isDestroyed, pageState, threadReferencesFor
         await domUtils.delay(100);
         continue;
       }
-      if (!containsText(editor) && !composerAdapter.insert(content)) {
-        reportTransferFailure();
-        return false;
+      // Only deduplicate retries of this transfer. Existing draft text may match the to-do.
+      if (!insertedText || !containsText(editor)) {
+        if (!composerAdapter.insert(content)) {
+          reportTransferFailure();
+          return false;
+        }
+        insertedText = true;
       }
       if (image && imageComposer !== editor) {
         if (!await composerAdapter.attachImage(image)) {

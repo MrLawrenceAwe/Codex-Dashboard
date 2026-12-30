@@ -43,7 +43,10 @@ function harness({ missingEditor = false, presetFails = false, newChat = false, 
     },
     todoImageStore: { load: async items => items },
     composerModelPicker: { applyPreset: async () => !presetFails },
-    composerAdapter: { insert: content => { composer.innerText = content; return true; } },
+    composerAdapter: { insert: content => {
+      composer.innerText = [composer.innerText, content].filter(Boolean).join('\n\n');
+      return true;
+    } },
   };
   const create = vm.runInNewContext(`${source}\ncreateTodoComposerActions`, context);
   const actions = create({ isDestroyed: () => false,
@@ -59,6 +62,14 @@ function harness({ missingEditor = false, presetFails = false, newChat = false, 
     openNewChat: () => actions.openTodoInNewThread(item),
   };
 }
+
+test('a title already present in a longer draft still gets pasted', async () => {
+  const state = harness();
+  state.composer.innerText = 'Review release notes tomorrow';
+  await state.paste();
+  assert.equal(state.composer.innerText, 'Review release notes tomorrow\n\nReview release');
+  assert.equal(state.notice.hidden, true);
+});
 
 test('both transfer entry points use the supplied operation runner', async () => {
   let transfers = 0;
