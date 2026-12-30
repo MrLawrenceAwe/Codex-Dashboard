@@ -147,10 +147,13 @@ final class TodoImagesWebTests: SerializedDashboardWebTestCase {
               mockTodoProjectNewChat('dashboard', () => {
                 const composer = document.createElement('textarea');
                 composer.placeholder = 'Do anything';
-                composer.addEventListener('paste', (event) => {
+                composer.addEventListener('paste', async (event) => {
                   const file = event.clipboardData?.files?.[0];
-                  window.__todoHandoffImage = file ? [file.name, file.type, file.size] : null;
                   event.preventDefault();
+                  if (file) {
+                    const bytes = new Uint8Array(await file.arrayBuffer());
+                    window.__todoHandoffImage = [file.name, file.type, bytes.join(',')];
+                  }
                 });
                 const host = document.createElement('form');
                 host['__reactFiber$test'] = { memoizedProps: {
@@ -171,7 +174,7 @@ final class TodoImagesWebTests: SerializedDashboardWebTestCase {
         let result = try await webView.evaluateAsyncJavaScript(
             "[document.querySelector('textarea[placeholder=\"Do anything\"]').value, ...window.__todoHandoffImage]"
         ) as? [AnyHashable]
-        XCTAssertEqual(result, ["Review the image", "handoff.png", "image/png", 4])
+        XCTAssertEqual(result, ["Review the image", "handoff.png", "image/png", "137,80,78,71"])
     }
 
     func testTodoImageCanBePastedDuringAdditionReplacedAndPreservedWhenCompleted() async throws {

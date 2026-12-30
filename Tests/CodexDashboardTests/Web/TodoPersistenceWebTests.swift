@@ -5,6 +5,71 @@ import XCTest
 
 @MainActor
 final class TodoPersistenceWebTests: SerializedDashboardWebTestCase {
+    func testDeleteCompletedOnlyRemovesVisibleMatches() async throws {
+        let view = try await webView()
+        let result = try await view.evaluateAsyncJavaScript("""
+        (async () => {
+          const store = window.__todoStoreForTests;
+          const task = (title, id, tag, completed = true) => ({
+            ...store.create({ title, project: { id, name: id }, tags: [tag] }), completed,
+          });
+          await store.save([task('Match', 'A', 'Work'), task('Other project', 'B', 'Work'),
+            task('Other tag', 'A', 'Home'), task('Open', 'A', 'Work', false)], ['Work', 'Home']);
+          window.dispatchEvent(new StorageEvent('storage', { key: store.storageKey }));
+          window.__codexDashboard.openTodos();
+          document.querySelector('[data-todo-filter="all"]').click();
+          for (const [filter, value] of [['project', 'A'], ['tag', 'Work']]) {
+            const select = document.querySelector('[data-todo-' + filter + '-filter]');
+            select.value = value;
+            select.dispatchEvent(new Event('change'));
+          }
+          const clear = document.querySelector('[data-todo-clear-completed]');
+          const visible = [...document.querySelectorAll('[data-todo-title]')].map(row => row.value);
+          clear.click();
+          await window.__waitForTodoSaves();
+          return [visible.join(','), store.load().map(item => item.title).join(','), clear.hidden];
+        })()
+        """) as? [AnyHashable]
+        XCTAssertEqual(result, ["Match,Open", "Other project,Other tag,Open", true])
+    }
+
+    func testRepeatedTextEditsReuseHydratedImages() async throws {
+        let view = try await webView()
+        _ = try await view.evaluateAsyncJavaScript("""
+        (async () => {
+          const store = window.__todoStoreForTests;
+          const image = { dataURL: 'data:image/png;base64,AAAA', name: 'photo.png' };
+          await store.save([store.create({ title: 'Text' }), store.create({ title: 'Photo', image })], []);
+          window.dispatchEvent(new StorageEvent('storage', { key: store.storageKey }));
+          window.__codexDashboard.openTodos();
+          window.editTitle = async value => {
+            const title = document.querySelector('[data-todo-title]');
+            title.value = value;
+            title.dispatchEvent(new Event('change', { bubbles: true }));
+            await window.__waitForTodoSaves();
+          };
+        })()
+        """)
+        try await DashboardWebTestHarness.waitForJavaScript(
+            "document.querySelector('[data-todo-image-preview]') !== null", in: view)
+        let result = try await view.evaluateAsyncJavaScript("""
+        (async () => {
+          await window.editTitle('First');
+          let scans = 0;
+          const match = String.prototype.match;
+          String.prototype.match = function(pattern) {
+            if (this.startsWith('data:image/')) scans++;
+            return match.call(this, pattern);
+          };
+          try { await window.editTitle('Second'); }
+          finally { String.prototype.match = match; }
+          const items = window.__todoStoreForTests.load();
+          return [scans, items[0].title, items[1].image.name];
+        })()
+        """) as? [AnyHashable]
+        XCTAssertEqual(result, [0, "Second", "photo.png"])
+    }
+
     func testListSizingBatchesLayoutReadsAndKeepsTitleHeights() async throws {
         let view = try await webView()
         view.frame = CGRect(x: 0, y: 0, width: 1000, height: 700)

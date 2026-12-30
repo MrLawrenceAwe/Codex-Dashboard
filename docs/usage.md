@@ -88,7 +88,8 @@ With Codex closed or integration disabled, export uses the saved native library.
 **To-dos** stores tasks with details, tags, projects, linked chats, images, and model
 settings. Right-click a sidebar chat and choose **Add to To-dos**; a chat already
 linked to an open to-do shows **Already in To-dos**. Tasks can be edited, completed,
-filtered, or deleted. Deleting a tag removes it from all to-dos.
+filtered, or deleted. **Delete completed** removes only completed tasks visible
+under the current project and tag filters. Deleting a tag removes it from all to-dos.
 **Save model settings** stores settings on the to-do for its next transfer to a chat.
 
 For an open to-do with a project, **Paste into chat…** lets you choose a project

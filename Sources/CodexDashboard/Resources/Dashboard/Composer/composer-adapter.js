@@ -72,7 +72,9 @@ const composerAdapter = (() => {
       if (separator < 0) return false;
       const encoded = image.dataURL.slice(separator + 1);
       const decoded = atob(encoded);
-      const bytes = Uint8Array.from(decoded, (character) => character.charCodeAt(0));
+      // Copy the binary string directly, avoiding a callback and iterator per byte.
+      const bytes = new Uint8Array(decoded.length);
+      for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
       const file = new File([bytes], image.name || 'Attached image', { type: image.type });
       const clipboard = new DataTransfer();
       clipboard.items.add(file);

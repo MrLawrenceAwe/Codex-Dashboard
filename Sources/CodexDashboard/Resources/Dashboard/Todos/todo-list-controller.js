@@ -134,16 +134,20 @@ function createTodoList({
     }
   }
 
+  function restoreImage(item, image) {
+    const stored = item.image;
+    if (!stored || stored.dataURL || !image?.dataURL || stored.storageKey !== image.storageKey) return item;
+    // IndexedDB keys identify immutable bytes. Keep the validated object across
+    // storage refreshes unless another window changed the attachment metadata.
+    const sameMetadata = stored.name === image.name && stored.type === image.type && stored.size === image.size;
+    return { ...item, image: sameMetadata ? image : { ...stored, dataURL: image.dataURL } };
+  }
+
   function loadItemImages() {
     todoImageStore.load(items).then((hydratedItems) => {
       if (destroyed) return;
       const hydratedImages = new Map(hydratedItems.map((item) => [item.id, item.image]));
-      const hydrate = (item) => {
-        const image = hydratedImages.get(item.id);
-        if (!item.image || item.image.dataURL || !image?.dataURL
-          || item.image.storageKey !== image.storageKey) return item;
-        return { ...item, image: { ...item.image, dataURL: image.dataURL } };
-      };
+      const hydrate = (item) => restoreImage(item, hydratedImages.get(item.id));
       const updatedImages = [];
       items = items.map((item) => {
         const updated = hydrate(item);
@@ -175,12 +179,7 @@ function createTodoList({
     const loadedItems = store.load();
     const imagesByID = new Map(items.filter((item) => item.image?.dataURL)
       .map((item) => [item.id, item.image]));
-    items = loadedItems.map((item) => {
-      const image = imagesByID.get(item.id);
-      return item.image && !item.image.dataURL && image?.storageKey === item.image.storageKey
-        ? { ...item, image: { ...item.image, dataURL: image.dataURL } }
-        : item;
-    });
+    items = loadedItems.map((item) => restoreImage(item, imagesByID.get(item.id)));
     availableTags = store.loadTags(items);
     savedItems = items;
     savedTags = availableTags;
@@ -288,7 +287,9 @@ function createTodoList({
       render();
     });
     page.querySelector('[data-todo-clear-completed]').addEventListener('click', () => {
-      void commitItems(items.filter((item) => !item.completed));
+      const visible = todoQuery.visibleItems(items, filterMode, projectFilter, tagFilter);
+      const removed = new Set(visible.filter((item) => item.completed));
+      if (removed.size) void commitItems(items.filter((item) => !removed.has(item)));
     });
   }
 

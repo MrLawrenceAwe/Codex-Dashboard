@@ -102,10 +102,10 @@ const todoListView = (() => {
           : button.dataset.todoFilter === 'completed' ? completedCount : items.length
       );
     });
-    page.querySelector('[data-todo-clear-completed]').hidden = completedCount === 0;
     updateFilterOptions(filterProjects, availableTags, items, filters);
     const list = page.querySelector('[data-todo-list]');
     const visible = todoQuery.visibleItems(items, filterMode, filters.project, filters.tag);
+    page.querySelector('[data-todo-clear-completed]').hidden = !visible.some((item) => item.completed);
     if (!visible.length) {
       const message = !items.length ? 'No to-dos yet'
         : filters.project || filters.tag ? 'No matching to-dos'
