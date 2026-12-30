@@ -99,6 +99,24 @@ final class SharedProjectCatalogTests: XCTestCase {
         catalog.observe(replicaID: "other", snapshot: [project("b", "Renamed from other")])
         XCTAssertEqual(catalog.projects[id]?.name, "Renamed from main")
     }
+    func testReplacementRegistrationPreservesSharedIdentityAndEdits() throws {
+        var catalog = setup()
+        let id = try XCTUnwrap(catalog.replicas["main"]?.links["a"])
+        catalog.observePinned(replicaID: "main", appServerProjectIDs: ["a"])
+        var replacement = project("new", "Renamed")
+        replacement.metadata[SharedProjectCatalog.marker] = id
+        catalog.observe(replicaID: "main", snapshot: [replacement])
+        catalog.observePinned(replicaID: "main", appServerProjectIDs: ["new"])
+
+        XCTAssertEqual(catalog.replicas["main"]?.links, ["new": id])
+        XCTAssertEqual(catalog.replicas["main"]?.retiredAppServerProjectIDs, ["a"])
+        XCTAssertEqual(catalog.replicas["other"]?.links["b"], id)
+        XCTAssertFalse(catalog.deleted.contains(id))
+        XCTAssertEqual(catalog.projects[id]?.name, "Renamed")
+        XCTAssertEqual(catalog.order, [id])
+        XCTAssertEqual(catalog.pinned, [id])
+    }
+
     func testRemovalWinsOverStaleOfflineReplicaAndNewFolderCanBeAddedAgain() throws {
         var catalog = setup()
         let id = try XCTUnwrap(catalog.replicas["main"]?.links["a"])

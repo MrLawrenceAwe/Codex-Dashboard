@@ -47,6 +47,36 @@ final class ReviewFixVerificationTests: ReviewLoopTestCase {
         XCTAssertEqual(driver.publicationReconciledRevisions, [nil, "merged"])
     }
 
+    func testCompetingChatDuringPublicationBlocksMergeUntilResume() async throws {
+        let (_, store, driver) = try make(limit: 1)
+        store.loops[0].pushToRemote = true
+        let reservations = ReviewWorkspaceReservations()
+        let coordinator = ReviewLoopCoordinator(store: store, workspaceReservations: reservations)
+        try coordinator.apply(action(.resume, for: coordinator), projects: [project])
+        await coordinator.advance(using: driver, threads: [])
+        driver.review(priorities: [.p1])
+        await coordinator.advance(using: driver, threads: [])
+        await coordinator.advance(using: driver, threads: [])
+        driver.finish(findings: 1, commit: "fixed")
+        driver.integrateRemoteOnPush = true
+        let competing = ThreadSummary.fixture(id: "other", checkoutPath: project.path, runState: .running)
+        driver.onPublish = { reservations.monitorChats(from: store) { [competing] } }
+
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(coordinator.loops[0].phase, .blocked)
+        XCTAssertEqual(driver.commit, "fixed")
+        XCTAssertNil(store.loops[0].rounds[0].reconciledRevision)
+        XCTAssertTrue(driver.pushedCommits.isEmpty)
+
+        reservations.stopMonitoringChats(from: store)
+        driver.onPublish = nil
+        try coordinator.apply(action(.resume, for: coordinator), projects: [project])
+        await coordinator.advance(using: driver, threads: [])
+        XCTAssertEqual(driver.commit, "merged")
+        XCTAssertEqual(driver.prompts.count, 3)
+        XCTAssertEqual(store.loops[0].rounds[0].fixVerification?.targetRevision, "merged")
+    }
+
     func testCompetingChatDelaysVerificationAndRetainsTheReconciledRevision() async throws {
         let (_, store, driver) = try make(limit: 1)
         store.loops[0].pushToRemote = true

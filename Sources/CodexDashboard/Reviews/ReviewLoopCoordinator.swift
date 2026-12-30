@@ -218,7 +218,7 @@ final class ReviewLoopCoordinator {
                                                expectedWorkspace: workspace, prompt: ReviewPrompts.reviewPrompt(for: loop),
                                                kind: .review(loop.priorityLimit), selection: loop.reviewSelection,
                                                speed: loop.speed) {
-            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            var current = try self.checkWorkspaceAccess(loop.id, at: workspace.root, threadID: threadID)
             current.rounds[current.rounds.count - 1].reviewSubmissionPending = nil
             try self.persist(current)
         }
@@ -341,7 +341,7 @@ final class ReviewLoopCoordinator {
                                             expectedWorkspace: workspace,
                                             prompt: ReviewPrompts.fixPrompt(for: updated, round: round),
                                             kind: .fix, selection: updated.fixSelection, speed: updated.speed) {
-            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            var current = try self.checkWorkspaceAccess(loop.id, at: workspace.root, threadID: threadID)
             current.rounds[current.rounds.count - 1].fixRequested = true
             current.message = "Addressing the \(current.priorityLimit.map { "\($0.rangeLabel) " } ?? "")findings in review \(round.number)" + (workspace.kind == .folder ? ", then verifying the files." : ", then committing.")
             try self.persist(current)
@@ -444,7 +444,7 @@ final class ReviewLoopCoordinator {
             prompt: mismatch.summary + "\n\n" + ReviewPrompts.correctFixReport(for: loop, review: review),
             kind: .fix, selection: loop.fixSelection, speed: loop.speed
         ) {
-            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            var current = try self.checkWorkspaceAccess(loop.id, at: workspace.root, threadID: threadID)
             let index = current.rounds.count - 1
             current.rounds[index].fixReportCorrectionRevision = workspace.revision
             current.rounds[index].fixTurnID = nil
@@ -472,7 +472,7 @@ final class ReviewLoopCoordinator {
             reportedCommit, at: updated.project.path, expectedWorkspace: workspace,
             reconciledRevision: round.reconciledRevision
         ) {
-            _ = try self.checkActive(loop.id, at: workspace.root)
+            _ = try self.checkWorkspaceAccess(loop.id, at: workspace.root, threadID: threadID)
         }
         if case .verificationRequired(let workspace) = publication {
             try await submitFixVerification(loop: updated, round: round, sourceFixTurnID: sourceFixTurnID,
@@ -559,7 +559,7 @@ final class ReviewLoopCoordinator {
             threadID: threadID, projectPath: updated.project.path, expectedWorkspace: workspace,
             prompt: ReviewPrompts.verifyFix(for: updated, round: round, targetRevision: workspace.revision),
             kind: .review(updated.priorityLimit), selection: updated.reviewSelection, speed: updated.speed) {
-            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            var current = try self.checkWorkspaceAccess(loop.id, at: workspace.root, threadID: threadID)
             let index = current.rounds.count - 1
             current.rounds[index].fixVerification = ReviewFixVerification(
                 sourceFixTurnID: sourceFixTurnID, targetRevision: workspace.revision)
@@ -643,7 +643,7 @@ final class ReviewLoopCoordinator {
             prompt: prompt,
             kind: round.fixRequested ? .fixContinuation : .review(updated.priorityLimit),
             selection: round.fixRequested ? updated.fixSelection : updated.reviewSelection, speed: updated.speed) {
-            var current = try self.checkBeforeTurn(loop.id, at: workspace.root, threadID: threadID)
+            var current = try self.checkWorkspaceAccess(loop.id, at: workspace.root, threadID: threadID)
             let index = current.rounds.count - 1
             if reason == .extensionReload { current.rounds[index].extensionReloadContinuationPending = false }
             if !round.fixRequested { current.rounds[index].review = nil }
@@ -761,20 +761,15 @@ final class ReviewLoopCoordinator {
         return loop
     }
 
-    private func checkActive(_ id: UUID, at root: String) throws -> ReviewLoop {
-        guard !storageFailed, let loop = activeLoop(matching: id, phase: .running) else { throw CancellationError() }
-        try workspaceReservations.check(root, for: id)
-        return loop
-    }
-
     private var competingChatError: ReviewLoopError {
         ReviewLoopError("Another chat is running in this workspace. Inspect its changes before continuing.")
     }
 
-    // The driver calls this after its final workspace inspection. Record submission
-    // intent only after the fresh activity check, before sending the request.
-    private func checkBeforeTurn(_ id: UUID, at root: String, threadID: String) throws -> ReviewLoop {
-        let loop = try checkActive(id, at: root)
+    // Recheck live activity after asynchronous inspections and remote fetches,
+    // immediately before starting a turn or mutating Git state.
+    private func checkWorkspaceAccess(_ id: UUID, at root: String, threadID: String) throws -> ReviewLoop {
+        guard !storageFailed, let loop = activeLoop(matching: id, phase: .running) else { throw CancellationError() }
+        try workspaceReservations.check(root, for: id)
         guard !workspaceReservations.hasRunningChat(in: FileSystemPath.canonicalPath(root), excluding: threadID) else {
             throw competingChatError
         }

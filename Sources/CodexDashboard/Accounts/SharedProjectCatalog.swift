@@ -38,16 +38,13 @@ struct SharedProjectCatalog: Codable, Equatable {
         let fresh = replicas[replicaID] == nil
         var replica = replicas[replicaID] ?? Replica()
         let present = Set(snapshot.map(\.id))
-        if !fresh {
-            for (appServerProjectID, sharedID) in replica.links where !present.contains(appServerProjectID) {
-                if replica.observed[appServerProjectID] != nil {
-                    replica.retiredAppServerProjectIDs.insert(appServerProjectID)
-                    projects.removeValue(forKey: sharedID)
-                    order.removeAll { $0 == sharedID }
-                    deleted.insert(sharedID)
-                    pinned.removeAll { $0 == sharedID }
-                }
-            }
+        // A replacement registration can carry the same shared ID. Keep its
+        // previous values for merging edits until all markers have been matched.
+        var missing: [String: Value] = [:]
+        for (appServerProjectID, sharedID) in replica.links where !present.contains(appServerProjectID) {
+            guard let base = replica.observed[appServerProjectID] else { continue }
+            replica.retiredAppServerProjectIDs.insert(appServerProjectID)
+            missing[sharedID] = base
         }
         var claimed = Set(replica.links.filter { present.contains($0.key) }.map(\.value))
         var added = Set<String>()
@@ -73,7 +70,7 @@ struct SharedProjectCatalog: Codable, Equatable {
             guard let id = sharedID else { continue }
             claimed.insert(id)
             replica.links[project.id] = id
-            if let base = replica.observed[project.id], var merged = projects[id] {
+            if let base = replica.observed[project.id] ?? missing[id], var merged = projects[id] {
                 if value.name != base.name { merged.name = value.name }
                 if value.roots != base.roots { merged.roots = value.roots }
                 for key in Set(base.metadata.keys).union(value.metadata.keys) where base.metadata[key] != value.metadata[key] {
@@ -81,6 +78,12 @@ struct SharedProjectCatalog: Codable, Equatable {
                 }
                 projects[id] = merged
             }
+        }
+        for sharedID in missing.keys where !claimed.contains(sharedID) {
+            projects.removeValue(forKey: sharedID)
+            order.removeAll { $0 == sharedID }
+            deleted.insert(sharedID)
+            pinned.removeAll { $0 == sharedID }
         }
         let currentOrder = snapshot.compactMap { replica.links[$0.id] }.filter { projects[$0] != nil }
         let common = Set(currentOrder).intersection(replica.order)
