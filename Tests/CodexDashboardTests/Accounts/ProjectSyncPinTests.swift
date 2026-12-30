@@ -4,6 +4,26 @@ import XCTest
 
 @MainActor
 final class ProjectSyncPinTests: XCTestCase {
+    func testReplacementWritesNewSidebarIDWithoutLosingPinOrOrder() async throws {
+        let renderer = try await Renderer()
+        defer { DashboardWebTestHarness.releaseWebViews() }
+        let connection = ProjectSyncConnection(
+            endpoint: .init(id: "main", home: URL(fileURLWithPath: "/tmp"), port: 0), client: renderer)
+        try await renderer.setPins(["project"])
+        let projects = ["replacement", "second", "third"].map {
+            CodexProject(id: $0, name: $0, roots: [.init(path: "/tmp/\($0)")])
+        }
+        let applied = try await connection.setPresentation(
+            order: projects.map(\.id), pinned: ["replacement"], snapshot: projects,
+            removingAppServerProjectIDs: ["project"], observedSidebarOrder: ["project", "second", "third"],
+            observedSidebarPins: ["project"])
+        XCTAssertTrue(applied)
+        let pins = try await connection.pinned(in: projects)
+        let order = try await renderer.webView.evaluateJavaScript("window.order") as? [String]
+        XCTAssertEqual(pins, ["replacement"])
+        XCTAssertEqual(order, projects.map(\.id))
+    }
+
     func testConcurrentPinAndUnpinDeferStalePresentationWrites() async throws {
         let renderer = try await Renderer()
         defer { DashboardWebTestHarness.releaseWebViews() }

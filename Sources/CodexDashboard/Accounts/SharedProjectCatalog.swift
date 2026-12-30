@@ -20,10 +20,12 @@ struct SharedProjectCatalog: Codable, Equatable {
         var observed: [String: Value] = [:]
         var order: [String] = []
         var pinned: [String]?
+        // Retain the previous identity until the sidebar has caught up, even across restarts.
+        var replacedLinks: [String: String]?
         var retiredAppServerProjectIDs = Set<String>()
 
         private enum CodingKeys: String, CodingKey {
-            case links, observed, order, pinned
+            case links, observed, order, pinned, replacedLinks
             case retiredAppServerProjectIDs = "retiredLocalIDs"
         }
     }
@@ -34,7 +36,7 @@ struct SharedProjectCatalog: Codable, Equatable {
     var deleted = Set<String>()
     var replicas: [String: Replica] = [:]
 
-    mutating func observe(replicaID: String, snapshot: [CodexProject]) {
+    mutating func observe(replicaID: String, snapshot: [CodexProject], presentation: ProjectListPresentation? = nil) {
         let fresh = replicas[replicaID] == nil
         var replica = replicas[replicaID] ?? Replica()
         let present = Set(snapshot.map(\.id))
@@ -85,7 +87,29 @@ struct SharedProjectCatalog: Codable, Equatable {
             deleted.insert(sharedID)
             pinned.removeAll { $0 == sharedID }
         }
-        let currentOrder = snapshot.compactMap { replica.links[$0.id] }.filter { projects[$0] != nil }
+        var currentOrder = snapshot.compactMap { replica.links[$0.id] }.filter { projects[$0] != nil }
+        var pins = presentation?.pinnedAppServerProjectIDs
+        if let presentation, !missing.isEmpty || replica.replacedLinks != nil {
+            // Only carry a retired ID while the sidebar still uses it for a live replacement.
+            var currentIDs: [String: String] = [:]
+            for project in snapshot {
+                if let id = replica.links[project.id] { currentIDs[id] = project.id }
+            }
+            let referenced = presentation.referencedProjectIDs
+            let links = replica.links.merging(replica.replacedLinks ?? [:]) { current, _ in current }
+            let replaced = links.filter { key, id in
+                !present.contains(key) && referenced.contains(key) && currentIDs[id] != nil
+            }
+            replica.replacedLinks = replaced.isEmpty ? nil : replaced
+            if !replaced.isEmpty {
+                let replacements = replaced.compactMapValues { currentIDs[$0] }
+                let ordered = presentation.resolve(presentation.sidebarOrderIDs, replacements: replacements)
+                    .compactMap { replica.links[$0] }.filter { projects[$0] != nil }
+                let known = Set(ordered)
+                currentOrder = ordered + currentOrder.filter { !known.contains($0) }
+                pins = presentation.resolve(presentation.sidebarPinnedIDs, replacements: replacements)
+            }
+        }
         let common = Set(currentOrder).intersection(replica.order)
         let observedOrder = currentOrder.filter { common.contains($0) }
         if replica.order.filter({ common.contains($0) }) != observedOrder {
@@ -112,6 +136,7 @@ struct SharedProjectCatalog: Codable, Equatable {
         replica.observed = Dictionary(uniqueKeysWithValues: snapshot.map { ($0.id, Value($0)) })
         replica.order = currentOrder
         replicas[replicaID] = replica
+        if let pins { observePinned(replicaID: replicaID, appServerProjectIDs: pins) }
     }
 
     mutating func observePinned(replicaID: String, appServerProjectIDs: [String]) {

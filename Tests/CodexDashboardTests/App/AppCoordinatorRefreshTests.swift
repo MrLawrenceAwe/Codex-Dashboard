@@ -5,6 +5,41 @@ import XCTest
 
 @MainActor
 extension AppCoordinatorTests {
+    func testSavedProjectRecoversAfterMissedGitUpdate() async throws {
+        let path = "/tmp/project"
+        let provider = MutableProjectGitStatusProvider(status: .clean)
+        let coordinator = makeAppCoordinator(
+            catalogProvider: StubCatalogProvider(catalog: ThreadCatalog(
+                threads: [], totalThreadCount: 0, savedProjectNames: [path: "Project"])),
+            projectGitStatusProvider: provider, observeFileChanges: false)
+        _ = try await coordinator.refreshThreadState()
+        try await waitUntil { coordinator.savedProjectGitStatuses[path] == .clean }
+
+        // A transition invalidates the coordinator's update after the service cached it.
+        await provider.setStatus(.uncommittedChanges)
+        let missed = await coordinator.threadSnapshotService.updateProjectGitStatuses(in: [])
+        XCTAssertEqual(missed?[path], .uncommittedChanges)
+        await coordinator.updateProjectGitStatuses()
+        _ = try await coordinator.refreshThreadState()
+        XCTAssertEqual(coordinator.savedProjectGitStatuses[path], .uncommittedChanges)
+    }
+
+    func testInitialGitScanCombinesSavedAndMonitoredProjects() async throws {
+        let provider = MutableProjectGitStatusProvider(status: .clean)
+        let coordinator = makeAppCoordinator(
+            catalogProvider: StubCatalogProvider(catalog: ThreadCatalog(
+                threads: [.fixture(checkoutPath: "/tmp/both"), .fixture(id: "chat", checkoutPath: "/tmp/chat")],
+                totalThreadCount: 2, savedProjectNames: ["/tmp/both": "Both", "/tmp/saved": "Saved"])),
+            projectGitStatusProvider: provider, observeFileChanges: false)
+        _ = try await coordinator.refreshThreadState()
+        try await waitUntil {
+            coordinator.savedProjectGitStatuses.count == 2 &&
+                coordinator.threads.allSatisfy { $0.projectGitStatus == .clean }
+        }
+        let requests = await provider.requestCount()
+        XCTAssertEqual(requests, 1)
+    }
+
     func testRestartAndAccountPreflightsDrainReviewsBeforeCheckingRunningChats() async throws {
         for accountChange in [false, true] {
             let catalog = SequencedCatalogProvider(catalogs: [ThreadCatalog(

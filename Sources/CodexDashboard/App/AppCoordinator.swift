@@ -369,20 +369,21 @@ final class AppCoordinator: ObservableObject {
     func applyThreadSnapshot(
         _ updatedThreads: [ThreadSummary],
         totalCount: Int? = nil,
-        refreshedAt: Date? = nil
+        refreshedAt: Date? = nil,
+        newlySavedPaths: Set<String> = []
     ) {
         let previousProjectPaths = Self.liveMonitoredProjectPaths(in: threads)
         let updatedProjectPaths = Self.liveMonitoredProjectPaths(in: updatedThreads)
-        let newlyMonitoredProjectPaths = updatedProjectPaths.subtracting(previousProjectPaths)
+        let pathsToRefresh = updatedProjectPaths.subtracting(previousProjectPaths).union(newlySavedPaths)
         let freeSlots = max(0, Self.maximumLiveMonitoredProjectCount - updatedProjectPaths.count)
         let additionalPaths = Set(savedProjectNames.keys).subtracting(updatedProjectPaths).sorted().prefix(freeSlots)
         refreshScheduler.updateProjectPaths(updatedProjectPaths.union(additionalPaths))
         if threads != updatedThreads { threads = updatedThreads }
         if let totalCount, totalThreadCount != totalCount { totalThreadCount = totalCount }
         if let refreshedAt { lastSuccessfulRefresh = refreshedAt }
-        if !newlyMonitoredProjectPaths.isEmpty {
+        if !pathsToRefresh.isEmpty {
             Task { @MainActor [weak self] in
-                await self?.updateProjectGitStatuses(projectPaths: newlyMonitoredProjectPaths)
+                await self?.updateProjectGitStatuses(projectPaths: pathsToRefresh)
             }
         }
     }

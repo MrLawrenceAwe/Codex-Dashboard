@@ -3,10 +3,11 @@ import Foundation
 /// Native sidebar IDs may predate app-server IDs. Translate the existing mapping
 /// rather than copying account state or writing a running app's preferences file.
 struct ProjectListPresentation {
-    let orderedAppServerProjectIDs: [String]
-    let pinnedAppServerProjectIDs: [String]
+    var orderedAppServerProjectIDs: [String] { resolve(sidebarOrderIDs) }
+    var pinnedAppServerProjectIDs: [String] { resolve(sidebarPinnedIDs) }
     let sidebarOrderIDs: [String]
     let sidebarPinnedIDs: [String]
+    private let projectIDsBySidebarID: [String: String]
     private let unresolvedSidebarIDs: Set<String>
     let inactiveAliasesByAppServerProjectID: [String: Set<String>]
     private let sidebarIDsByAppServerID: [String: String]
@@ -40,14 +41,6 @@ struct ProjectListPresentation {
             else { return false }
             return key != (sidebarIDsByAppServerID[appServerProjectID] ?? appServerProjectID)
         })
-        func translate(_ key: String) -> [String] {
-            var seen = Set<String>()
-            return (state[key] as? [String] ?? []).compactMap {
-                let id = appServerProjectIDs.contains($0) ? $0 : appServerIDsBySidebarAlias[$0]
-                guard let id, seen.insert(id).inserted else { return nil }
-                return id
-            }
-        }
         let sidebarOrderIDs = state["project-order"] as? [String] ?? []
         let sidebarPinnedIDs = state["pinned-project-ids"] as? [String] ?? []
         let unresolvedSidebarIDs = Set(sidebarOrderIDs + sidebarPinnedIDs).filter {
@@ -58,11 +51,25 @@ struct ProjectListPresentation {
             where appServerIDsBySidebarAlias[sidebarProjectID] == nil && !appServerProjectIDs.contains(sidebarProjectID) {
             inactiveAliases[appServerProjectID, default: []].insert(sidebarProjectID)
         }
-        return .init(orderedAppServerProjectIDs: translate("project-order"),
-                     pinnedAppServerProjectIDs: translate("pinned-project-ids"),
-                     sidebarOrderIDs: sidebarOrderIDs, sidebarPinnedIDs: sidebarPinnedIDs, unresolvedSidebarIDs: unresolvedSidebarIDs,
+        let projectIDsBySidebarID = aliases.filter { !appServerProjectIDs.contains($0.key) }
+        return .init(sidebarOrderIDs: sidebarOrderIDs, sidebarPinnedIDs: sidebarPinnedIDs,
+                     projectIDsBySidebarID: projectIDsBySidebarID, unresolvedSidebarIDs: unresolvedSidebarIDs,
                      inactiveAliasesByAppServerProjectID: inactiveAliases, sidebarIDsByAppServerID: sidebarIDsByAppServerID,
                      duplicateSidebarIDs: duplicates)
+    }
+
+    var referencedProjectIDs: Set<String> {
+        Set((sidebarOrderIDs + sidebarPinnedIDs).map { projectIDsBySidebarID[$0] ?? $0 })
+    }
+
+    func resolve(_ keys: [String], replacements: [String: String] = [:]) -> [String] {
+        var seen = Set<String>()
+        return keys.compactMap { key in
+            let original = projectIDsBySidebarID[key] ?? key
+            let id = unresolvedSidebarIDs.contains(key) ? replacements[original] : original
+            guard let id, seen.insert(id).inserted else { return nil }
+            return id
+        }
     }
 
     func sidebarProjectID(for appServerProjectID: String) -> String {

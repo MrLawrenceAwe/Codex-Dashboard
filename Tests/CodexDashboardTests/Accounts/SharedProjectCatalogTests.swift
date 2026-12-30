@@ -99,6 +99,35 @@ final class SharedProjectCatalogTests: XCTestCase {
         catalog.observe(replicaID: "other", snapshot: [project("b", "Renamed from other")])
         XCTAssertEqual(catalog.projects[id]?.name, "Renamed from main")
     }
+    func testStaleSidebarKeepsReplacementPinnedAndInPosition() throws {
+        var catalog = SharedProjectCatalog()
+        let original = [project("old", "First"), project("b", "Second")]
+        for window in ["main", "other"] {
+            catalog.observe(replicaID: window, snapshot: original)
+            catalog.observePinned(replicaID: window, appServerProjectIDs: ["old"])
+        }
+        let order = catalog.order
+        var replacement = project("new", "First")
+        replacement.metadata[SharedProjectCatalog.marker] = order[0]
+        let snapshot = [original[1], replacement]
+        let presentation = ProjectListPresentation.read(state: [
+            "project-order": ["old", "b"], "pinned-project-ids": ["legacy"],
+            "app-server-project-id-by-legacy-project-id-by-host": ["local": ["legacy": "old"]]
+        ], projects: snapshot, hostID: "local")
+        for _ in 0..<2 {
+            catalog.observe(replicaID: "main", snapshot: snapshot, presentation: presentation)
+            XCTAssertEqual(catalog.order, order)
+            XCTAssertEqual(catalog.pinned, [order[0]])
+            catalog = try JSONDecoder().decode(SharedProjectCatalog.self, from: JSONEncoder().encode(catalog))
+        }
+        let updated = ProjectListPresentation.read(state: ["project-order": ["b", "new"]],
+                                                   projects: snapshot, hostID: "local")
+        catalog.observe(replicaID: "main", snapshot: snapshot, presentation: updated)
+        XCTAssertNil(catalog.replicas["main"]?.replacedLinks)
+        XCTAssertEqual(catalog.order, order.reversed())
+        XCTAssertTrue(catalog.pinned.isEmpty)
+    }
+
     func testReplacementRegistrationPreservesSharedIdentityAndEdits() throws {
         var catalog = setup()
         let id = try XCTUnwrap(catalog.replicas["main"]?.links["a"])

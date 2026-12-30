@@ -46,8 +46,7 @@ final class SharedProjectSynchronizer {
             let order = snapshots.keys.sorted { ($0 == "main" ? 0 : 1, $0) < ($1 == "main" ? 0 : 1, $1) }
             for id in order {
                 guard let snapshot = snapshots[id] else { continue }
-                catalog.observe(replicaID: id, snapshot: snapshot.projects)
-                catalog.observePinned(replicaID: id, appServerProjectIDs: snapshot.presentation.pinnedAppServerProjectIDs)
+                catalog.observe(replicaID: id, snapshot: snapshot.projects, presentation: snapshot.presentation)
             }
             // Persist the merged intent before writes. Create requests are
             // idempotent and carry the shared ID for recovery after interruption.

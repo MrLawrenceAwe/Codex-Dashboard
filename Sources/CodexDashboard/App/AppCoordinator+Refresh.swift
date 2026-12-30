@@ -121,22 +121,18 @@ extension AppCoordinator {
         let newPaths = Set(snapshot.catalog.savedProjectNames.keys).subtracting(savedProjectNames.keys)
         savedProjectNames = snapshot.catalog.savedProjectNames
         blockedProjectPaths = snapshot.catalog.blockedProjectPaths
-        savedProjectGitStatuses = savedProjectGitStatuses.filter { savedProjectNames[$0.key] != nil }
-        savedProjectGitStatuses.merge(snapshot.savedProjectGitStatuses) { current, _ in current }
+        // A transition can discard a delta that the snapshot service already cached.
+        savedProjectGitStatuses = snapshot.savedProjectGitStatuses
         let activity = observeThreadActivity(in: snapshot.catalog.threads)
         applyThreadSnapshot(
             snapshot.catalog.threads,
             totalCount: snapshot.catalog.totalThreadCount,
-            refreshedAt: .now
+            refreshedAt: .now,
+            newlySavedPaths: newPaths
         )
         catalogWarning = nil
         unreadStateWarning = snapshot.unreadStateWarning
         refreshThreadDataWarning()
-        if !newPaths.isEmpty {
-            Task { @MainActor [weak self] in
-                await self?.updateProjectGitStatuses(projectPaths: newPaths)
-            }
-        }
         return activity
     }
 
